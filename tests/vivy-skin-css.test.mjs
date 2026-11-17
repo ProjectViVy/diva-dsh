@@ -73,7 +73,9 @@ function blockOf(source, selector) {
    hides its members, and a hidden row measures 0px like the rail does. */
 test('the groups key their layout off the attributes the script writes', () => {
   assert.match(blockOf(css, '[data-diva-rail="true"] > .diva-core-head'), /display:\s*none/)
-  assert.match(blockOf(css, '[data-diva-rail="false"] > .diva-core-row'), /padding-left:\s*22px/)
+  // The indent tracks the shell's row padding through a subtraction, because
+  // the row button inside the wrapper already spends one of them.
+  assert.match(blockOf(css, '[data-diva-rail="false"] > .diva-core-row'), /padding-left:\s*calc\(22px - var\(--dsh-sidebar-row-padding, 12px\)\)/)
   assert.match(blockOf(css, '[data-diva-rail="false"][data-diva-core="collapsed"] > .diva-core-row[data-diva-group="core"]'), /display:\s*none/)
   assert.match(blockOf(css, '[data-diva-rail="false"][data-diva-tools="collapsed"] > .diva-core-row[data-diva-group="tools"]'), /display:\s*none/)
   // The members take the rail's own geometry from the shell, so no rail rule
@@ -116,18 +118,29 @@ test('the groups survive every skin, not only the one they are named after', () 
 })
 
 /* The header is a peer of the resident rows, not a caption above them: the same
-   36px box, the same 7px/8px of padding and the same row ink as `.panelRow` in
-   the shell's own sheet. A caption-sized row (28px, 12px type, secondary ink)
-   read as a different kind of thing sitting in the middle of the list. */
+   box, the same padding and the same row ink as the shell's `.panelRow`. A
+   caption-sized row (28px, 12px type, secondary ink) read as a different kind
+   of thing sitting in the middle of the list.
+
+   The geometry has to come from the shell's own custom properties rather than
+   copied numbers: DSH 0.2.2 took the row from 36px/7px/8px to 32px/5px on a 3px
+   paint border, and a sheet that hard-codes either pair goes out of step with
+   every upgrade. So this pins the relationship — the header spends the same
+   values the rows do — and only the fallbacks carry a literal. */
 test('the header is drawn as a panel row, not as a caption', () => {
   const head = blockOf(css, '.diva-core-head')
-  assert.match(head, /min-height:\s*36px/)
-  assert.match(head, /padding:\s*7px 8px/)
+  assert.match(head, /min-height:\s*32px/)
+  assert.match(head, /padding:\s*5px calc\(var\(--dsh-sidebar-row-padding, 12px\) - var\(--dsh-sidebar-paint-inset, 3px\)\)/)
+  assert.match(head, /border-inline:\s*var\(--dsh-sidebar-paint-inset, 3px\) solid transparent/)
   assert.match(head, /border-radius:\s*var\(--dsw-radius-md\)/)
   assert.match(head, /display:\s*flex/)
   assert.match(head, /line-height:\s*22px/)
   // Ink, like its neighbours; the caption used to sit a shade back in secondary.
   assert.match(head, /color:\s*var\(--dsw-alias-label-primary\)/)
+  // No literal geometry other than the fallbacks: a bare `36px` here is the
+  // exact drift this test exists to catch.
+  assert.doesNotMatch(head, /(?:^|[^-])padding:\s*7px/, 'hard-coded row padding')
+  assert.doesNotMatch(head, /min-height:\s*36px/, 'hard-coded row height')
 })
 
 /* Heart, caption, then the disclosure at the row's far edge. The caption is the
@@ -145,6 +158,16 @@ test('the caption takes the slack between its two glyphs', () => {
 
 /* An inset rule down the members' left edge turned each of them into a boxed tab
    that belonged to nothing — the indent already says who they hang under. */
+/* A member is the shell's `panelEntry` wrapper since DSH 0.2.2, and the row
+   button inside it already spends one row padding. The wrapper therefore owes
+   only the remainder of the 22px a flat member row used to sit at — a hard 22px
+   would push every member two steps in, which is what the first pass at this
+   upgrade did. */
+test('the member indent tracks the shell row padding instead of assuming it', () => {
+  const indent = blockOf(css, '[data-diva-rail="false"] > .diva-core-row')
+  assert.match(indent, /padding-left:\s*calc\(22px - var\(--dsh-sidebar-row-padding, 12px\)\)/)
+})
+
 test('no rule draws an edge down the members', () => {
   const clean = css.replace(/\/\*[\s\S]*?\*\//g, '')
   assert.doesNotMatch(clean, /diva-core-row[^{]*\{[^}]*box-shadow/, 'a member row is being drawn on again')

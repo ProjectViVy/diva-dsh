@@ -47,12 +47,34 @@ test('the groups name their members off the label, not off a position', () => {
   assert.match(source, /插件/)
   assert.match(source, /自动化任务/)
   assert.match(source, /更多/)
+  /* 相遇 (dsh-live2d, order -10) and 日常 (dsh-daily, order -5) ride above the
+     plugins row and belong to neither group. If either drops off this allow-list
+     it is folded into 心核 and disappears whenever that group is shut — the row
+     then looks "missing" with nothing in any log. */
+  assert.match(source, /相遇/, 'the character stage must keep its own row')
+  assert.match(source, /日常/, 'the daily page must keep its own row')
   // 上下文洞察 is a tools member; every other non-resident row stays in 心核.
   assert.match(source, /上下文洞察/)
   assert.match(source, /Context Insights/i, 'the tools allow-list must carry the English label too')
   assert.doesNotMatch(source, /panelRow\)?\s*\.\s*(slice|at)\(\s*[1-9]/, 'members must not be a fixed slice of the list')
   // Rail is measured on the nav: a member of a shut group measures 0px.
   assert.match(source, /getBoundingClientRect\(\)\.width/)
+})
+
+/* Since DSH 0.2.2 the shell wraps every panel row in a `panelEntry` div holding
+   the row button and its unpin button. A probe pinned to `:scope > button`
+   matched nothing at all, so every group silently removed itself and the panel
+   list fell back to one flat column — a rendering regression with no error in
+   any log. The probe therefore has to read the row through either shape. */
+test('a panel row is recognised whether or not the shell wraps it', () => {
+  const source = readFileSync(join(plugin, 'sidebar-core.js'), 'utf8')
+  assert.match(source, /panelEntry/, 'the wrapped row shape is not recognised')
+  assert.match(source, /\[class\*="panelRow"\]/, 'the row button is not looked up by module class')
+  assert.match(source, /nav\.children/, 'rows must be collected from the nav\'s own children')
+  // The wrapper holds a second, unrelated aria-label on the unpin control:
+  // naming the row off the wrapper itself would file every row under "取消固定".
+  assert.match(source, /rowButtonOf/, 'the accessible name must be read off the row button')
+  assert.doesNotMatch(source, /:scope > button/, 'a bare-button selector misses every wrapped row')
 })
 
 /* Two groups, two states: shutting one must not shut or move the other, so each
