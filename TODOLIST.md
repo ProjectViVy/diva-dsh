@@ -56,6 +56,61 @@
 
 ### L0 启动器 / 脚本 / 测试 / 补丁
 
+- [ ] **DV-OPS-005 增加跨平台 Justfile 开发入口** `sev-P2`
+  目标：提供 PowerShell、Linux、macOS 可解析的 Justfile，使用统一的 `just dev` 入口。
+  状态：done ｜ owner：本会话 ｜ 开始：2026-11-18 03:08 ｜ 完成：2026-11-18 ｜ Scope：Justfile、TODOLIST.md、docs/logs/2026-11-justfile/v0.0.1-cross-platform/
+  下一步：dev runner 已接入项目 profile；真实服务验收见 DV-OPS-006。
+  验收：Justfile 语法可解析；PowerShell shell 仅覆盖 Windows，POSIX 系统使用 just 默认 shell；入口可运行性限制有明示。
+  日志：docs/logs/2026-11-justfile/v0.0.1-cross-platform/
+  实测：`just --list`、`just --show default`、`just --show dev`、`just --dry-run default` 和 `git diff --check` 通过。
+  未验证：Windows runner 尚未实际执行 PowerShell 配方；真实 build/watch/server 留给用户手动启动验收。
+  阻塞：无（代码与配方已接通，运行验收列在 DV-OPS-006）。
+
+- [ ] **DV-OPS-007 `just dev` 一条龙：启动前自检 + 停服即停** `sev-P2`
+  目标：`just dev` 在面板仍运行、或 profile 落后于仓库 `componentPackages()` 时明确拒绝启动；`npm run stop` 对 `just dev` 拉起的进程同样有效；另给显式 `just sync` 做停服→注册→启动。
+  状态：done（待你实机走一次 `just sync`）｜ owner：本会话 ｜ 开始：2026-11-18 06:40 ｜ 完成：2026-11-18 07:0x
+  下一步：`just sync` 实机验收；若 `stop` 仍停不掉再查信号/子进程。
+  验收：面板运行中 `just dev` 报「already running (PID …)」并退出；profile 缺包时报包名与 `npm run setup:components`；`--no-serve` 不受这两道闸影响；`just sync` 能停服、注册、起服务。
+  Scope：scripts/dev.mjs、scripts/lib/vivy.mjs、Justfile、tests/dev-runner.test.mjs
+  日志：docs/logs/2026-11-justfile/v0.0.2-dev-preflight/
+  实测：`just --list`、`just --dry-run sync` 通过；`node scripts/dev.mjs` 在面板运行时被拦（PID 60424）；`--no-serve` 正常进 watcher；`componentPackages()` 15 个包全齐；dev-runner 7/7、source-runtime 29/29、vivy-sidebar-core 9/9、vivy-skin-css 10/10。
+  根因：`scripts/lib/vivy.mjs` 的 `processes()` 只认 `.artifacts/control/service.pid`，而 `scripts/dev.mjs` 前台 spawn 后从不写它 —— `npm run stop` 因此误报「已停」，`setup:components` 却被自己的 `state()` 闸拦住，用户看到的是「重启了但配置没变」。
+  未验证：`just sync` 全链路实机；Windows 下 `Get-NetTCPConnection` 兜底分支。
+  阻塞：无
+
+- [ ] **DV-OPS-006 实现 DSH 开发循环脚本** `sev-P2`
+  目标：实现 `scripts/dev.mjs`，供 Justfile 的帮助和 `dev *args` 配方调用，执行 build、watch 与前台服务循环。
+  状态：waiting-user ｜ owner：本会话 ｜ 开始：2026-11-18 04:51 ｜ 完成实现：2026-11-18 ｜ Scope：scripts/dev.mjs、scripts/lib/dev-loop.mjs、tests/dev-runner.test.mjs、TODOLIST.md、docs/logs/2026-11-justfile/v0.0.1-cross-platform/
+  下一步：用户手动重跑 `just dev`，验收真实 build/watch/server 与 Ctrl-C 收尾；若有启动错误再按日志修复。
+  验收：`just` 默认帮助可运行；`just dev` 可启动构建/监听/前台服务并转发参数；Ctrl-C 能收尾。
+  Scope：scripts/dev.mjs、Justfile、tests/
+  日志：docs/logs/2026-11-justfile/v0.0.1-cross-platform/
+  实测：macOS 上 `just dev -- --no-serve --skip-build` 的 watcher 就绪，收到 SIGINT 后退出码为 130，进程组内的存活进程在约 0.5 秒内全部退出。
+  未验证：完整构建、前台服务启动及带服务的 Ctrl+C；Windows PowerShell runner 未实机验证。
+  阻塞：等待用户手动启动验收；项目 profile 已无启动配置解析错误，`--dump-config` 通过。
+
+- [x] **DV-OPS-004 同步 DSH / Superagent，并切换 SurfCore 到 vivy-dsh fork** `sev-P2`
+  目标：DSH 固定到上游 release、Superagent 指针与 `origin/main` 一致；SurfCore 以 vivy-dsh v0.8.9 为基线，保留本地改动且可复现。
+  状态：done ｜ owner：本会话 ｜ 开始：2026-11-17 16:50 ｜ 完成：2026-11-18 ｜ Scope：deepseek-harness、superagent、plugins/surfcore、third-party/、scripts/lib/surfcore-*、scripts/lib/third-party.mjs、scripts/setup.mjs、tests/、TODOLIST.md、docs/logs/2026-11-upstream-components/v0.0.1-source-sync/
+  下一步：本机启动验收完成；SurfCore 发布清单差异单列 DV-SC-014，Windows audit 用例需 Windows runner。
+  验收：干净检出可复现 SurfCore fork 提交；全量 setup 与匹配范围测试通过；DSH rc.3 下不兼容插件和 third-party check 有验证结论；运行时启动验收完成。
+  日志：docs/logs/2026-11-upstream-components/v0.0.1-source-sync/
+  fork 进度：本地 WIP 已推送到 `vivy-dsh/surfcore` 的 `feat/surfcore-fork-wip-20261117`，commit=`7dc388860bd0952f8647638c15e1bc10e03bdd41`；远端 ref 已核对一致，未改 fork `main`、未发 release。根 pins 与 gitlink 已更新到该 commit，`patchVersion=8`。
+  本轮进展：`dsh-oil-ui` 已按第三方插件规范迁至 `third-party/dsh-oil-ui`，pin `v0.4.13`；profile 链接至该 submodule。第三方检查器现检查 runtime dependencies，主 `npm run setup` 自动完成第三方安装、构建与注册；修复 oil-ui 缺 `yaml` 导致的导入错误。
+  实测：`npm run stop && npm run setup` 成功（DSH gates 8/8、Superagent build、SurfCore 安装与 13 个 SnowLuma SDK 文件补丁、components + third-party setup）；Continual Harness 689/689、Laputa 281/281；根 `npm test` 1427 项 / 1425 pass / 0 fail / 2 skip；third-party `--check` 退出 0。启动后核心健康项 ready、`errors` 为空；SurfCore audit 150/153，余项见 DV-SC-014 和交付日志。
+  未验证：真实 QQ / B站账号消息闭环和 GUI 点击；SurfCore 的 Windows 专用 audit 用例。
+  阻塞：无（本机启动目标完成；fork 发布清单另列待办）。
+
+- [ ] **DV-OPS-003 同步 diva 上游 20 个提交，capability-hub 待拉取** `sev-P1`
+  目标：本地 `main` 快进到 `diva/main`（a431930），子模块指针与上游一致，全量测试与基线对齐。
+  状态：waiting-user ｜ owner：本会话 ｜ 开始：2026-11-13 04:01 ｜ Scope：根仓库、plugins/_shared、7 个升级子模块、2 个新子模块
+  下一步：①用有 `vivy-dsh/word-gateway` 权限的凭据补拉 `plugins/capability-hub`（当前 401，目录为空）；②决定是否把本地 surfcore `bridge.js` 的入站语音改动提交，以消掉 pin 漂移。
+  验收：`git submodule status` 无 `-` 前缀；`npm test` 失败集只剩已知项。
+  完成情况：根仓库 `main` 已 ff 到 a431930，`plugins/_shared` 本地 `rawResponse`/`callComponentRaw` WIP 经 stash→快进→pop 保住；memory / laputa / continual-harness / evolution / vivy-studio / vivy-tone 已升到上游指针；`third-party/dsh-context` 已按 pin 检出到 `v0.83.1`；备份分支 `backup/pre-sync-20261113`。
+  实测：净化环境（去掉 `SURFCORE_*`、`NODE_OPTIONS`、`DSH_HOME`、指向工作区的 `TMPDIR`）后根全量 1417 项 / 1408 通过 / 7 失败：5 项是 surfcore `bridge.js` pin 漂移（pin 已指向提交字节，工作区仍有未提交改动，非本次同步引入；换回旧 pin 即转绿）、1 项是上游 memory `33c9d03` 在注释里新写 `MemPalace` 触发的 `ownership-boundaries` 断言、1 项 evolution lazy-store 既有失败。插件自测：laputa 281/281、evolution 20/20、vivy-tone+studio 96/96、continual-harness 689 项仅 `project.spec` 的 `TMPDIR` 相关 1 项（净化后 6/6）。
+  未验证：DSH 未重启，插件升级与 pin 变更尚未在运行实例中生效。
+  阻塞：`word-gateway` 私有仓无凭据（401），非本轮可解。
+
 - [x] **DV-OPS-002 整理工作区并上传已有成果** `sev-P2`
   目标：按主题提交已有改动，先上传自有插件，再上传主仓库与可获取的子模块指针。
   状态：done ｜ owner：codex-workspace-upload-20261113 ｜ 开始：2026-11-13 ｜ Scope：根仓库、自有脏插件、plugins/capability-hub（排除上游三仓）
@@ -77,6 +132,27 @@
 
 ### L0 插件（surfcore / memory / voice / asr / actmem-recap / mempalace / laputa / evolution / live2d / 皮肤）
 
+- [x] **DV-SC-013 QQ 独立记忆保持按会话隔离** `sev-P1`
+  目标：SurfCore 迁移到独立 memory 插件后，QQ 群记忆只进入对应群，私聊记忆不串到其他群/私聊。
+  状态：done ｜ owner：本会话 ｜ 开始：2026-11-18 01:52 ｜ 完成：2026-11-18 ｜ Scope：plugins/memory/src/card-engine.mjs、plugins/memory/src/service.mjs、plugins/memory/src/internal.mjs、plugins/memory/src/card-prompt.mjs、scripts/lib/surfcore-component-client.mjs、scripts/lib/surfcore-bridge-hooks.mjs、scripts/lib/surfcore-runtime-transform.mjs、tests/
+  下一步：自动化隔离验收已通过；有 QQ 凭据后再跑真实群聊/私聊闭环。
+  验收：两个群和两个私聊之间没有交叉注入；同会话记录可回忆；缺会话 map 时 fail closed；服务离线时不退回全局私人记忆。
+  Scope：scripts/lib/surfcore-runtime-transform.mjs、scripts/lib/surfcore-bridge-hooks.mjs、scripts/lib/surfcore-component-client.mjs、plugins/memory/src/service.mjs、plugins/memory/src/card-engine.mjs
+  日志：docs/logs/2026-11-upstream-components/v0.0.1-source-sync/
+  实测：自动化覆盖群隔离、共享圈、主人私聊规则、agent/session 映射、缺 map fail closed、purpose memory 和离线不回退；根 `npm test` 1425 pass / 0 fail。
+  未验证：真实 QQ 账号闭环；自动化已覆盖隔离规则与 IPC 边界。
+  阻塞：无。
+
+- [ ] **DV-SC-014 SurfCore fork release manifest 与 HEAD 对齐** `sev-P2`
+  目标：让 SurfCore fork 的 `release/install-manifest.json` 与当前提交跟踪文件和 blob 哈希一致。
+  状态：todo ｜ owner：未认领 ｜ 开始：—
+  下一步：在 `vivy-dsh/surfcore` 工作分支刷新 release manifest，提交 metadata follow-up，再验证 audit。
+  验收：`node scripts/release-manifest.mjs --verify-ref HEAD` 输出 `问题 0 个`；release-manifest audit 通过。
+  Scope：plugins/surfcore/release/install-manifest.json、SurfCore fork branch、root gitlink（若提交变更）
+  日志：docs/logs/2026-11-upstream-components/v0.0.1-source-sync/
+  未验证：当前 fork HEAD 的检查报告 27 个问题（清单 753 项 / 跟踪文件 758 项）。
+  阻塞：无；不影响本机源码启动，发布 fork 更新前需处理。
+
 - [ ] **DV-UI-003 设置「人格与语气」内加可编辑的语气块** `sev-P2`
   目标：更多 → 设置里的人格页改名「人格与语气」，页内加一个可看可改的「语气」块；保存写回 Superagent 提示词，重启不丢，留空即去掉语气小节。
   状态：done（**待重启验收**）｜ owner：本会话 ｜ 开始：2026-11-12 01:30 ｜ 完成：2026-11-12 02:35
@@ -85,6 +161,17 @@
   Scope：plugins/dsh-vivy-tone/**、plugins/dsh-laputa/src/client.js、plugins/dsh-laputa/README.md、docs/architecture.md、tests/vivy-tone.test.mjs、tests/vivy-tone-client.test.mjs、tests/laputa-panel.test.mjs
   日志：docs/logs/2026-11-persona-tone/v0.1.0-tone-editor/
   未验证：端内交互（运行中实例仍是旧代码，本会话由它托管）；真实 Superagent 写入（单测用假 fetch）；浏览器像素（沙箱不能跑 Playwright）
+  阻塞：无
+
+- [ ] **DV-UI-004 上游 panelEntry 包装导致侧边栏分组整块消失** `sev-P1`
+  目标：DSH 升到 `0.2.2-rc.3` 后，`VIVY心核` / `VIVY工具` 分组头重新出现，行识别不再绑死在「裸 button 行」这一种结构上。
+  状态：done（**待重启验收**）｜ owner：本会话 ｜ 开始：2026-11-18 05:05 ｜ 完成：2026-11-18 05:40
+  下一步：`npm run stop && npm start` → 硬刷新 → 按 `docs/logs/2026-11-sidebar-groups/v0.0.3-panel-entry-drift/acceptance.md` 走 1–6。
+  验收：两个分组头回来且与面板行同高同缩进；成员缩进一级；独立折叠与跨刷新记忆不变；窄栏两头隐藏、成员保留；取消固定最后一个工具面板时空组自撤。
+  Scope：plugins/dsh-vivy-studio/sidebar-core.js、theme.css、verify-skin.mjs、README.md、tests/vivy-sidebar-core.test.mjs、tests/vivy-skin-css.test.mjs
+  日志：docs/logs/2026-11-sidebar-groups/v0.0.3-panel-entry-drift/
+  实测：插件测试 9/9 与 10/10；jsdom 用真实脚本复现故障（旧脚本对新结构选到 0 行）并与修改后对照；14 项行为回归（两头定位、独立折叠、持久化、observer 不自激、空组自撤）；Chrome 真实布局几何 headHeight=rowHeight=32、headInset=residentInset=12、memberInset=22、headRight=rowRight。
+  未验证：端内真实像素（运行实例缓存旧脚本，本会话由它托管，未重启）；`verify-skin.mjs` 全量未跑（Playwright chromium 未安装，`channel: chrome` 被沙箱拒在 Crashpad/ProcessSingleton socket）；全量 `npm test` 需 spawn 子进程，被沙箱拒绝。
   阻塞：无
 
 - [ ] **DV-UI-002 `VIVY工具` 分组标记换成扳手** `sev-P3`
