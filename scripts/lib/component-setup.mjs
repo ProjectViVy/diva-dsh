@@ -126,5 +126,6 @@ export function componentPackages(root) {
     ['dsh-vivy-studio', join(root, 'plugins', 'dsh-vivy-studio')],
     ['dsh-skin-manager', join(root, 'plugins', 'dsh-skin-manager')],
     ['dsh-vivy-tone', join(root, 'plugins', 'dsh-vivy-tone')],
+    ['dsh-daily', join(root, 'plugins', 'dsh-daily')],
   ]
 }
