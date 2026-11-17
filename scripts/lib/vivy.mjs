@@ -103,12 +103,41 @@ export function serving(pid) {
   return line.includes(DSH_JS) || (line.includes('dsh') && line.includes(`--profile ${PROFILE}`))
 }
 
-/** Pids of running services: the recorded one, plus anything our marker knows about. */
+/** Pids listening on the panel port, or an empty list when nothing does. */
+function listeningPids() {
+  try {
+    if (process.platform === 'win32') {
+      const out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command',
+        `(Get-NetTCPConnection -LocalPort ${new URL(SERVICE_URL).port} -State Listen -ErrorAction SilentlyContinue).OwningProcess`],
+      { encoding: 'utf8' }).trim()
+      return [...new Set(out.split(/\s+/).map(value => Number.parseInt(value, 10)).filter(Number.isInteger))]
+    }
+    const out = execFileSync('lsof', ['-nP', '-t', `-iTCP:${new URL(SERVICE_URL).port}`, '-sTCP:LISTEN'], { encoding: 'utf8' }).trim()
+    return [...new Set(out.split(/\s+/).map(value => Number.parseInt(value, 10)).filter(Number.isInteger))]
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Pids of running services: the recorded one, plus whatever is listening on the
+ * panel port. The port fallback covers a server started by a path that did not
+ * write the pid file — `just dev` serves the profile in the foreground — where a
+ * pid-file-only answer would report "stopped" while the panel keeps serving.
+ * @returns Every live service pid, in the order it was found.
+ */
 export function processes() {
   const pid = recordedPid()
   const live = pid !== undefined && serving(pid)
   if (pid !== undefined && !live) recordPid(undefined)
-  return live ? [pid] : []
+  const found = live ? [pid] : []
+  for (const candidate of listeningPids()) {
+    if (found.includes(candidate)) continue
+    if (!serving(candidate)) continue
+    found.push(candidate)
+    if (pid === undefined) recordPid(candidate)
+  }
+  return found
 }
 
 /** The `/orchestrator/api/state` answer, or undefined when nothing answers. */
