@@ -4,12 +4,12 @@
 //
 // The pin is not decoration: `third-party/pins.json` records the tag, and this
 // module re-checks it against what is actually on disk (the checked-out
-// package version) and against the plugin's own `dsh.compatibility.dshReleases`
-// map. A plugin that silently drifts to `main` fails the check instead of
-// loading into the panel.
+// package version) and the plugin's declared DSH compatibility. A plugin that
+// silently drifts to `main` fails the check instead of loading into the panel.
 //
 // Read-only: nothing here writes. Registration lives in `scripts/setup-third-party.mjs`.
 import { existsSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -65,6 +65,60 @@ export function satisfiesRelease(version, constraint) {
   return compareVersions(current, floor) >= 0
 }
 
+/**
+ * Evaluate the comparator subset used by package `engines.dsh` ranges: `^`, the
+ * four orderings, and an exact version, combined by whitespace (AND) and `||`
+ * (OR). Two declaration forms exist in the wild and both land here — a floor map
+ * (`dsh.compatibility.dshReleases`) is evaluated by {@link satisfiesRelease},
+ * while packages such as dsh-genui publish a semver range instead.
+ *
+ * The caret upper bound ignores node-semver's prerelease rule: `^0.2.1-rc.1` is
+ * read as `>=0.2.1-rc.1 <0.3.0`. That is what makes `^0.2.2-alpha.2` admit the
+ * deployed `0.2.2-rc.3`, which a strict prerelease reading would refuse.
+ */
+export function satisfiesDshRange(version, range) {
+  if (!parseVersion(version)) throw new Error(`Unparseable DSH version: ${version}`)
+  const alternatives = String(range).split('||').map((value) => value.trim())
+  if (!alternatives.length || alternatives.some((value) => !value)) throw new Error(`Unsupported DSH version range: ${range}`)
+
+  return alternatives.some((alternative) => alternative.split(/\s+/).every((token) => {
+    const match = /^(\^|>=|>|<=|<|=)?\s*(v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(token)
+    if (!match) throw new Error(`Unsupported DSH version range: ${range}`)
+    const comparison = compareVersions(version, match[2])
+    switch (match[1] ?? '=') {
+      case '^': {
+        if (comparison < 0) return false
+        const [major, minor, patch] = parseVersion(match[2]).core
+        const upper = major > 0
+          ? { core: [major + 1, 0, 0], pre: [] }
+          : minor > 0 ? { core: [0, minor + 1, 0], pre: [] } : { core: [0, 0, patch + 1], pre: [] }
+        return compareVersions(version, upper) < 0
+      }
+      case '>=': return comparison >= 0
+      case '>': return comparison > 0
+      case '<=': return comparison <= 0
+      case '<': return comparison < 0
+      default: return comparison === 0
+    }
+  }))
+}
+
+function javascriptEntrypoints(manifest) {
+  const entries = new Set()
+  const add = (target) => {
+    if (typeof target !== 'string' || /[*]/.test(target) || !/\.(?:c|m)?js$/.test(target)) return
+    entries.add(target.startsWith('./') ? target.slice(2) : target)
+  }
+  add(manifest.main)
+  add(manifest.module)
+  const visitExports = (value) => {
+    if (typeof value === 'string') add(value)
+    else if (value && typeof value === 'object') Object.values(value).forEach(visitExports)
+  }
+  visitExports(manifest.exports)
+  return [...entries]
+}
+
 export function readPins(root = ROOT) {
   const file = join(root, 'third-party', 'pins.json')
   const pins = JSON.parse(readFileSync(file, 'utf8'))
@@ -101,14 +155,32 @@ export function inspectThirdPartyPlugin(root, name, pins = readPins(root)) {
   result.version = manifest.version
   if (`v${manifest.version}` !== pin.tag) result.missing.push(`pin: pins.json says ${pin.tag}, the checkout is ${manifest.version}`)
   const declared = manifest.dsh?.compatibility?.dshReleases
-  if (!declared || typeof declared !== 'object' || !Object.keys(declared).length) {
-    result.missing.push('compatibility: the package declares no dsh.compatibility.dshReleases')
-  } else {
+  if (declared && typeof declared === 'object' && Object.keys(declared).length) {
     result.releases = Object.keys(declared).filter(key => declared[key] === 'compatible')
     if (!result.releases.some(key => satisfiesRelease(result.dshVersion, key))) result.missing.push(`compatibility: no declared release covers DSH ${result.dshVersion}`)
+  } else if (typeof manifest.engines?.dsh === 'string' && manifest.engines.dsh.trim()) {
+    result.releases = [`engines.dsh ${manifest.engines.dsh}`]
+    try {
+      if (!satisfiesDshRange(result.dshVersion, manifest.engines.dsh)) result.missing.push(`compatibility: engines.dsh does not cover DSH ${result.dshVersion}`)
+    } catch (error) {
+      result.missing.push(`compatibility: cannot evaluate engines.dsh (${error.message})`)
+    }
+  } else {
+    result.missing.push('compatibility: the package declares neither dsh.compatibility.dshReleases nor engines.dsh')
   }
-  for (const entry of ['lib/index.js', 'lib/client.js']) {
+
+  const buildEntries = javascriptEntrypoints(manifest)
+  if (!buildEntries.length) result.missing.push('build: the package declares no JavaScript entrypoint')
+  for (const entry of buildEntries) {
     if (!existsSync(join(dir, entry))) result.missing.push(`build: ${entry} is missing (run the package build)`)
+  }
+  const dependencies = manifest.dependencies && typeof manifest.dependencies === 'object' && !Array.isArray(manifest.dependencies)
+    ? Object.keys(manifest.dependencies)
+    : []
+  const resolveFromPlugin = createRequire(join(dir, 'package.json'))
+  for (const dependency of dependencies) {
+    try { resolveFromPlugin.resolve(dependency) }
+    catch { result.missing.push(`dependency: ${dependency} is not installed (run setup:third-party)`) }
   }
   return result
 }

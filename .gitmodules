@@ -67,3 +67,6 @@
 [submodule "plugins/dsh-daily"]
 	path = plugins/dsh-daily
 	url = https://github.com/vivy-dsh/dsh-daily.git
+[submodule "third-party/genui"]
+	path = third-party/genui
+	url = https://github.com/vivy-dsh/dsh-genui

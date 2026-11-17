@@ -10,6 +10,11 @@
       "tag": "v0.4.13",
       "upstream": "oil-oil/dsh-oil-ui",
       "why": "Native DSH tools and Skill loading diagnostics, pinned to a release compatible with DSH 0.2.2-rc.3."
+    },
+    "genui": {
+      "tag": "v0.16.0",
+      "upstream": "vivy-dsh/dsh-genui",
+      "why": "GenUI for the daily page: the model writes a ```dsh-ui fence and the browser renders interactive cards. The fork carries no tags, so the pin is the upstream v0.16.0 commit 9220925 that the fork also contains."
     }
   }
 }

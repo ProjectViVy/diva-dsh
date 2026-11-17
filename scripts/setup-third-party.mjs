@@ -3,8 +3,8 @@
 //
 // Each of them is a git submodule pinned to an upstream tag that declares
 // compatibility with the DSH version this deployment runs (see
-// `third-party/pins.json`). `lib/` is gitignored upstream, so a source-level
-// checkout has to be built once before it can be mounted.
+// `third-party/pins.json`). Missing JavaScript entrypoints are built before
+// the plugin is mounted.
 //
 //   npm run setup:third-party              # build if needed, then register (panel stopped)
 //   npm run setup:third-party -- --check   # report pin/build/registration state, change nothing
@@ -14,7 +14,7 @@
 // Adding a plugin means: `git submodule add` it to the pinned tag, add one entry
 // to `third-party/pins.json`, then run this. No other edit is needed.
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { ARTIFACTS, PROFILE, ROOT, profileDir, state } from './lib/vivy.mjs'
 import { localEnvironment, prepareLocalDirectories, sourceRuntimeInvocation } from './lib/source.mjs'
@@ -63,8 +63,18 @@ const pins = readPins(ROOT)
 const names = Object.keys(pins.plugins)
 if (!names.length) throw new Error('third-party/pins.json pins no plugins')
 
+/* A pin key is the directory under `third-party/`; the profile registers the
+   package's own manifest name, which is not always the directory — dsh-genui
+   ships as `@changfenhuang/dsh-genui`. Reading the name from the manifest keeps
+   both sides in step instead of assuming they match. */
+function packageName(name) {
+  const manifest = JSON.parse(readFileSync(join(ROOT, 'third-party', name, 'package.json'), 'utf8'))
+  if (typeof manifest.name !== 'string' || !manifest.name) throw new Error(`third-party/${name}/package.json declares no package name`)
+  return manifest.name
+}
+
 const inspectAll = () => names.map(name => inspectThirdPartyPlugin(ROOT, name, pins))
-const registrationMissing = () => inspectComponents(profileDir(), names.map(name => [name, join(ROOT, 'third-party', name)])).missing
+const registrationMissing = () => inspectComponents(profileDir(), names.map(name => [packageName(name), join(ROOT, 'third-party', name)])).missing
 
 function describe(entry) {
   console.log(`\n${entry.name}`)
@@ -95,7 +105,7 @@ if ((await state()) !== undefined) {
 if (options.remove) {
   for (const name of names) {
     step(`Unregister ${name}`)
-    dsh(['plugin', '--profile', PROFILE, 'remove', name])
+    dsh(['plugin', '--profile', PROFILE, 'remove', packageName(name)])
   }
   console.log(`\nUnregistered: ${names.join(', ')}. The sources stay under third-party/.`)
   process.exit(0)
@@ -103,20 +113,21 @@ if (options.remove) {
 
 const entries = inspectAll()
 for (const entry of entries) {
-  const fatal = entry.missing.filter(item => !item.startsWith('build:'))
+  const fatal = entry.missing.filter(item => !item.startsWith('build:') && !item.startsWith('dependency:'))
   if (fatal.length) throw new Error(`${entry.name} is not installable: ${fatal.join('; ')}`)
 }
 
+const needsInstall = entries.filter(entry => options.build || entry.missing.some(item => item.startsWith('build:') || item.startsWith('dependency:')))
 const needsBuild = entries.filter(entry => options.build || entry.missing.some(item => item.startsWith('build:')))
-if (needsBuild.length) prepareLocalDirectories(ROOT)
-for (const entry of needsBuild) {
+if (needsInstall.length) prepareLocalDirectories(ROOT)
+for (const entry of needsInstall) {
   if (!existsSync(pnpm)) throw new Error('The project-local package manager is missing; run "npm run setup" first.')
-  step(`Build ${entry.name} at ${entry.pinnedTag}`)
+  step(`Install ${entry.name} at ${entry.pinnedTag}`)
   const env = { ...localEnvironment(ROOT), CI: 'true' }
   runIn(entry.dir, ['install', '--frozen-lockfile'], env)
-  runIn(entry.dir, ['run', 'build'], env)
+  if (needsBuild.includes(entry)) runIn(entry.dir, ['run', 'build'], env)
   const after = inspectThirdPartyPlugin(ROOT, entry.name, pins)
-  if (after.missing.some(item => item.startsWith('build:'))) throw new Error(`${entry.name} produced no build output: ${after.missing.join('; ')}`)
+  if (after.missing.length) throw new Error(`${entry.name} is not ready after setup: ${after.missing.join('; ')}`)
 }
 
 for (const name of names) {

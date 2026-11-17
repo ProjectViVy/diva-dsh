@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { compareVersions, inspectThirdPartyPlugin, parseVersion, readPins, satisfiesRelease } from '../scripts/lib/third-party.mjs'
@@ -21,6 +21,18 @@ test('a declared release floor is read as "this version or newer"', () => {
   assert.equal(satisfiesRelease('0.2.1-rc.5', '0.2.2-rc.1+'), false)
   assert.equal(satisfiesRelease('0.2.0-rc.1', '0.2.1-rc.2+'), false)
   assert.throws(() => satisfiesRelease('0.2.1-rc.5', '0.2.1-rc.2'), /Unsupported DSH release constraint/)
+})
+
+/* A pin key names the directory under `third-party/`, but the profile registers
+   the package's own manifest name. dsh-genui proves they differ — the directory
+   is `genui`, the package is `@changfenhuang/dsh-genui` — so the setup script has
+   to read the name from the manifest instead of from the pin key. */
+test('the committed pin file covers genui, whose package name differs from its directory', () => {
+  const pins = readPins()
+  assert.ok(pins.plugins.genui, 'genui must stay pinned')
+  const manifest = JSON.parse(readFileSync(join(resolve(import.meta.dirname, '..'), 'third-party', 'genui', 'package.json'), 'utf8'))
+  assert.equal(manifest.name, '@changfenhuang/dsh-genui')
+  assert.notEqual(manifest.name, 'genui', 'this pin exists to keep the directory/package split covered')
 })
 
 test('the committed pin file is valid and pins dsh-context by tag', () => {
@@ -45,7 +57,13 @@ function fixture(t, { version = '0.83.1', tag = 'v0.83.1', dshVersion = '0.2.1-r
   writeFileSync(join(root, 'deepseek-harness', 'package.json'), JSON.stringify({ name: 'dsh-root', version: dshVersion }))
   const dir = join(root, 'third-party', 'demo')
   mkdirSync(join(dir, 'lib'), { recursive: true })
-  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'demo', version, dsh: { compatibility: { dshReleases: releases } } }))
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({
+    name: 'demo',
+    version,
+    main: './lib/index.js',
+    exports: { './client': './lib/client.js' },
+    dsh: { compatibility: { dshReleases: releases } },
+  }))
   if (build) for (const file of ['index.js', 'client.js']) writeFileSync(join(dir, 'lib', file), '')
   return { root, pins: { version: 1, plugins: { demo: { tag } } } }
 }
@@ -67,7 +85,7 @@ test('a plugin that does not declare this DSH version is rejected', t => {
 
 test('a plugin that declares nothing at all is rejected', t => {
   const { root, pins } = fixture(t, { releases: {} })
-  assert.deepEqual(inspectThirdPartyPlugin(root, 'demo', pins).missing, ['compatibility: the package declares no dsh.compatibility.dshReleases'])
+  assert.deepEqual(inspectThirdPartyPlugin(root, 'demo', pins).missing, ['compatibility: the package declares neither dsh.compatibility.dshReleases nor engines.dsh'])
 })
 
 test('a source checkout without build output reports the missing entries', t => {
