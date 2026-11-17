@@ -168,7 +168,7 @@ test('DM scheduler reports invalid command output but treats a no-hit result as 
   let output = '', reported = null
   const tick = runInNewContext(`let dmBusy = false, lastDmAt = 0; ${body}; async function run() { lastDmAt = 0; await dmTick() }; run`, {
     Date, path, schedulerStop: new AbortController(), CFG_FILE_REF: 'config', PLATFORM_DIR: '/project', fs: { readFileSync: () => JSON.stringify({ owner: { mid: '1000' }, listen: { dm: true } }), appendFileSync() {} },
-    budgetBlockedNow: async () => false, readDmPending: () => null, runBili: async () => ({ ok: false, out: output, err: 'private diagnostic' }), onSessionStatus: error => { reported = error }, platformDir: () => '/project',
+    budgetBlockedNow: async () => false, peakBlockedNow: () => false, interactEnabled: () => true, readDmPending: () => null, runBili: async () => ({ ok: false, out: output, err: 'private diagnostic' }), onSessionStatus: error => { reported = error }, platformDir: () => '/project',
   })
   await tick()
   assert.match(String(reported?.message), /私信.*读取失败/)
@@ -208,7 +208,7 @@ test('DM listener acknowledges only the delivered batch and retries on failure',
   let fail = 'prompt', admitted = false, pending = null
   const tick = runInNewContext(`let dmBusy = false, lastDmAt = 0; const toolLine = () => ''; ${body}; async function run() { lastDmAt = 0; await dmTick() }; run`, {
     Date, path, schedulerStop: new AbortController(), CFG_FILE_REF: 'config', PLATFORM_DIR: '/project', fs: { readFileSync: () => JSON.stringify({ owner: { mid: '1000' }, listen: { dm: true, dmScope: 'all' } }), appendFileSync() {} },
-    budgetBlockedNow: async () => false, runBili: async (args) => { assert.ok(args.includes('--peek')); return { out: JSON.stringify({ hit: true, items: all.filter((item) => !acked.includes(item.mid)) }) } },
+    budgetBlockedNow: async () => false, peakBlockedNow: () => false, interactEnabled: () => true, runBili: async (args) => { assert.ok(args.includes('--peek')); return { out: JSON.stringify({ hit: true, items: all.filter((item) => !acked.includes(item.mid)) }) } },
     ensureSession: async () => {}, awaitMemoryContext: async () => {}, identityContextLines: () => [], sessionId: 'bili-whale', platformDir: () => '/project',
     promptBili: async (value) => { if (fail === 'prompt') throw new Error('offline'); sent.push(value); return { accepted: true } },
     commitDmSeen: (_file, _any, items) => { acked.push(...items.map((item) => item.mid)) }, dmBatchRequestId: (items) => JSON.stringify(items.map((item) => item.mid)),
@@ -253,7 +253,7 @@ test('DM listener preserves a pending batch when the allowed scope changes', asy
   let reported, submitted = 0
   const tick = runInNewContext(`let dmBusy = false, lastDmAt = 0; const toolLine = () => ''; ${body}; dmTick`, {
     Date, path, schedulerStop: new AbortController(), CFG_FILE_REF: 'config', PLATFORM_DIR: '/project', fs: { readFileSync: () => JSON.stringify({ owner: { mid: '1000' }, listen: { dm: true, dmScope: 'owner' } }), appendFileSync() {} },
-    budgetBlockedNow: async () => false, readDmPending: () => pending, onSessionStatus: (error) => { reported = error },
+    budgetBlockedNow: async () => false, peakBlockedNow: () => false, interactEnabled: () => true, readDmPending: () => pending, onSessionStatus: (error) => { reported = error },
     platformDir: () => '/project', promptBili: async () => { submitted++ },
   })
   await tick()
@@ -273,7 +273,7 @@ test('DM pending batch is recovered after scheduler restart even when the feed c
   const feed = [{ mid: '1001', ts: 100, name: 'A', text: 'original' }]
   const makeTick = () => runInNewContext(`let dmBusy = false, lastDmAt = 0; const toolLine = () => ''; ${body}; dmTick`, {
     Date, path, schedulerStop: new AbortController(), CFG_FILE_REF: config, PLATFORM_DIR: dir, fs: { readFileSync, appendFileSync() {} },
-    budgetBlockedNow: async () => false, runBili: async () => { polls++; return { out: JSON.stringify({ hit: true, items: feed }) } },
+    budgetBlockedNow: async () => false, peakBlockedNow: () => false, interactEnabled: () => true, runBili: async () => { polls++; return { out: JSON.stringify({ hit: true, items: feed }) } },
     ensureSession: async () => {}, awaitMemoryContext: async () => {}, identityContextLines: () => [], sessionId: 'bili-whale', platformDir: () => dir,
     promptBili: async (value) => { if (requestId) assert.equal(value.requestId, requestId); requestId = value.requestId; return { accepted: true } },
     ...cursor, ingestSurfcoreBiliEvents: async () => ({ ok: true }), ctx: { sessions: { get: () => ({ snapshotEvents: () => admitted ? [{ type: 'user/message', data: { source: { kind: 'user', rpcId: requestId } } }] : [] }), flush: async () => true } }, AbortController,

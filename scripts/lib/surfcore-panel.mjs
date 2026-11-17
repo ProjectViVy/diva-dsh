@@ -43,11 +43,31 @@ function replaceOnce(source, before, after) {
   return source.replace(before, after)
 }
 
+function replaceOneOf(source, choices, label) {
+  const matches = choices.filter(([before]) => source.split(before).length === 2)
+  if (matches.length !== 1) throw new Error(`The pinned SurfCore ${label} no longer matches the component adapter.`)
+  return source.replace(matches[0][0], matches[0][1])
+}
+
 function replaceRange(source, start, end, replacement = '') {
   if (source.split(start).length !== 2 || source.split(end).length !== 2) throw new Error(`The pinned SurfCore client no longer matches the component adapter: ${start.slice(0, 80)} (${source.split(start).length - 1}) → ${end.slice(0, 80)} (${source.split(end).length - 1})`)
   const first = source.indexOf(start); const last = source.indexOf(end)
   if (last <= first) throw new Error('The pinned SurfCore client has an unexpected component order')
   return source.slice(0, first) + replacement + source.slice(last)
+}
+
+function replaceRangeOneOf(source, starts, end, replacement = '', label = 'section') {
+  const matches = starts.filter(start => source.split(start).length === 2)
+  if (matches.length !== 1 || source.split(end).length !== 2) throw new Error(`The pinned SurfCore ${label} no longer matches the component adapter.`)
+  return replaceRange(source, matches[0], end, replacement)
+}
+
+function removeRangeIfPresent(source, start, end, label, replacement = '') {
+  const startCount = source.split(start).length - 1
+  const endCount = source.split(end).length - 1
+  if (startCount === 0 && endCount === 1) return source
+  if (startCount !== 1 || endCount !== 1) throw new Error(`The pinned SurfCore ${label} no longer matches the component adapter.`)
+  return replaceRange(source, start, end, replacement)
 }
 
 export function renderSurfcorePanelClient(source, { splitComponents = false } = {}) {
@@ -139,32 +159,69 @@ export function renderSurfcorePanelClient(source, { splitComponents = false } = 
     client = replaceOnce(client, 'status.carrier === "pet" ? "载体：桌宠" : "载体：QQ"', '"载体：QQ"')
     client = replaceOnce(client, '{ title: "人格与提示", members: ["人格与注入", "一代仿真（reserved）", "二代仿真（reserved2）"] }', '{ title: "仿真与提示", members: ["一代仿真（reserved）", "二代仿真（reserved2）"] }')
     client = replaceOnce(client, '          "载体 = 桌宠时：所有节奏参数保存即生效（插件每次读配置）；不需要重启桥接。",\n          "载体 = QQ 时：节奏参数要重启桥接才生效（桥接只在启动时读 config.json），但切换载体本身 30 秒内生效。",\n          "目的状态跟着当前角色走：换人格卡/记忆卡后按新角色重新生成动机，不会继承上一个角色。",', '          "节奏参数保存后需要重启 QQ 桥接才生效。",')
+    const launchCardStarts = [
+      '          h("div", { className: "qbw-card" },\n            h("h4", null, "启动"),',
+      '          h("div", { className: "qbw-card", style: { order: -1, gridColumn: "1 / -1" } },\n            h("h4", null, "启动"),',
+    ]
+    const matchingLaunchCardStarts = launchCardStarts.filter(anchor => client.split(anchor).length === 2)
+    if (matchingLaunchCardStarts.length !== 1) throw new Error('The pinned SurfCore launch card no longer matches the component adapter.')
     client = replaceRange(client,
       '          h("div", { className: "qbw-card" },\n            h("h4", null, "B站 ", h(StatusDot, { ok: Boolean(bili.available)',
-      '          h("div", { className: "qbw-card" },\n            h("h4", null, "启动"),',
+      matchingLaunchCardStarts[0],
       '          h("div", { className: "qbw-card" }, h("h4", null, "B站"), h("p", null, scheduler.running ? "运行中" : "未运行"), h("p", null, `身份对齐 ${align.links ?? 0} 条`)),\n')
     client = replaceRange(client,
       '              h("label", { className: "qbw-row", style: { alignItems: "center", gap: "6px", marginRight: "10px" } },\n                h("input", { type: "checkbox", checked: launchSel.pet',
       '              h("label", { className: "qbw-row", style: { alignItems: "center", gap: "6px" } },\n                h("input", { type: "checkbox", checked: launchSel.voice', '')
-    client = replaceOnce(client, 'const [launchSel, setLaunchSel] = useState({ qq: true, bili: true, pet: false, voice: false });', 'const [launchSel, setLaunchSel] = useState({ qq: true, bili: true, voice: false });')
+    client = replaceOneOf(client, [
+      ['const [launchSel, setLaunchSel] = useState({ qq: true, bili: true, pet: false, voice: false });', 'const [launchSel, setLaunchSel] = useState({ qq: true, bili: true, voice: false });'],
+      ['const [launchSel, setLaunchSel] = useState({ qq: true, bili: true, pet: false, voice: false, vector: false });', 'const [launchSel, setLaunchSel] = useState({ qq: true, bili: true, voice: false });'],
+    ], 'launch selection')
+    client = client.replace('      const [vectorPack, setVectorPack] = useState("");\n', '')
+    client = removeRangeIfPresent(client,
+      '      useEffect(() => {\n        if (vectorPack) return;\n        const v = launch?.vector;',
+      '      const [launchResult, setLaunchResult] = useState(null);', 'vector pack state')
+    client = replaceOnce(client, '            vectorPack: launchSel.vector ? vectorPack : "",', '            vectorPack: "",')
+    client = removeRangeIfPresent(client,
+      '              h("label", { className: "qbw-row", style: { alignItems: "center", gap: "6px" } },\n                h("input", { type: "checkbox", checked: launchSel.vector',
+      '            h("label", { className: "qbw-row", style: { alignItems: "center", gap: "6px", marginTop: "4px" } },', 'vector launch selection', '            ),\n')
+    client = removeRangeIfPresent(client,
+      '            launchSel.vector ? (() => {',
+      '            h("div", { className: "qbw-actions", style: { marginTop: "6px" } },\n              h(Btn, { onClick: () => runLaunch("start")', 'vector model selector')
     client = replaceOnce(client, 'toast(`✓ 扫描完成：QQ +${r.qq?.added ?? 0}，B站 +${r.bili?.added ?? 0}`);', 'toast(r.bili?.ok === false ? `QQ 扫描 +${r.qq?.added ?? 0}；B站扫描未完成：${r.bili?.error || "未知错误"}` : `QQ 扫描 +${r.qq?.added ?? 0}，B站 +${r.bili?.added ?? 0}${r.bili?.unresolved ? `，${r.bili.unresolved} 条未能确认正文` : ""}${r.bili?.failedSources?.length ? `；部分来源未完成：${r.bili.failedSources.map(x => x === "reply" ? "回复" : "提及").join("、")}` : ""}`);')
-    client = replaceOnce(client, '? ["qq", "bili", "pet", "voice"]', '? ["qq", "bili", "voice"]')
-    client = replaceOnce(client, '[["qq", "QQ"], ["bili", "B站"], ["pet", "桌宠"], ["voice", "语音"]]', '[["qq", "QQ"], ["bili", "B站"], ["voice", "语音"]]')
-    client = replaceOnce(client, '一键停止只停 SurfCore 托管的 QQ 桥接、B站生物钟、桌宠和语音包，不会关闭 SnowLuma 本体。人格卡在「角色」页维护。', '一键停止会停止 QQ 桥接、B站生物钟及语音插件启动的语音包，不会关闭 SnowLuma 本体。')
+    client = replaceOneOf(client, [
+      ['? ["qq", "bili", "pet", "voice"]', '? ["qq", "bili", "voice"]'],
+      ['? ["qq", "bili", "pet", "voice", "vector"]', '? ["qq", "bili", "voice"]'],
+    ], 'stop selection')
+    client = replaceOneOf(client, [
+      ['[["qq", "QQ"], ["bili", "B站"], ["pet", "桌宠"], ["voice", "语音"]]', '[["qq", "QQ"], ["bili", "B站"], ["voice", "语音"]]'],
+      ['[["qq", "QQ"], ["bili", "B站"], ["pet", "桌宠"], ["voice", "语音"], ["vector", "向量记忆"]]', '[["qq", "QQ"], ["bili", "B站"], ["voice", "语音"]]'],
+    ], 'launch result labels')
+    const currentLaunchGuidance = '一键启动会按勾选项启动，已在跑的不重复启动；'
+    if (client.includes(currentLaunchGuidance)) {
+      client = replaceRange(client, currentLaunchGuidance, '人格卡在「角色」页维护。', '一键停止会停止 QQ 桥接、B站生物钟及语音插件启动的语音包，不会关闭 SnowLuma 本体。')
+    } else {
+      client = replaceOneOf(client, [
+        ['一键停止只停 SurfCore 托管的 QQ 桥接、B站生物钟、桌宠和语音包，不会关闭 SnowLuma 本体。人格卡在「角色」页维护。', '一键停止会停止 QQ 桥接、B站生物钟及语音插件启动的语音包，不会关闭 SnowLuma 本体。'],
+        ['一键停止会把记忆方式切回叙事。不会关闭 SnowLuma 本体。人格卡在「角色」页维护。', '一键停止会停止 QQ 桥接、B站生物钟及语音插件启动的语音包，不会关闭 SnowLuma 本体。'],
+      ], 'launch guidance')
+    }
     client = replaceOnce(client, '      const [memoryAlert, setMemoryAlert] = useState(null);\n      const memorySnoozeRef = useRef(0);\n', '')
     client = replaceRange(client, '      useEffect(() => {\n        let stop = false;\n        const check = async () => {\n          try {\n            const r = await api("/memory-card");', '      const setQqPath =', '')
     client = replaceRange(client, '      // 容量弹窗的三个出口：', '      if (!qq || !bili || !unified) {', '')
     client = replaceRange(client, '        memoryAlert ? h("div", { className: "qbw-modal-backdrop"', '      );\n    }\n\n    const inject =', '')
-    for (const line of [
-      '        if (tab === "characters") return h(CharactersTab, { overview, busy, setBusy, toast: notify, reload, goTab: setTab, unified, setUnified: setUnifiedPath });\n',
-      '        if (tab === "voice") return h(VoiceTab, { toast: notify });\n',
-      '        if (tab === "pet") return h(PetTab, { toast: notify, unified, setUnified: setUnifiedPath });\n',
-      '        if (tab === "memory") return h(MemoryTab, { qq: normalizedQq, unified, setUnified: setUnifiedPath, overview, busy, setBusy, toast: notify, reload });\n',
-    ]) client = replaceOnce(client, line, '')
+    client = replaceOnce(client, '        if (tab === "characters") return h(CharactersTab, { overview, busy, setBusy, toast: notify, reload, goTab: setTab, unified, setUnified: setUnifiedPath });\n', '')
+    client = replaceOneOf(client, [
+      ['        if (tab === "voice") return h(VoiceTab, { toast: notify });\n', ''],
+      ['        if (tab === "voice") return h(VoiceTab, { toast: notify, qq: normalizedQq, setQq: setQqPath, onSave: save, busy, onResource: () => setResourceOpen(true) });\n', ''],
+    ], 'voice tab route')
+    client = replaceOnce(client, '        if (tab === "pet") return h(PetTab, { toast: notify, unified, setUnified: setUnifiedPath });\n', '')
+    client = replaceOneOf(client, [
+      ['        if (tab === "memory") return h(MemoryTab, { qq: normalizedQq, unified, setUnified: setUnifiedPath, overview, busy, setBusy, toast: notify, reload });\n', ''],
+      ['        if (tab === "memory") return h(MemoryTab, { qq: normalizedQq, unified, setUnified: setUnifiedPath, overview, busy, setBusy, toast: notify, reload, onResource: () => setResourceOpen(true) });\n', ''],
+    ], 'memory tab route')
     client = replaceOnce(client, 'SurfCore 一个窗口管两边：QQ 的桥接与参数、B站养鱼参数、记忆卡、双向脱敏记忆、身份对齐，以及后续扩展接口。', '管理 QQ 桥接、B站参数和身份对齐。')
     for (const [before, after] of [
       ['人格卡和提示词里都用这个称呼', 'QQ 和 B站提示词使用的称呼'],
-      ['QQ 消息和 B站 回复都适用；关掉 = 只按人格卡。', '适用于 QQ 消息和 B站回复。'],
       ['多个同类角色同群时自动少说；只影响群聊自动参与，私聊/管理员不受影响；保存后重启 QQ 桥接生效', '多个同类机器人在群里时减少自动发言；私聊和管理员不受影响；保存后重启 QQ 桥接生效'],
       ['现在就让角色往白名单群分享一条 B站 视频？这会真的发到群里，并占用今天的一个分享名额。', '现在向白名单群分享一条 B站视频？这会真的发到群里，并占用今天的一个分享名额。'],
       ['人设卡已合体到「角色」页，这里不再重复一套。', '记忆同步在独立的记忆插件中管理。'],
@@ -178,6 +235,10 @@ export function renderSurfcorePanelClient(source, { splitComponents = false } = 
       ['开 = DSH 启动时自动拉起 QQ 桥接，并纳入「一键启动」；关 = 不自动启动、也不参与一键启动（保存后会停掉当前桥接）。', '开 = 允许手动启动 QQ 桥接并纳入「一键启动」；关 = 不参与启动（保存后会停掉当前桥接）。'],
       ['开 = DSH 启动时自动运行 B站 生物钟，并纳入「一键启动」；关 = 生物钟不自动跑、也不参与一键启动（保存后会停掉当前生物钟）。B站→QQ 的定时分享/记忆是桥接里的独立任务，由下面的「定时分享视频到群」和 QQ 侧「启用 B站 桥接」控制。', '开 = 允许手动启动 B站生物钟并纳入「一键启动」；关 = 不参与启动（保存后会停止生物钟）。定时分享由下面的开关和 QQ 侧桥接配置控制。'],
     ]) client = replaceOnce(client, before, after)
+    client = replaceOneOf(client, [
+      ['QQ 消息和 B站 回复都适用；关掉 = 只按人格卡。', '适用于 QQ 消息和 B站回复。'],
+      ['QQ 消息和 B站 回复都适用；关闭前会解释旧上下文的影响。', '适用于 QQ 消息和 B站回复。'],
+    ], 'administrator guidance')
     for (const [before, after] of [['~/.dsh/surfcore/bili.config.json', '.artifacts/dsh-home/surfcore/bili.config.json'], ['~/.dsh/surfcore/bili/credentials.json', '.artifacts/dsh-home/surfcore/bili/credentials.json']]) {
       if (!client.includes(before)) throw new Error('The pinned SurfCore B站 paths no longer match the local adapter')
       client = client.replaceAll(before, after)
@@ -187,7 +248,9 @@ export function renderSurfcorePanelClient(source, { splitComponents = false } = 
     client = replaceOnce(client, 'h("div", { className: "qbw-kv" }, h("span", null, "记忆"), h("span", null, bili.available ? `${bili.briefChars} 字` : "暂无")),\n              h("div", { className: "qbw-kv" }, h("span", null, "生成时间"), h("span", null, fmtTime(bili.generatedAt))),', 'h("div", { className: "qbw-kv" }, h("span", null, "记忆"), h("span", null, "在独立记忆插件中查看与同步")),')
     client = replaceOnce(client, 'data?.character ? `当前角色：${data.character.name}（${data.character.id}）` : "当前角色：读取中…",', '"当前账号的鱼群状态",')
     client = replaceRange(client, '      { group: "人格与注入",', '      { group: "一代仿真（reserved）",', '')
-    client = replaceRange(client, '      groups.push({ group: "语音", fields: [', '      const filtered = query.trim()\n        ? groups.map', '')
+    client = replaceRangeOneOf(client,
+      ['      groups.push({ group: "语音", fields: [', '      groups.push({ group: "语音", note:'],
+      '      const filtered = query.trim()\n        ? groups.map', '', 'voice settings')
   }
   return GENERATED_CLIENT_HEADER + client
 }

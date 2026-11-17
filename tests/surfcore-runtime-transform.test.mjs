@@ -104,7 +104,7 @@ test('Bilibili scheduler creates its session in the project root', () => {
   let options
   const start = runInNewContext(`let scheduler = null; let schedulerStatus = {}; ${body}; startSchedulerNow`, {
     path, QQBOT_ROOT: join(root, 'plugins/surfcore'), DSH_HOME: join(root, '.artifacts/dsh-home'), BILI_MJS: 'bili.mjs', BILI_CRED: 'credential',
-    fs: { existsSync: () => true }, platformStartEnabled: () => true, readCurrentCharacter: () => null,
+    fs: { existsSync: () => true }, platformStartEnabled: () => true, readCurrentCharacter: () => null, biliWorkspacePath: () => root, biliSessionEpoch: 0, BILI_WORKSPACE_TITLE: 'B站测试',
     startScheduler: (_ctx, value) => { options = value; return {} }, ctx: {}, tokenBudget: null, pluginLog() {},
     os: { homedir: () => '/outside-project' },
   })
@@ -129,7 +129,7 @@ test('retired Bilibili scheduler cannot change the replacement scheduler status'
   const instances = []
   const { start, stop } = runInNewContext(`let scheduler = null; let schedulerStatus = {}; ${body}; ({start: startSchedulerNow, stop: stopSchedulerNow})`, {
     path, QQBOT_ROOT: '/project/plugins/surfcore', DSH_HOME: '/project/.artifacts/dsh-home', BILI_MJS: 'bili.mjs', BILI_CRED: 'credential',
-    fs: { existsSync: () => true }, platformStartEnabled: () => true, readCurrentCharacter: () => null,
+    fs: { existsSync: () => true }, platformStartEnabled: () => true, readCurrentCharacter: () => null, biliWorkspacePath: () => '/project', biliSessionEpoch: 0, BILI_WORKSPACE_TITLE: 'B站测试',
     startScheduler: (_ctx, value) => { instances.push(value); return { stop() {} } }, ctx: {}, tokenBudget: null, pluginLog() {},
   })
   start(); stop(); start()
@@ -192,7 +192,8 @@ test('stopping Bilibili while reading replies prevents the following mention req
   const run = runInNewContext(`let listening = false, lastListenAt = 0; ${body}; listenTick`, {
     path, schedulerStop, Date, CFG_FILE_REF: 'config', CRED_REF: 'cred', PLATFORM_DIR: '/project', readCommentPending: () => null, loadCommentFeed,
     fs: { readFileSync: (file) => JSON.stringify(file === 'config' ? { listen: { comment: true, allDay: true } } : {}) },
-    budgetBlockedNow: async () => false, inWindow: () => true, makeHeaders: () => ({}), readL: () => ({ lastSeen: 1 }),
+    interactEnabled: () => true, peakBlockedNow: () => false, budgetBlockedNow: async () => false, inWindow: () => true, makeHeaders: () => ({}), readL: () => ({ lastSeen: 1 }),
+    formatListenError: error => error?.message ?? String(error),
     pullFeed: async () => { calls++; await wait; return { items: [] } }, ensureSession: async () => { wakes++ }, log() {},
   })
   const pending = run(); await new Promise(resolve => setImmediate(resolve)); schedulerStop.abort(); release()
@@ -208,7 +209,8 @@ test('Bilibili comment listener reads replies and mentions without configuration
   const run = runInNewContext(`let listening = false, lastListenAt = 0; ${body}; listenTick`, {
     path, schedulerStop: new AbortController(), Date, CFG_FILE_REF: 'config', CRED_REF: 'cred', PLATFORM_DIR: '/project', readCommentPending: () => null, loadCommentFeed,
     fs: { readFileSync: (file) => JSON.stringify(file === 'config' ? { listen: { comment: true, allDay: true } } : {}) },
-    budgetBlockedNow: async () => false, makeHeaders: () => ({}), readL: () => ({ lastSeen: 1 }),
+    interactEnabled: () => true, peakBlockedNow: () => false, budgetBlockedNow: async () => false, makeHeaders: () => ({}), readL: () => ({ lastSeen: 1 }),
+    formatListenError: error => error?.message ?? String(error),
     pullFeed: async (kind) => { calls.push(kind); return { items: [] } }, log: (...args) => logs.push(args.join(' ')),
   })
   await run()
@@ -223,7 +225,8 @@ test('Bilibili comment listener delivers fresh messages with configured reply li
   const run = runInNewContext(`let listening = false, lastListenAt = 0; ${body}; listenTick`, {
     path, schedulerStop: new AbortController(), Date, AbortController, CFG_FILE_REF: 'config', CRED_REF: 'cred', LSTATE: 'cursor', PLATFORM_DIR: '/project', sessionId: 'bili-whale', loadCommentFeed, isCommentUnseen, commentItemKey,
     fs: { readFileSync: (file) => JSON.stringify(file === 'config' ? { owner: { mid: '1234' }, listen: { comment: true, allDay: true, onlyOwner: true } } : {}) },
-    budgetBlockedNow: async () => false, makeHeaders: () => ({}), readL: () => ({ lastSeen: 1 }), readCommentPending: () => null,
+    interactEnabled: () => true, peakBlockedNow: () => false, budgetBlockedNow: async () => false, makeHeaders: () => ({}), readL: () => ({ lastSeen: 1 }), readCommentPending: () => null,
+    formatListenError: error => error?.message ?? String(error),
     createCommentPending: (value) => ({ ...value, requestId: 'test-request' }), saveCommentPending() {}, clearCommentPending() {}, commitCommentCursor: (_file, lastSeen) => { saved = { lastSeen } },
     pullFeed: async (kind) => ({ items: kind === 'reply' ? [{ t: 2, who: 'test', mid: '1234', kind: 'reply' }] : [] }),
     limitsNow: () => ({ replyDaily: 7, mineDaily: 8, minePerPerson: 2 }), ensureSession: async () => {}, awaitMemoryContext: async () => {},
@@ -243,7 +246,8 @@ test('Bilibili comment listener does not advance the cursor when mentions fail',
   const run = runInNewContext(`let listening = false, lastListenAt = 0; ${body}; listenTick`, {
     path, schedulerStop: new AbortController(), Date, AbortController, CFG_FILE_REF: 'config', CRED_REF: 'cred', PLATFORM_DIR: '/project', sessionId: 'bili-whale', readCommentPending: () => null, loadCommentFeed,
     fs: { readFileSync: (file) => JSON.stringify(file === 'config' ? { listen: { comment: true, allDay: true } } : {}) },
-    budgetBlockedNow: async () => false, makeHeaders: () => ({}), readL: () => ({ lastSeen: 1 }), writeL: () => { saved++ },
+    interactEnabled: () => true, peakBlockedNow: () => false, budgetBlockedNow: async () => false, makeHeaders: () => ({}), readL: () => ({ lastSeen: 1 }), writeL: () => { saved++ },
+    formatListenError: error => error?.message ?? String(error),
     pullFeed: async (kind) => { if (kind === 'at') throw new Error('network failure'); return { items: [{ t: 2, who: 'test', mid: '1234', kind: 'reply' }] } },
     limitsNow: () => ({}), ensureSession: async () => {}, awaitMemoryContext: async () => {}, promptBili: async () => { prompted++ }, identityContextLines: () => [], toolLine: () => '', log() {},
   })
@@ -351,7 +355,7 @@ test('concurrent Bilibili tasks share session creation and retry after failure',
 
 test('Bilibili session creation uses the pinned DSH session controller', async (t) => {
   const load = (file) => import(pathToFileURL(resolve('deepseek-harness', file)).href)
-  const [{ Context }, { default: LocalFileSystem }, { default: WorkingDirectory }, { mountAgentLoopTestDependencies, mountAgentLoopTestHarness }, { default: SessionQuery }, { default: SessionController }, persistence] = await Promise.all([
+  const [{ Context, Service }, { default: LocalFileSystem }, { default: WorkingDirectory }, { mountAgentLoopTestDependencies, mountAgentLoopTestHarness }, { default: SessionQuery }, { default: SessionController }, persistence] = await Promise.all([
     load('vendor/cordis/lib/index.js'), load('packages/fs/fs-local/lib/index.js'), load('packages/session/working-directory/lib/index.js'),
     load('packages/test-support/agent-loop-testkit/lib/index.js'), load('packages/session-query/session-query/lib/index.js'),
     load('packages/api/session-controller/lib/index.js'), load('packages/session/session-persistence-jsonl/lib/index.js'),
@@ -368,12 +372,17 @@ test('Bilibili session creation uses the pinned DSH session controller', async (
     await ctx.plugin(WorkingDirectory, {})
     await ctx.plugin(persistence, { root: join(root, 'sessions'), compression: 'none' })
     ctx.provide('typert', { lookups: { configure: () => () => {} }, contexts: { configureHost: () => () => {} }, resources: { register: () => () => {} } })
+    ctx.provide('attachments', {
+      imageLimits: { maxImageBytes: 5 * 1024 * 1024, maxImagesPerMessage: 20, maxMessageImageBytes: 100 * 1024 * 1024, maxImagePixels: 40_000_000, maxImageDimension: 2000, mediaTypes: ['image/jpeg', 'image/png', 'image/webp'] },
+      admitPromptContent: async content => content,
+    })
     ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'fixture', model: 'fixture' }), saveSelection: async () => {} })
     ctx.provide('fileUploads', { registerAgentResolver: () => () => {}, resolve: () => undefined, bindPrompt: () => ({ commit() {}, [Symbol.dispose]() {} }), retirePrompt() {} })
     ctx.provide('remoteAccess', { allows: () => true })
     ctx.provide('workspaceRegistry', { archivedSessionIds: [] })
     new SessionQuery(ctx)
     const controller = new SessionController(ctx, { nativeOpen: false })
+    await controller[Service.init]()
     await mountAgentLoopTestHarness(ctx)
     return { ctx, controller }
   }
@@ -403,7 +412,6 @@ test('Bilibili session creation uses the pinned DSH session controller', async (
   assert.equal(ctx.workingDirectory.get(result.agent.session), relocated)
   assert.ok(result.agent.session.snapshotEvents().some((event) => event.type === 'turn/start'))
   assert.equal((await ctx.sessionPersistence.list()).length, 1)
-  ctx.provide('attachments', { admitPromptContent: async (content) => content })
   const { dmBatchRequestId } = await import('../scripts/lib/bili-dm-cursor.mjs')
   const request = { requestId: dmBatchRequestId([{ mid: '1001', ts: 100 }]), sessionId: 'bili-whale', mode: 'queue', content: [{ type: 'text', text: 'isolated test message' }] }
   await controller.prompt(request, new AbortController().signal)
@@ -497,7 +505,7 @@ test('purpose memory availability is checked before preparing materials and agai
   const source = renderBridgeSource(readFileSync(resolve('plugins/surfcore/src/bridge.js'), 'utf8'), 'file:///hooks.mjs', 'file:///memory.mjs')
   const body = source.slice(source.indexOf('  async function runPurposeOnce('), source.indexOf('  async function warmPurposeState()'))
   const check = body.indexOf('await isIndependentMemoryAvailable()')
-  const prepare = body.indexOf('preparePurposeContext(now, st, includeMemory)')
+  const prepare = body.indexOf('preparePurposeContext(now, st, includeMemory, key)')
   const recheck = body.indexOf('await isIndependentMemoryAvailable()', check + 1)
   const prompt = body.indexOf('const prompt = buildPurposePrompt(')
   assert.ok(check >= 0 && prepare > check && recheck > prepare && prompt > recheck)
@@ -509,7 +517,7 @@ test('purpose context excludes memory blocks when the independent plugin is offl
   const build = runInNewContext(`${body}; purposeContextBlocks`, { readRoleState: () => ({}), selfIdentityTextV2: () => 'identity', adminPromptLine: () => '', purposePersonaText: () => '',
     cfg: { biliBridge: { enabled: true, memory: { enabled: true } } }, biliMemory: { briefBlock: () => 'bili-private-memory' }, memoryCardPromptBlock: () => 'memory-record',
   })
-  const offline = build(false).join('\n'), online = build(true).join('\n')
+  const offline = build('', false).join('\n'), online = build('', true).join('\n')
   assert.doesNotMatch(offline, /bili-private-memory|memory-record/)
   assert.match(online, /bili-private-memory/); assert.match(online, /memory-record/)
 })
@@ -709,9 +717,12 @@ test('every QQ voice inspection uses the configured ffprobe', () => {
 
 test('QQ and Bilibili prompt paths wait for independent memory context', () => {
   const bridge = renderBridgeSource(readFileSync(resolve('plugins/surfcore/src/bridge.js'), 'utf8'), 'file:///hooks.mjs', 'file:///memory.mjs')
-  assert.match(bridge, /await awaitMemoryContext\('qq'\);\s*if \(wakeBlocked\(\)\) return skipWake\(\);\s*promptText = buildWakePromptV2/)
-  assert.match(bridge, /await awaitMemoryContext\('qq'\);\s*if \(req\.headers\['x-agent-token'\].*会话权限已变化/)
-  assert.match(bridge, /const promptModeBeforeMemory = currentMode;\s*await awaitMemoryContext\('qq'\);\s*if \(currentMode !== promptModeBeforeMemory/)
+  assert.match(bridge, /await awaitMemoryContext\('qq', key\);\s*if \(wakeBlocked\(\)\) return skipWake\(\);\s*promptText = buildWakePromptV2/)
+  assert.match(bridge, /await awaitMemoryContext\('qq', key\);\s*if \(req\.headers\['x-agent-token'\].*会话权限已变化/)
+  assert.match(bridge, /const promptModeBeforeMemory = currentMode;\s*await awaitMemoryContext\('qq', key\);\s*if \(currentMode !== promptModeBeforeMemory/)
+  assert.match(bridge, /function memoryCardPromptBlock\(key = ''\) \{ return memoryContextCached\('qq', key\); \}/)
+  assert.match(bridge, /function readPurposeMemoryRecords\(key = ''\) \{ return purposeMemoryRecords\(key\); \}/)
+  assert.match(bridge, /memoryRecords: includeMemory \? readPurposeMemoryRecords\(key\) : \[\]/)
   const scheduler = renderSchedulerSource(readFileSync(resolve('plugins/surfcore/plugins/surfcore/lib/scheduler.js'), 'utf8'), 'file:///hooks.mjs')
   assert.equal((scheduler.match(/await ensureSession\(\);?\s*await awaitMemoryContext\('bili'\)/g) || []).length, 8)
 })
@@ -775,7 +786,7 @@ test('QQ proactive chat forwards a wake candidate instead of delivering a prompt
     cfg: { chat: { proactive: { minIntervalMs: 0, minMessages: 1 } } }, dshReady: true, currentMode: 'chat',
     presence: new Map([['group:123', {}]]), presenceState: () => ({ online: true }),
     recentChat: new Map([['group:123', [{ sender: '群友', text: '今天的天气' }]]]),
-    pendingProactiveAt: new Map(), allowed: () => true,
+    pendingProactiveAt: new Map(), allowed: () => true, backgroundTasksAllowed: () => true,
     submitSurfcoreProactive: async candidate => { forwarded.push(candidate); return { ok: true, outcome: 'submitted' } },
     log() {}, Date,
   })
@@ -944,7 +955,7 @@ test('character system resolves no active role in the runtime', (t) => {
 test('explicit platform setting changes start or stop services even when startup autostart is disabled', async () => {
   const source = renderHostSource(readFileSync(resolve('plugins/surfcore/plugins/surfcore/lib/index.js'), 'utf8'))
   const start = source.indexOf('    const afterPlatformStart = platformStartState();')
-  const end = source.indexOf('    if (body.restartBridge === true)', start)
+  const end = source.indexOf('    // 关闭管理员温柔模式', start)
   assert.ok(start > 0 && end > start)
   for (const [before, after, expected] of [
     [{ qq: false, bili: false }, { qq: true, bili: true }, ['bili-start', 'qq-start']],
@@ -1038,7 +1049,7 @@ test('one-click QQ launch restarts a stale bridge and leaves a current bridge on
 
 test('explicit SnowLuma launch is available when platform autostart is disabled', async () => {
   const source = renderHostSource(readFileSync(resolve('plugins/surfcore/plugins/surfcore/lib/index.js'), 'utf8'))
-  const start = source.indexOf('  async function launchSnowLuma() {')
+  const start = source.indexOf('  async function launchSnowLuma(')
   const end = source.indexOf('  // ── 启动完成弹窗', start)
   let allow = false
   const launch = runInNewContext(`${source.slice(start, end)}\nlaunchSnowLuma`, {
@@ -1065,10 +1076,10 @@ test('manual SnowLuma login opening stays limited to Windows loopback URLs', () 
 
 test('manual SnowLuma launch reports asynchronous spawn failures', async () => {
   const source = renderHostSource(readFileSync(resolve('plugins/surfcore/plugins/surfcore/lib/index.js'), 'utf8'))
-  const start = source.indexOf('  async function launchSnowLuma() {'), end = source.indexOf('  // ── 启动完成弹窗', start)
+  const start = source.indexOf('  async function launchSnowLuma('), end = source.indexOf('  // ── 启动完成弹窗', start)
   const launch = runInNewContext(`${source.slice(start, end)}\nlaunchSnowLuma`, {
-    process: { env: {} }, readQqConfig: () => ({ config: { snowluma: { allowLaunch: true } } }),
-    snowLumaWebui: () => ({ port: 3100, url: 'http://127.0.0.1:3100' }), portOpen: async () => false,
+    process: { env: {} }, readQqConfig: () => ({ config: { snowluma: { allowLaunch: true } } }), nodePathEnv: () => ({}),
+    snowLumaWebui: () => ({ port: 3100, url: 'http://127.0.0.1:3100' }), portOpen: async () => false, setTimeout,
     resolveSnowLumaLauncher: () => '/project/launcher', path,
     spawn: () => { const child = new EventEmitter(); child.unref = () => {}; setImmediate(() => child.emit('error', new Error('启动器不可执行'))); return child },
   })
@@ -1077,12 +1088,12 @@ test('manual SnowLuma launch reports asynchronous spawn failures', async () => {
 
 test('manual SnowLuma launch waits for the launcher and offers its login page', async () => {
   const source = renderHostSource(readFileSync(resolve('plugins/surfcore/plugins/surfcore/lib/index.js'), 'utf8'))
-  const start = source.indexOf('  async function launchSnowLuma() {'), end = source.indexOf('  // ── 启动完成弹窗', start)
+  const start = source.indexOf('  async function launchSnowLuma('), end = source.indexOf('  // ── 启动完成弹窗', start)
   let started = false, opened = false
   const launch = runInNewContext(`${source.slice(start, end)}\nlaunchSnowLuma`, {
-    process: { env: { SURFCORE_SKIP_AUTOSTART: '1' } }, readQqConfig: () => ({ config: { snowluma: { allowLaunch: true } } }),
+    process: { env: { SURFCORE_SKIP_AUTOSTART: '1' } }, readQqConfig: () => ({ config: { snowluma: { allowLaunch: true } } }), nodePathEnv: () => ({}),
     snowLumaWebui: () => ({ port: 3100, url: 'http://127.0.0.1:3100' }), portOpen: async port => port === 3100 && started,
-    resolveSnowLumaLauncher: () => '/project/launcher', path, setTimeout: fn => { fn(); return 1 },
+    resolveSnowLumaLauncher: () => '/project/launcher', path, setTimeout,
     openLocalUrl: () => { opened = true; return true },
     spawn: () => { const child = new EventEmitter(); child.unref = () => {}; setImmediate(() => { started = true; child.emit('spawn') }); return child },
   })
@@ -1301,7 +1312,7 @@ test('Bilibili wake prompt uses project-local tool and diary paths without role 
   const body = source.slice(source.indexOf('function wakePrompt('), source.indexOf('/**\n * 把 B站 自己的 DSH 会话切到指定权限'))
   const dataDir = '/project path/.artifacts/dsh-home/surfcore/bili', tools = 'node "/project path/plugins/surfcore/plugins/surfcore/tools/bili.mjs"'
   const wake = runInNewContext(`${body}\nwakePrompt`, {
-    limitsNow: () => ({ daily: 1, globalMin: 1, perUpMin: 1, perVideoMin: 1, taDaily: 1, perThreadMin: 60 }), config: () => ({}),
+    interactEnabled: () => true, limitsNow: () => ({ daily: 1, globalMin: 1, perUpMin: 1, perVideoMin: 1, taDaily: 1, perThreadMin: 60 }), config: () => ({}),
     kindsNow: () => ({ best: { slot: 12, minLen: 10, maxLen: 100 }, game: { minLen: 10, maxLen: 100 } }),
     identityContextLines: () => [], silenceLines: () => [], diaryPushLines: () => [], taToday: () => 0,
     fs: { existsSync: () => false, readFileSync: () => { throw new Error('missing') } }, path, platformDir: () => dataDir,

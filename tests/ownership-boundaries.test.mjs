@@ -34,6 +34,39 @@ function importSpecifiers(source) {
   return found
 }
 
+function stripComments(source) {
+  let output = ''
+  let quote = ''
+  let escaped = false
+  let lineComment = false
+  let blockComment = false
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index]
+    const next = source[index + 1]
+    if (lineComment) {
+      if (char === '\n') { lineComment = false; output += char }
+      continue
+    }
+    if (blockComment) {
+      if (char === '*' && next === '/') { blockComment = false; index += 1 }
+      else if (char === '\n') output += char
+      continue
+    }
+    if (quote) {
+      output += char
+      if (escaped) escaped = false
+      else if (char === '\\') escaped = true
+      else if (char === quote) quote = ''
+      continue
+    }
+    if (char === '"' || char === "'" || char === '`') { quote = char; output += char; continue }
+    if (char === '/' && next === '/') { lineComment = true; index += 1; continue }
+    if (char === '/' && next === '*') { blockComment = true; index += 1; continue }
+    output += char
+  }
+  return output
+}
+
 function mutatingStatements(source) {
   return source.match(/[^;\n]*(?:writeFile|appendFile|copyFile|rename)(?:Sync)?\s*\([^;]*/g) ?? []
 }
@@ -64,7 +97,7 @@ test('memory names MemPalace only in the single component call', () => {
   let indexLines = 0
   for (const file of sourceFiles(join(ROOT, 'plugins/memory/src'))) {
     const relativePath = relative(ROOT, file)
-    const lines = readFileSync(file, 'utf8').split('\n').filter(line => /mempalace/i.test(line))
+    const lines = stripComments(readFileSync(file, 'utf8')).split('\n').filter(line => /mempalace/i.test(line))
     if (!lines.length) continue
     const allowed = relativePath === 'plugins/memory/src/index.mjs' && lines.every(line => {
       const hits = line.match(/mempalace/gi) ?? []

@@ -1,7 +1,8 @@
 import { readFileSync, statSync } from 'node:fs'
-import { isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import { createSurfcoreComponentClient } from './surfcore-component-client.mjs'
 import { createBiliMemory } from '../../plugins/memory/src/bili-memory.mjs'
+import { filterMemoryRecords, isQqConversationKey } from '../../plugins/memory/src/card-engine.mjs'
 import { createMemoryOutbox } from './memory-outbox.mjs'
 import { scanText } from '../../plugins/memory/src/privacy.mjs'
 import { assertSessionDatabaseReady } from '../../plugins/memory/src/session-memory.mjs'
@@ -10,6 +11,7 @@ export { renderSplitConsole } from './surfcore-console.mjs'
 export function createBridgeHooks({ home, fetchImpl = fetch, log = message => console.warn(message), qqConfigFile = process.env.SURFCORE_CONFIG_FILE || join(home, 'surfcore', 'config.json') }) {
   const client = createSurfcoreComponentClient({ home, fetchImpl })
   const cache = new Map()
+  const sessionsFile = join(dirname(qqConfigFile), 'state', 'sessions.json')
   let lastWarning = 0
   function warn(error) {
     if (Date.now() - lastWarning < 30000) return
@@ -37,7 +39,7 @@ export function createBridgeHooks({ home, fetchImpl = fetch, log = message => co
       revision(join(home, 'memory/data/closures.json')),
       revision(join(home, 'memory/data/slang.json')),
       revision(join(home, 'memory/data/history-watermarks.json')),
-      revision(qqConfigFile), revision(join(home, 'surfcore/bili.config.json'))])
+      revision(qqConfigFile), revision(sessionsFile), revision(join(home, 'surfcore/bili.config.json'))])
   }
   const outbox = isAbsolute(home) ? createMemoryOutbox({ home, send: event => client.recordMemory(event), sendTouch: event => client.touchSessionTopics(event.key, event.topics, event.at, true), log }) : null
   const localBiliMemory = isAbsolute(home) ? createBiliMemory({ stateDir: join(home, 'memory', 'data'), dshHome: home }) : null
@@ -49,36 +51,52 @@ export function createBridgeHooks({ home, fetchImpl = fetch, log = message => co
     try { const card = JSON.parse(readFileSync(join(home, 'memory/config.json'), 'utf8')).memoryCard || {}; return card.enabled !== false && card.includeBiliInQq !== false }
     catch (error) { return error?.code === 'ENOENT' }
   }
-  function refresh(platform, generation) {
-    const current = cache.get(platform) || { text: '', generation, updated: 0 }
+  function contextCacheKey(platform, conversationKey = '') {
+    if (platform === 'qq') return isQqConversationKey(conversationKey) ? `qq:${conversationKey}` : ''
+    return platform === 'bili' ? 'bili' : ''
+  }
+  function pruneContextCache() {
+    const settled = [...cache.entries()].filter(([, value]) => !value.pending).sort((a, b) => (a[1].updated || 0) - (b[1].updated || 0))
+    while (cache.size > 128 && settled.length) cache.delete(settled.shift()[0])
+  }
+  function refresh(platform, generation, conversationKey = '') {
+    const cacheKey = contextCacheKey(platform, conversationKey)
+    if (!cacheKey) return Promise.resolve()
+    const current = cache.get(cacheKey) || { text: '', generation, updated: 0 }
     if (current.pending) return current.pending
-    const promise = client.memoryContext(platform).then(text => {
-      if (memoryGeneration() === generation && cache.get(platform)?.pending === promise) cache.set(platform, { text, generation, updated: Date.now() })
-      else if (cache.get(platform)?.pending === promise) cache.delete(platform)
-    }).catch(error => { if (cache.get(platform)?.pending === promise) cache.delete(platform); warn(error) })
-    cache.set(platform, { ...current, generation, pending: promise })
+    const promise = client.memoryContext(platform, conversationKey).then(text => {
+      if (memoryGeneration() === generation && cache.get(cacheKey)?.pending === promise) {
+        cache.set(cacheKey, { text, generation, updated: Date.now() })
+        pruneContextCache()
+      } else if (cache.get(cacheKey)?.pending === promise) cache.delete(cacheKey)
+    }).catch(error => { if (cache.get(cacheKey)?.pending === promise) cache.delete(cacheKey); warn(error) })
+    cache.set(cacheKey, { ...current, generation, pending: promise })
     return promise
   }
-  function memoryContextCached(platform) {
+  function memoryContextCached(platform, conversationKey = '') {
+    const cacheKey = contextCacheKey(platform, conversationKey)
+    if (!cacheKey) return ''
     const generation = memoryGeneration()
-    if (!generation) { cache.delete(platform); return '' }
-    let current = cache.get(platform)
-    if (current && current.generation !== generation) { cache.delete(platform); current = undefined }
-    if (!current || Date.now() - current.updated > 5000) void refresh(platform, generation)
+    if (!generation) { cache.delete(cacheKey); return '' }
+    let current = cache.get(cacheKey)
+    if (current && current.generation !== generation) { cache.delete(cacheKey); current = undefined }
+    if (!current || Date.now() - current.updated > 5000) void refresh(platform, generation, conversationKey)
     return current?.text || ''
   }
-  async function awaitMemoryContext(platform) {
+  async function awaitMemoryContext(platform, conversationKey = '') {
+    const cacheKey = contextCacheKey(platform, conversationKey)
+    if (!cacheKey) return ''
     const deadline = Date.now() + 2000
     for (let attempt = 0; attempt < 2; attempt++) {
       const generation = memoryGeneration()
-      memoryContextCached(platform)
-      const pending = cache.get(platform)?.pending
+      memoryContextCached(platform, conversationKey)
+      const pending = cache.get(cacheKey)?.pending
       if (pending) {
         let timer
         try { await Promise.race([pending, new Promise(resolve => { timer = setTimeout(resolve, Math.max(0, deadline - Date.now())) })]) }
         finally { clearTimeout(timer) }
       }
-      const latest = memoryGeneration(), result = cache.get(platform)
+      const latest = memoryGeneration(), result = cache.get(cacheKey)
       if (latest !== generation && Date.now() < deadline) continue
       if (!result?.text || result.generation !== latest) return ''
       const remaining = deadline - Date.now()
@@ -91,7 +109,7 @@ export function createBridgeHooks({ home, fetchImpl = fetch, log = message => co
         return ''
       }
       finally { clearTimeout(healthTimer) }
-      if (memoryGeneration() === latest && cache.get(platform) === result) return result.text
+      if (memoryGeneration() === latest && cache.get(cacheKey) === result) return result.text
       if (Date.now() >= deadline) { cache.clear(); return '' }
     }
     return ''
@@ -167,16 +185,33 @@ export function createBridgeHooks({ home, fetchImpl = fetch, log = message => co
   return {
     memoryContextCached, awaitMemoryContext,
     ingestSurfcoreEvent, ingestSurfcoreBiliEvents, submitSurfcoreProactive,
-    purposeMemoryRecords() {
+    purposeMemoryRecords(conversationKey = '') {
       if (!runtime('memory') || !memoryEnabled()) return []
+      if (!isQqConversationKey(conversationKey)) return []
       try {
         const data = JSON.parse(readFileSync(join(home, 'memory', 'data', 'memory-card.json'), 'utf8'))
         if (!Array.isArray(data?.records)) return []
-        const allowBili = biliInQqEnabled()
-        const records = data.records.filter(record => record && typeof record === 'object' && (allowBili || (record.scope !== 'bili' && record.platform !== 'bili')))
-        const sanitized = localBiliMemory.neutralizeEntries(records.filter(record => record.scope === 'bili' || record.platform === 'bili'))
+        let memoryConfig = {}, qqConfig = {}
+        try { memoryConfig = JSON.parse(readFileSync(join(home, 'memory', 'config.json'), 'utf8')).memoryCard ?? {} }
+        catch (error) { if (error?.code !== 'ENOENT') throw error }
+        try { qqConfig = JSON.parse(readFileSync(qqConfigFile, 'utf8')) }
+        catch (error) { if (error?.code !== 'ENOENT') throw error }
+        const ids = value => Array.isArray(value) ? [...new Set(value.map(item => String(item ?? '').trim()).filter(id => /^\d+$/.test(id)))] : []
+        const owner = String(qqConfig.ownerQQ ?? '').trim()
+        const runtimeSharing = {
+          ownerPrivateKey: /^\d+$/.test(owner) ? `private:${owner}` : '',
+          privateAllowedGroups: ids(qqConfig.allow?.groups),
+          privateDeniedGroups: ids(qqConfig.deny?.groups),
+          allowAllWhenEmpty: qqConfig.allowAllWhenEmpty === true,
+        }
+        const records = filterMemoryRecords({ records: data.records }, { platform: 'qq', config: memoryConfig, conversationKey, runtimeSharing })
+        const sanitizedBili = localBiliMemory?.neutralizeEntries?.(records.filter(record => record.scope === 'bili' || record.platform === 'bili')) ?? []
         let index = 0
-        return records.map(record => record.scope === 'bili' || record.platform === 'bili' ? sanitized[index++] : record)
+        return records.flatMap(record => {
+          if (record.scope !== 'bili' && record.platform !== 'bili') return [record]
+          const sanitized = sanitizedBili[index++]
+          return sanitized ? [sanitized] : []
+        })
       } catch { return [] }
     },
     hydrateSession, editSession, commitSession,
@@ -212,7 +247,7 @@ export function createBridgeHooks({ home, fetchImpl = fetch, log = message => co
     slangApplyResearch(input) { return client.slangApplyResearch(input) },
     historyCatchup(input) { return client.historyCatchup(input) },
     contextSnapshot(input) { return client.contextSnapshot(input) },
-    waitForContext(platform) { return cache.get(platform)?.pending ?? Promise.resolve() },
+    waitForContext(platform, conversationKey = '') { return cache.get(contextCacheKey(platform, conversationKey))?.pending ?? Promise.resolve() },
     appendMemoryInboxEvent(_paths, event) {
       if (!memoryEnabled()) return false
       if (!outbox) { warn(new Error('缺少项目内 DSH_HOME')); return false }

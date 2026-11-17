@@ -21,9 +21,14 @@ export function createSurfcoreComponentClient({ home, fetchImpl = fetch }) {
     qqSyncStatus(timeoutMs) { return call('memory', '/qq-sync/status', undefined, timeoutMs) },
     syncQqToBili() { return call('memory', '/qq-sync/run', {}) },
     biliBrief(timeoutMs) { return call('memory', '/bili/brief', undefined, timeoutMs) },
-    async memoryContext(platform) {
+    async memoryContext(platform, conversationKey = '') {
       if (!['qq', 'bili'].includes(platform)) throw new Error('Unknown memory platform')
-      return (await call('memory', `/context/${platform}`)).text
+      if (platform === 'qq') {
+        const key = String(conversationKey ?? '').trim()
+        if (!/^(?:group|private):\d+$/.test(key)) return ''
+        return (await call('memory', '/context/qq', { conversationKey: key })).text
+      }
+      return (await call('memory', '/context/bili')).text
     },
     readSession(key) { return call('memory', '/session/read', { key }) },
     writeSession(key, value, revision) { return call('memory', '/session/write', { key, value, revision }) },

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
-import { callComponent, registerComponentInternal } from '../plugins/_shared/ipc.mjs'
+import { callComponent, callComponentRaw, rawResponse, registerComponentInternal } from '../plugins/_shared/ipc.mjs'
 import { registerMemoryInternal } from '../plugins/memory/src/internal.mjs'
 import { registerVoiceInternal } from '../plugins/voice/src/internal.mjs'
 import { createVoiceService } from '../plugins/voice/src/service.mjs'
@@ -289,8 +289,8 @@ test('voice and memory internal endpoints dispatch to their own service instance
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const handlers = new Map()
   const ctx = { webServer: { port: 3082, register: route => { handlers.set(route.path, route.handler); return () => {} } } }
-  const seen = []
-  const memoryStop = registerMemoryInternal(ctx, home, { record: async value => { seen.push(value); return { ok: true } }, context: async platform => `context ${platform}`, snapshot: async () => ({ ok: true, records: [] }) })
+  const seen = [], contextKeys = []
+  const memoryStop = registerMemoryInternal(ctx, home, { record: async value => { seen.push(value); return { ok: true } }, context: async (platform, key) => { contextKeys.push([platform, key]); return `context ${platform}` }, snapshot: async () => ({ ok: true, records: [] }) })
   const voiceStop = registerVoiceInternal(ctx, home, { synthesize: async value => ({ path: `/audio/${value.text}` }), rules: async () => ({ ok: true, route: 'local' }) })
   async function invoke(name, path, body) {
     const discovery = JSON.parse(readFileSync(join(home, name, 'runtime.json')))
@@ -302,7 +302,8 @@ test('voice and memory internal endpoints dispatch to their own service instance
   }
   assert.equal((await invoke('memory', '/events', { id: 'a' })).ok, true)
   assert.equal(seen[0].id, 'a')
-  assert.equal((await invoke('memory', '/context/qq')).text, 'context qq')
+  assert.equal((await invoke('memory', '/context/qq', { conversationKey: 'group:1' })).text, 'context qq')
+  assert.deepEqual(contextKeys, [['qq', 'group:1']])
   assert.equal((await invoke('voice', '/synthesize', { text: 'hello' })).path, '/audio/hello')
   memoryStop(); voiceStop()
 })
@@ -361,9 +362,9 @@ test('memory prompt cache refreshes immediately when the Bilibili identity confi
   const config = join(home, 'surfcore/bili.config.json'); writeFileSync(config, JSON.stringify({ owner: { name: '旧昵称' } }))
   let calls = 0
   const hooks = createBridgeHooks({ home, log() {}, fetchImpl: async url => url.endsWith('/health') ? new Response('{"ok":true}') : new Response(JSON.stringify({ ok: true, text: `context-${++calls}` })) }); t.after(() => hooks.stopMemoryOutbox())
-  assert.equal(await hooks.awaitMemoryContext('qq'), 'context-1')
+  assert.equal(await hooks.awaitMemoryContext('qq', 'group:12345'), 'context-1')
   writeFileSync(config, JSON.stringify({ owner: { name: '新的管理员昵称' } }))
-  assert.equal(await hooks.awaitMemoryContext('qq'), 'context-2')
+  assert.equal(await hooks.awaitMemoryContext('qq', 'group:12345'), 'context-2')
 })
 
 test('QQ topic mentions survive an offline memory plugin and bridge restart', async t => {
@@ -496,4 +497,94 @@ test('each component keeps only its own error-code prefixes', async t => {
 test('an unregistered component name is refused on both sides of the shared transport', () => {
   assert.throws(() => registerComponentInternal({ webServer: { port: 3082, register: () => () => {} } }, { home: resolve('.'), name: 'unknown-component', handle: async () => ({ ok: true }) }), /Unknown component/)
   assert.rejects(callComponent({ home: resolve('.'), name: 'unknown-component', path: '/records' }), /Unknown component/)
+})
+
+/* ---- 字节出口：组件把音频这类东西交出去，不该被 JSON 卡住 ---- */
+
+/** 起一个只在内存里的组件面，返回一个能直接调它的 fetchImpl。 */
+function loopbackTo(handler) {
+  return async (url, options) => {
+    const req = Readable.from(options?.body === undefined ? [] : [options.body])
+    Object.assign(req, { url: new URL(url).pathname, method: options?.method ?? 'GET', headers: { ...options?.headers, host: '127.0.0.1:3082' } })
+    let status = 200
+    const headers = {}
+    let body
+    await handler(req, {
+      writeHead: (code, next = {}) => { status = code; Object.assign(headers, next) },
+      end: (value) => { body = value },
+    })
+    return new Response(body, { status, headers })
+  }
+}
+
+test('rawResponse enforces what an internal channel may emit', () => {
+  assert.throws(() => rawResponse(42), /bytes or a string/)
+  assert.throws(() => rawResponse(null), /bytes or a string/)
+  assert.throws(() => rawResponse(Buffer.from('x'), { status: 99 }), /status code/)
+  assert.throws(() => rawResponse(Buffer.from('x'), { status: 200.5 }), /status code/)
+  assert.throws(() => rawResponse(Buffer.from('x'), { headers: { 'set-cookie': 'a=b' } }), /may not set set-cookie/)
+  assert.throws(() => rawResponse(Buffer.from('x'), { headers: { 'x-a': 'b\r\ninjected: 1' } }), /single-line/)
+  assert.throws(() => rawResponse(Buffer.from('x'), { headers: { 'x-a': 1 } }), /must be a single-line string/)
+  assert.throws(() => rawResponse(Buffer.from('x'), { headers: [] }), /headers must be an object/)
+
+  const wrapped = rawResponse(Buffer.from('abc'), { headers: { 'Content-Type': 'audio/wav' } })
+  assert.equal(wrapped.__componentRaw, true)
+  assert.equal(wrapped.status, 200)
+  assert.equal(wrapped.headers['content-type'], 'audio/wav')
+  // 长度与缓存策略由契约层补齐：调用方漏写 header 不该让响应挂着等 close。
+  assert.equal(wrapped.headers['content-length'], '3')
+  assert.equal(wrapped.headers['cache-control'], 'no-store')
+  // 文本按 UTF-8 编码，不是按字符数算长度。
+  assert.equal(rawResponse('汐').headers['content-length'], '3')
+})
+
+test('a component can answer with bytes, and callComponentRaw reads them back unchanged', async t => {
+  const base = resolve('.artifacts/test-tmp'); mkdirSync(base, { recursive: true })
+  const home = mkdtempSync(join(base, 'component-raw-')); t.after(() => rmSync(home, { recursive: true, force: true }))
+  // 造一段最小的 PCM16 WAV：只需要能被认出是字节、长度对得上。
+  const payload = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(36, 7), Buffer.from('WAVE')])
+  let handler
+  const dispose = registerComponentInternal({ webServer: { port: 3082, register: route => { handler = route.handler; return () => {} } } }, {
+    home, name: 'voice', handle: async ({ path }) => {
+      if (path !== '/audio') throw new Error('未知接口')
+      return rawResponse(payload, {
+        headers: { 'content-type': 'audio/wav', 'x-audio-backend': 'tone', 'x-audio-sha256': 'deadbeef' },
+      })
+    },
+  }); t.after(dispose)
+
+  const reply = await callComponentRaw({ home, name: 'voice', path: '/audio', fetchImpl: loopbackTo(handler) })
+  assert.equal(reply.status, 200)
+  assert.deepEqual(reply.bytes, payload)
+  assert.equal(reply.headers.get('content-type'), 'audio/wav')
+  assert.equal(reply.headers.get('x-audio-backend'), 'tone')
+  assert.equal(reply.headers.get('content-length'), String(payload.length))
+
+  // 同一个面：JSON 调用照旧，没被字节支持改坏。
+  await assert.rejects(callComponentRaw({ home, name: 'voice', path: '/missing', fetchImpl: loopbackTo(handler) }), /未知接口/)
+})
+
+test('callComponentRaw still surfaces the JSON error envelope, not a parse error', async t => {
+  const base = resolve('.artifacts/test-tmp'); mkdirSync(base, { recursive: true })
+  const home = mkdtempSync(join(base, 'component-raw-error-')); t.after(() => rmSync(home, { recursive: true, force: true }))
+  let handler
+  const dispose = registerComponentInternal({ webServer: { port: 3082, register: route => { handler = route.handler; return () => {} } } }, {
+    home, name: 'voice', handle: async () => { throw Object.assign(new Error('语音服务没起来'), { hint: '先启动 voxd', code: 'VOICE_BACKEND_DOWN' }) },
+  }); t.after(dispose)
+
+  // voice 没有专属 errorCodes 前缀：③ 领域码不该被透出去，但 hint 与 message 要留。
+  await assert.rejects(
+    callComponentRaw({ home, name: 'voice', path: '/audio', fetchImpl: loopbackTo(handler) }),
+    error => error.code === 'COMPONENT_REQUEST_FAILED' && error.hint === '先启动 voxd' && /语音服务没起来/.test(error.message),
+  )
+})
+
+test('callComponentRaw refuses an oversized reply instead of buffering it', async t => {
+  const base = resolve('.artifacts/test-tmp'); mkdirSync(base, { recursive: true })
+  const home = mkdtempSync(join(base, 'component-raw-huge-')); t.after(() => rmSync(home, { recursive: true, force: true }))
+  let handler
+  const dispose = registerComponentInternal({ webServer: { port: 3082, register: route => { handler = route.handler; return () => {} } } }, {
+    home, name: 'voice', handle: async () => rawResponse(Buffer.alloc(64, 1), { headers: { 'content-length': String(32 * 1024 * 1024) } }),
+  }); t.after(dispose)
+  await assert.rejects(callComponentRaw({ home, name: 'voice', path: '/audio', fetchImpl: loopbackTo(handler) }), /too large/)
 })

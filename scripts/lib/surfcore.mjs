@@ -63,8 +63,10 @@ export function ensureSurfcoreAdapter(root, artifacts = join(root, '.artifacts',
     throw new Error('A SurfCore adapter directory resolves outside the project.')
   }
   const originalPatch = readFileSync(join(original, 'cordis.patch.yml'), 'utf8')
-  const oldEntry = 'name: ./lib/qq-mode.js'
-  if (originalPatch.split(oldEntry).length !== 2) throw new Error('The pinned SurfCore bundle no longer matches the compatibility adapter.')
+  const qqModeEntries = ['name: ./lib/qq-mode.js', 'name: ./qq-mode/index.js']
+  const matchingQqModeEntries = qqModeEntries.filter(entry => originalPatch.split(entry).length === 2)
+  if (matchingQqModeEntries.length !== 1) throw new Error('The pinned SurfCore bundle no longer matches the compatibility adapter.')
+  const qqModeEntry = matchingQqModeEntries[0]
   mkdirSync(bundle, { recursive: true })
   mkdirSync(qqMode, { recursive: true })
   for (const name of ['lib', 'tools', 'presets', 'platforms', 'locale', 'extensions', 'persona']) {
@@ -91,7 +93,7 @@ export function ensureSurfcoreAdapter(root, artifacts = join(root, '.artifacts',
   manifest.exports['.'] = `./${hostName}`
   updateManagedFile(join(bundle, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`,
     previous => previous.equals(originalManifest) || previous.equals(previousPanelManifest))
-  managedFile(join(bundle, 'cordis.patch.yml'), originalPatch.replace(oldEntry, 'name: surfcore-local-qq-mode'))
+  managedFile(join(bundle, 'cordis.patch.yml'), originalPatch.replace(qqModeEntry, 'name: surfcore-local-qq-mode'))
   managedFile(join(qqMode, 'package.json'), `${JSON.stringify({ name: 'surfcore-local-qq-mode', private: true, type: 'module', main: './index.mjs' }, null, 2)}\n`)
   const source = pathToFileURL(join(original, 'lib', 'qq-mode.js')).href
   updateManagedFile(join(qqMode, 'index.mjs'), `export * from ${JSON.stringify(source)}\n`, previous => {

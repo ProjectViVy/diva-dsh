@@ -11,8 +11,9 @@ import {
 
 process.env.DSH_SUBJECT_ID ??= 'subject_00000000-0000-4000-8000-000000000001'
 
-const agent = header => ({ session: { header } })
+const agent = (header, id = 'session-test') => ({ id, session: { header } })
 const enabled = extra => normalizeCardInjectionConfig({ enabled: true, ...extra })
+const provider = options => createCardPromptProvider({ resolveConversationKey: current => current?.id ? 'group:1' : '', ...options })
 
 test('card injection is off by default and excludes only subagents', () => {
   const off = normalizeCardInjectionConfig()
@@ -43,14 +44,14 @@ test('subagent exclusion is configurable and unknown platforms fall back to qq',
 
 test('the provider stays silent while disabled, for excluded agents, and on empty cards', () => {
   let reads = 0
-  const provider = createCardPromptProvider({
+  const cardProvider = provider({
     read: () => { reads += 1; return '【记忆卡】内容' },
     config: () => normalizeCardInjectionConfig(),
   })
-  assert.equal(provider.text(agent({ agentPreset: 'standard' })), '')
+  assert.equal(cardProvider.text(agent({ agentPreset: 'standard' })), '')
   assert.equal(reads, 0)
 
-  const on = createCardPromptProvider({
+  const on = provider({
     read: () => { reads += 1; return '' },
     config: () => enabled(),
   })
@@ -64,58 +65,58 @@ test('the context text is re-rendered on content change, not on rewrite', () => 
   let reads = 0
   let text = '【记忆卡】第一版'
   let stamp = '1:1'
-  const provider = createCardPromptProvider({
+  const cardProvider = provider({
     read: () => { reads += 1; return text },
     fingerprint: () => stamp,
     config: () => enabled(),
   })
   const who = agent({ agentPreset: 'standard' })
-  assert.equal(provider.text(who), '【记忆卡】第一版')
+  assert.equal(cardProvider.text(who), '【记忆卡】第一版')
   assert.equal(reads, 1)
 
   // 同一次指纹 + 同一份内容：直接吃缓存，不再读卡。
-  assert.equal(provider.text(who), '【记忆卡】第一版')
+  assert.equal(cardProvider.text(who), '【记忆卡】第一版')
   assert.equal(reads, 1)
 
   // 写者无条件重写了文件（指纹变了）但内容没变：内容判据让它保持稳定。
   stamp = '2:2'
-  assert.equal(provider.text(who), '【记忆卡】第一版')
+  assert.equal(cardProvider.text(who), '【记忆卡】第一版')
   assert.equal(reads, 2)
 
   text = '【记忆卡】第二版'
   stamp = '3:3'
-  assert.equal(provider.text(who), '【记忆卡】第二版')
+  assert.equal(cardProvider.text(who), '【记忆卡】第二版')
 })
 
 test('switching the injected platform re-renders even when the source is untouched', () => {
   let reads = []
   let platform = 'qq'
   const config = () => normalizeCardInjectionConfig({ enabled: true, platform })
-  const provider = createCardPromptProvider({
+  const cardProvider = provider({
     read: value => { reads.push(value); return `【记忆卡·${value}】` },
     fingerprint: () => '1:1',
     config,
   })
   const who = agent({ agentPreset: 'standard' })
-  assert.equal(provider.text(who), '【记忆卡·qq】')
+  assert.equal(cardProvider.text(who), '【记忆卡·qq】')
   platform = 'bili'
-  assert.equal(provider.text(who), '【记忆卡·bili】')
+  assert.equal(cardProvider.text(who), '【记忆卡·bili】')
   assert.deepEqual(reads, ['qq', 'bili'])
 })
 
 test('a failing read degrades to no injection and recovers afterwards', () => {
   const warnings = []
   let failing = true
-  const provider = createCardPromptProvider({
+  const cardProvider = provider({
     read: () => { if (failing) throw new Error('卡损坏'); return '【记忆卡】恢复' },
     config: () => enabled(),
     warn: message => warnings.push(message),
   })
   const who = agent({ agentPreset: 'standard' })
-  assert.equal(provider.text(who), '')
+  assert.equal(cardProvider.text(who), '')
   assert.equal(warnings.length, 1)
   failing = false
-  assert.equal(provider.text(who), '【记忆卡】恢复')
+  assert.equal(cardProvider.text(who), '【记忆卡】恢复')
 })
 
 test('registerCardPrompt installs one non-interpolated runtime context and no section', () => {
@@ -130,6 +131,7 @@ test('registerCardPrompt installs one non-interpolated runtime context and no se
   const ctx = { inject: (deps, run) => { assert.deepEqual(deps, ['systemPrompt']); run(scope); return { dispose: async () => {} } } }
   const service = {
     cardInjectionConfig: () => ({ enabled: true }),
+    cardPromptConversationKey: id => id === 'session-test' ? 'group:1' : '',
     cardPromptText: () => '【记忆卡】来自服务',
     cardPromptFingerprint: () => '0:0',
   }
@@ -162,23 +164,29 @@ test('the live service renders the owner-facing card for injection', async t => 
   const dir = mkdtempSync(join(base, 'card-prompt-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   writeFileSync(resolve(dir, 'config.json'), JSON.stringify({ cardInjection: { enabled: true } }))
+  const qqConfigFile = join(dir, 'surfcore/config.json')
+  mkdirSync(join(dir, 'surfcore/state'), { recursive: true })
+  writeFileSync(qqConfigFile, JSON.stringify({ allow: { groups: ['1'] } }))
+  writeFileSync(join(dir, 'surfcore/state/sessions.json'), JSON.stringify({ sessions: { 'group:1': 'session-test' } }))
   // neutralizeEntries 存在时从活卡渲染（生产路径），这里 stub 即可。
-  const service = createMemoryService({ stateDir: dir, biliMemory: { neutralizeEntries: records => records } })
+  const service = createMemoryService({ stateDir: dir, qqConfigFile, biliMemory: { neutralizeEntries: records => records } })
+  t.after(() => service.dispose())
   await service.action('add', { text: '主人今天在接 ActMem 注入', scope: 'qq' })
-  const text = service.cardPromptText('qq')
+  const text = service.cardPromptText('qq', 'group:1')
   assert.match(text, /主人今天在接 ActMem 注入/)
   assert.match(text, /记忆卡/)
-  assert.equal(typeof service.cardPromptFingerprint('qq'), 'string')
+  assert.equal(typeof service.cardPromptFingerprint('qq', 'group:1'), 'string')
 
-  const provider = createCardPromptProvider({
-    read: platform => service.cardPromptText(platform),
-    fingerprint: platform => service.cardPromptFingerprint(platform),
+  const cardProvider = createCardPromptProvider({
+    resolveConversationKey: current => service.cardPromptConversationKey(current?.id),
+    read: (platform, key) => service.cardPromptText(platform, key),
+    fingerprint: (platform, key) => service.cardPromptFingerprint(platform, key),
     config: () => normalizeCardInjectionConfig(service.cardInjectionConfig()),
   })
-  assert.match(provider.text(agent({ agentPreset: 'standard' })), /主人今天在接 ActMem 注入/)
-  assert.match(provider.text(agent({ agentPreset: 'dsh-superagent-router' })), /主人今天在接 ActMem 注入/)
+  assert.match(cardProvider.text(agent({ agentPreset: 'standard' })), /主人今天在接 ActMem 注入/)
+  assert.match(cardProvider.text(agent({ agentPreset: 'dsh-superagent-router' })), /主人今天在接 ActMem 注入/)
 
   // 关掉开关后立刻不再注入，且不读卡。
   writeFileSync(resolve(dir, 'config.json'), JSON.stringify({ cardInjection: { enabled: false } }))
-  assert.equal(provider.text(agent({ agentPreset: 'standard' })), '')
+  assert.equal(cardProvider.text(agent({ agentPreset: 'standard' })), '')
 })

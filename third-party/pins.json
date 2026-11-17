@@ -5,6 +5,11 @@
       "tag": "v0.83.1",
       "upstream": "bowenliang123/dsh-context",
       "why": "Context panel + /context command: shows what the context is made of and how it is compacted."
+    },
+    "dsh-oil-ui": {
+      "tag": "v0.4.13",
+      "upstream": "oil-oil/dsh-oil-ui",
+      "why": "Native DSH tools and Skill loading diagnostics, pinned to a release compatible with DSH 0.2.2-rc.3."
     }
   }
 }

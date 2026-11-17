@@ -308,6 +308,7 @@ test('the plugin mounts a lazy record store and still renders /overview when it 
   const disposers = []
   const ctx = {
     get: name => (name === 'connection' ? { requestRejection: () => undefined } : undefined),
+    tools: { register: () => () => {} },
     logger: { warn() {} },
     configEditor: { entries: () => [], documentPath: join(home, 'cordis.patch.yml') },
     webServer: { port: 3082, register: route => { routes.push(route); disposers.push(route.dispose ?? (() => {})); return () => {} } },

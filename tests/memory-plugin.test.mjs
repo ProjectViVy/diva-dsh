@@ -616,12 +616,12 @@ test('full archive search stops after cancellation during scanning', async t => 
 
 test('memory service records events once, redacts before writing and respects platform boundaries', async (t) => {
   const { dir, service } = make(t)
-  const event = { id: 'qq-1', platform: 'qq', kind: 'private', isOwner: true, text: '我们一起看猫，token=secret-value' }
+  const event = { id: 'qq-1', platform: 'qq', kind: 'private', isOwner: true, conversationKey: 'private:123', text: '我们一起看猫，token=secret-value' }
   await Promise.all([service.record(event), service.record(event)])
   const snapshot = await service.snapshot()
   assert.equal(snapshot.records.length, 1)
   assert.doesNotMatch(readFileSync(join(dir, 'data/events.jsonl'), 'utf8'), /secret-value/)
-  assert.match(await service.context('qq'), /我们一起看猫/)
+  assert.match(await service.context('qq', 'private:123'), /我们一起看猫/)
   assert.doesNotMatch(await service.context('bili'), /我们一起看猫/)
   assert.ok(existsSync(join(dir, 'data/memory-card-full.jsonl')))
   assert.equal(existsSync(join(dir, 'data/memory-card-full-prompt.md')), false)
@@ -795,24 +795,27 @@ test('memory settings persist and immediately refresh the platform contexts', as
 test('Bilibili memories can be excluded from QQ context without deleting them', async t => {
   const { service } = make(t)
   await service.action('add', { text: '公开看过的视频', scope: 'bili' })
-  assert.match(await service.context('qq'), /公开看过的视频/)
+  assert.match(await service.context('qq', 'group:12345'), /公开看过的视频/)
   await service.updateSettings({ includeBiliInQq: false })
-  assert.doesNotMatch(await service.context('qq'), /公开看过的视频/)
+  assert.doesNotMatch(await service.context('qq', 'group:12345'), /公开看过的视频/)
   assert.match(await service.context('bili'), /公开看过的视频/)
   assert.ok((await service.snapshot()).records.some(record => record.text.includes('公开看过的视频')))
   await service.updateSettings({ includeBiliInQq: true })
-  assert.match(await service.context('qq'), /公开看过的视频/)
+  assert.match(await service.context('qq', 'group:12345'), /公开看过的视频/)
 })
 
-test('memory preview shows the exact platform context without exposing QQ private records to Bilibili', async t => {
+test('memory preview remains owner-wide while runtime QQ context stays conversation-scoped', async t => {
   const { service } = make(t)
   await service.updateSettings({ includeQqInBili: true })
-  await service.record({ id: 'preview-private', platform: 'qq', kind: 'private', text: '私下约定明天去看猫' })
-  await service.record({ id: 'preview-public', platform: 'qq', kind: 'group', direct: true, text: '今天看到很有趣的猫' })
+  await service.record({ id: 'preview-private', platform: 'qq', kind: 'private', conversationKey: 'private:123', text: '私下约定明天去看猫' })
+  await service.record({ id: 'preview-public', platform: 'qq', kind: 'group', direct: true, conversationKey: 'group:12345', groupId: '12345', text: '今天看到很有趣的猫' })
   const preview = await service.previews()
-  assert.equal(preview.qq, await service.context('qq'))
   assert.equal(preview.bili, await service.context('bili'))
   assert.match(preview.qq, /私下约定明天去看猫/)
+  assert.match(preview.qq, /今天看到很有趣的猫/)
+  const group = await service.context('qq', 'group:12345')
+  assert.match(group, /今天看到很有趣的猫/)
+  assert.doesNotMatch(group, /私下约定明天去看猫/)
   assert.doesNotMatch(preview.bili, /私下约定明天去看猫/)
   assert.match(preview.bili, /今天看到很有趣的猫/)
 })
@@ -867,7 +870,7 @@ test('QQ public sync remains independent of the memory card switch', async t => 
   assert.match(await service.context('bili'), /公开群里的猫/)
   assert.doesNotMatch(await service.context('bili'), /B站记忆卡里的视频/)
   assert.equal((await service.previews()).bili, await service.context('bili'))
-  assert.equal(await service.context('qq'), '')
+  assert.equal(await service.context('qq', 'group:12345'), '')
   await service.updateQqSync({ enabled: false })
   assert.equal(await service.context('bili'), '')
 })
@@ -1385,9 +1388,9 @@ test('disabled memory can be re-enabled even if a journal event awaits processin
   const { dir, service } = make(t)
   await service.updateSettings({ enabled: false })
   mkdirSync(join(dir, 'data'), { recursive: true })
-  writeFileSync(join(dir, 'data/events.jsonl'), `${JSON.stringify({ id: 'pending', platform: 'qq', kind: 'private', text: '待处理记忆', at: '2026-11-01T01:00:00Z' })}\n`)
+  writeFileSync(join(dir, 'data/events.jsonl'), `${JSON.stringify({ id: 'pending', platform: 'qq', kind: 'private', conversationKey: 'private:123', text: '待处理记忆', at: '2026-11-01T01:00:00Z' })}\n`)
   await service.updateSettings({ enabled: true })
-  assert.match(await service.context('qq'), /待处理记忆/)
+  assert.match(await service.context('qq', 'private:123'), /待处理记忆/)
 })
 
 test('memory maintenance is local, backs up before daily decay, and skips disabled memory', async t => {
@@ -1760,7 +1763,7 @@ test('interrupted legacy backup restore recovers after restart and rejects exter
   await service.action('add', { text: '旧卡片内容' }); await service.snapshot()
   mkdirSync(backupDir, { recursive: true })
   const backup = 'memory-card-legacy-test.json'
-  writeFileSync(join(backupDir, backup), JSON.stringify({ records: [{ text: '从旧版备份恢复' }] }))
+  writeFileSync(join(backupDir, backup), JSON.stringify({ records: [{ source: 'qq-group', platform: 'qq', scope: 'qq', conversationKey: 'group:1', groupId: '1', text: '从旧版备份恢复' }] }))
   const prompt = join(data, 'memory-card-prompt-qq.md'), marker = join(data, 'restore-pending.json'), file = join(data, 'memory-card.json')
   const original = fs.renameSync; let failed = false
   const mock = t.mock.method(fs, 'renameSync', function (source, destination, ...args) {
@@ -1778,9 +1781,10 @@ test('interrupted legacy backup restore recovers after restart and rejects exter
   await assert.rejects(createMemoryService({ stateDir: dir }).snapshot(), /恢复期间记忆卡发生变化/)
   assert.ok(existsSync(marker)); assert.match(readFileSync(file, 'utf8'), /外部修改/)
   writeFileSync(file, expected)
-  const recovered = await createMemoryService({ stateDir: dir }).snapshot()
+  const recoveredService = createMemoryService({ stateDir: dir })
+  const recovered = await recoveredService.snapshot()
   assert.match(recovered.records[0].text, /从旧版备份恢复/)
-  assert.match(readFileSync(prompt, 'utf8'), /从旧版备份恢复/)
+  assert.match(await recoveredService.context('qq', 'group:1'), /从旧版备份恢复/)
   assert.equal(existsSync(marker), false)
 })
 
@@ -1886,7 +1890,7 @@ test('memory settings recover derived outputs after a partial write in the same 
   assert.ok(existsSync(join(data, 'settings-pending.json')))
   const result = await service.snapshot()
   assert.equal(result.config.injectMaxChars.qq, 400)
-  assert.match(readFileSync(prompt, 'utf8'), /持久化设置恢复测试/)
+  assert.match(await service.context('qq', 'group:1'), /持久化设置恢复测试/)
   assert.equal(existsSync(join(data, 'settings-pending.json')), false)
 })
 
@@ -2335,7 +2339,7 @@ test('existing Bilibili card records are neutralized in prompts while originals 
   const service = createMemoryService({ stateDir: dir, biliMemory })
   await service.action('add', { text: '分享旧角色称呼的公开动态内容', scope: 'bili' })
   assert.match(JSON.stringify((await service.snapshot()).records), /旧角色称呼/)
-  const text = await service.context('qq')
+  const text = await service.context('qq', 'group:12345')
   assert.match(text, /管理员/)
   assert.doesNotMatch(text, /旧角色称呼/)
   assert.doesNotMatch((await service.previews()).qq, /旧角色称呼/)

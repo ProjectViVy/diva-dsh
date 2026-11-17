@@ -142,7 +142,10 @@ test('QQ bridge reads and edits session memory through the independent service',
   try {
     bridge.setMode('reserved2')
     const memoryService = createMemoryService({ stateDir })
-    await memoryService.action('add', { text: '想起一起看星空的约定', importance: 90, scope: 'qq' })
+    await memoryService.record({
+      platform: 'qq', id: 'purpose-private-memory-1', text: '想起一起看星空的约定',
+      isOwner: true, private: true, kind: 'private', conversationKey: 'private:123', senderId: '123',
+    })
     const beforePurpose = JSON.stringify(bridge.purposeState)
     const purpose = await bridge.runPurpose({ preview: true })
     assert.equal(purpose.ok, true)
@@ -302,7 +305,7 @@ test('QQ bridge reads and edits session memory through the independent service',
       assert.ok(bridge.calls.http.some(call => call.url.endsWith('/get_msg')))
       writeFileSync(join(home, 'voice/config.json'), JSON.stringify({ voice: { enabled: true, maxSeconds: 45 } }))
       let prompt = await call('/api/socialV2/prompt?key=group%3A456')
-      assert.equal(prompt.status, 200)
+      assert.equal(prompt.status, 200, JSON.stringify(prompt.data))
       assert.equal(prompt.data.voices.enabled, true)
       assert.ok(prompt.data.voices.names.includes('示例.wav'))
       assert.equal(prompt.data.voices.maxSeconds, 45)

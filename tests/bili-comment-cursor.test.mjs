@@ -66,7 +66,7 @@ test('comment batch waits for history, survives restart, and preserves later mes
   const makeTick = () => runInNewContext(`let listening = false, lastListenAt = 0; ${body}; listenTick`, {
     path, schedulerStop: new AbortController(), Date, AbortController, CFG_FILE_REF: config, CRED_REF: 'cred', LSTATE: cursor, PLATFORM_DIR: dir, sessionId: 'bili-whale',
     fs: { readFileSync: (file) => file === 'cred' ? '{}' : readFileSync(file, 'utf8') },
-    budgetBlockedNow: async () => false, makeHeaders: () => ({}), readL: () => JSON.parse(readFileSync(cursor, 'utf8')),
+    budgetBlockedNow: async () => false, peakBlockedNow: () => false, interactEnabled: () => true, makeHeaders: () => ({}), readL: () => JSON.parse(readFileSync(cursor, 'utf8')),
     pullFeed: async (kind) => { polls++; return { items: kind === 'reply' ? replies : [] } },
     limitsNow: () => ({ replyDaily: 7, mineDaily: 8, minePerPerson: 2 }), ensureSession: async () => {}, awaitMemoryContext: async () => {},
     promptBili: async (value) => { if (requestId) assert.equal(value.requestId, requestId); requestId = value.requestId }, identityContextLines: () => [], toolLine: () => '', log() {},
@@ -127,7 +127,7 @@ test('comment listener preserves pending batch after scope changes', async (t) =
   const tick = runInNewContext(`let listening = false, lastListenAt = 0; ${body}; listenTick`, {
     path, schedulerStop: new AbortController(), Date, CFG_FILE_REF: 'config', PLATFORM_DIR: dir,
     fs: { readFileSync: () => JSON.stringify({ owner: { mid: '1234' }, listen: { comment: true, allDay: true, scope: 'reply' } }) },
-    budgetBlockedNow: async () => false, onSessionStatus: (value) => { error = value }, promptBili: async () => { prompted++ }, log() {}, ...helpers,
+    budgetBlockedNow: async () => false, peakBlockedNow: () => false, interactEnabled: () => true, onSessionStatus: (value) => { error = value }, formatListenError: value => value.message, promptBili: async () => { prompted++ }, log() {}, ...helpers,
   })
   await tick()
   assert.equal(prompted, 0)

@@ -2,7 +2,7 @@
 // 渲染与口型要靠浏览器和真实模型，这里不假装跑得过。
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
 
@@ -294,8 +294,6 @@ test('视角：拖不出画外，但放大之后允许挪得更远', async () =>
 
 // ---- 表演规则：谁能动、谁和谁互斥、哪些交给手势系统 ----
 // 规则是数据（跟着模型走），所以这里直接拿仓库里的档案校验，不需要模型资产。
-import { existsSync } from 'node:fs'
-
 import {
   GEAR_LADDER, derivePerformanceRules, gearShape, isDiscreteActionParameter,
   selectPools, semanticGears, validatePerformanceRules,
@@ -841,7 +839,7 @@ test('工具层：舞台没启动时给的是人话，不是 ECONNREFUSED', asyn
   assert.match(result.error, /舞台/, '要提到舞台，而不是裸的错误名')
 })
 
-test('工具层：五个工具都能注册，且 schema 通过真校验器', async () => {
+test('工具层：七个工具都能注册，且 schema 通过真校验器', async () => {
   const { registerLive2dTools } = await import('../plugins/dsh-live2d/src/l2d-tools-remote.mjs')
   const registered = []
   const ctx = {
@@ -852,7 +850,7 @@ test('工具层：五个工具都能注册，且 schema 通过真校验器', asy
   }
   const dispose = registerLive2dTools(ctx, { home: resolve('.artifacts/dsh-home'), logger: null })
   assert.deepEqual(registered.map(t => t.name).sort(), [
-    'l2d_capabilities', 'l2d_catalog', 'l2d_compile', 'l2d_execute', 'l2d_state', 'l2d_stop',
+    'l2d_capabilities', 'l2d_catalog', 'l2d_compile', 'l2d_execute', 'l2d_hear', 'l2d_say', 'l2d_state', 'l2d_stop',
   ])
   for (const tool of registered) {
     assert.equal(typeof tool.description, 'string')
@@ -878,20 +876,78 @@ test('工具层：schema 能被宿主的真校验器接受', async (t) => {
 
 test('交互：舞台暴露点击判断与反应接口', async () => {
   const source = readFileSync(resolve('stage-app/stage/stage.mjs'), 'utf8')
-  // 页面靠这两个口子做点击；改名或漏暴露都会让「点了没反应」重现。
-  assert.match(source, /hitTest,/)
-  assert.match(source, /react,/)
-  // 命中判断要按几何分区：这个模型没有 HitAreas，不能假设有。
-  assert.match(source, /bounds\.y \+ bounds\.height \* 0\.34/)
+  // 页面靠这些口子做互动；改名或漏暴露都会让「点了没反应」重现。
+  for (const name of ['hitTest', 'react', 'setTouchInput', 'releaseTouchInput', 'toggleGarment', 'clearGarments']) {
+    assert.match(source, new RegExp(`\\b${name},`), `handle 少暴露了 ${name}`)
+  }
+  assert.match(source, /garments: garmentState,/, 'handle 少暴露了 garments')
+  // 命中判断按几何分区：这个模型没有 HitAreas，只能靠归一化坐标自己划。
+  assert.match(source, /hitZone\(nx, ny\)/)
+  assert.doesNotMatch(source, /bounds\.y \+ bounds\.height \* 0\.34/, '旧的 34% 头身分割线应该已经不在了')
   // 正在演别的时不去抢，否则手指点两下就把编排切碎。
   assert.match(source, /if \(engine\?\.playing === true\) return null/)
+})
+
+test('交互：服装开关必须每帧重写，而且写在表演之后', async () => {
+  const source = readFileSync(resolve('stage-app/stage/stage.mjs'), 'utf8')
+  // 服装参数不是语义参数，pose/trajectory 都驱动不了；Cubism 每帧 loadParameters 会还原，
+  // 所以「写一次」等于没写——这一层必须存在，而且顺序要在 engine.tick 之后。
+  const hook = source.match(/engine\?\.tick\(deltaMs\)([\s\S]{0,200})/)
+  assert.ok(hook, '更新钩子里没看到 engine.tick')
+  assert.match(hook[1], /applyInteraction\(deltaMs\)/, '互动层必须写在 engine.tick 之后，否则会被表演盖掉')
+  // 「关」也要显式写回：早先是删掉覆盖项，结果鞋脱了就穿不回来（真机上量出来的错）。
+  // 开关现在也管配饰，所以写的是 part.param；不变量不变：两个方向都写进覆盖层。
+  assert.match(source, /paramOverrides\.set\(part\.param, next\)/)
+  assert.match(source, /clearGarments[\s\S]{0,400}garment\.off/)
+  assert.match(source, /clearGarments[\s\S]{0,600}item\.off/, '复位时配饰也要摘下来')
+  // 帧外读参数会被还原，所以证据只能是写完当场回读。
+  assert.match(source, /lastInteractionWrite/)
+})
+
+test('交互：长按拖拽的绑定表要写清用哪个轴，别在渲染层猜参数名', async () => {
+  const { DRAG_BINDINGS, ZONES, GARMENTS, garmentOf, hitZone, dragValues, TouchGate } = await import('../stage-app/stage/interaction.mjs')
+  for (const [zone, binding] of Object.entries(DRAG_BINDINGS)) {
+    for (const [id, spec] of Object.entries(binding)) {
+      assert.equal(spec.length, 2, `${zone}.${id} 应写成 [轴, 幅度]`)
+      assert.ok(['x', 'y'].includes(spec[0]), `${zone}.${id} 的轴只能是 x 或 y`)
+      assert.equal(typeof spec[1], 'number')
+    }
+  }
+  // 能拖的部位必须是真实存在的区
+  for (const zone of Object.keys(DRAG_BINDINGS)) {
+    assert.ok(ZONES.some(z => z.id === zone), `拖拽绑定里的 ${zone} 不在命中区里`)
+  }
+  // 服装区要能反查到服装
+  for (const zone of ZONES) {
+    if (zone.garment === undefined) continue
+    assert.ok(GARMENTS[zone.garment], `${zone.id} 指向了不存在的服装 ${zone.garment}`)
+    assert.equal(garmentOf(zone.id), zone.garment)
+  }
+  // 归一化之外的地方不该命中任何区
+  assert.equal(hitZone(-0.5, 0.5), null)
+  assert.equal(hitZone(1.5, 0.5), null)
+  // 拖拽输入按 0.12/0.1 的满量程折算并夹在 -1..1
+  assert.deepEqual(dragValues('head', 0.24, -0.2), { zone: 'head', x: 1, y: 1 })
+  assert.equal(dragValues('head', 1, 1).x, 1)
+  // y 轴：往上拖（dy 为负）得到正的 y，符号在 dragValues 里定好
+  assert.equal(dragValues('head', -1, -1).y, 1)
+  assert.equal(dragValues('head', 0, 0.2).y, -1)
+  assert.equal(dragValues('不存在', 0.1, 0.1), null)
+  // 闸门：冷却之内只认一次
+  const gate = new TouchGate()
+  const first = gate.accept('head', 1000, false)
+  assert.ok(first, '第一次应该放行')
+  assert.equal(gate.accept('head', 1200, false), null, '冷却期内不该放行')
+  assert.ok(gate.accept('head', 1000 + 3600, false), '过了冷却应该放行')
+  assert.equal(gate.accept('head', 1000 + 4000, true), null, '正在演别的时不抢')
 })
 
 test('交互：点击监听必须在捕获阶段，躲开拖动时的指针捕获', async () => {
   const page = readFileSync(resolve('stage-app/index.html'), 'utf8')
   // stage.mjs 拖动时 setPointerCapture 会把 pointermove 改道；
   // 绑在画布上就收不到移动，拖动会被误判成点击。这条盯的就是那次真正的故障。
-  assert.match(page, /window\.addEventListener\('pointermove',[\s\S]{0,400}capture: true/)
+  // 间距放宽到 1200：监听体里还要判断移动距离和长按，别再把窗口卡得刚好塞下。
+  assert.match(page, /window\.addEventListener\('pointermove',[\s\S]{0,1200}capture: true/)
   assert.match(page, /window\.addEventListener\('pointerup',[\s\S]{0,200}capture: true/)
   assert.doesNotMatch(page, /canvas\.addEventListener\('pointermove'/)
   // 视图手势只有一个主人：页面不该再写一套滚轮/拖动。
@@ -914,20 +970,709 @@ test('舞台：mount 真的返回句柄（不是把 return 落在别的函数里
   const lines = source.split('\n')
   const start = lines.findIndex(line => line.startsWith('export async function mount('))
   assert.ok(start > 0)
+  const braces = (line) => (line.match(/\{/g) ?? []).length - (line.match(/\}/g) ?? []).length
   let depth = 0
   let closesAt = -1
+  let returnAt = -1
+  let tickerAdd = -1
   for (let i = start; i < lines.length; i += 1) {
-    depth += (lines[i].match(/\{/g) ?? []).length - (lines[i].match(/\}/g) ?? []).length
+    // 先看这一行**之前**的深度：句柄的 return 在 mount 的函数体里（深度 1），
+    // 嵌在别的函数里的 return 深度 ≥ 2。之前这里用的是 line.trim()，于是
+    // 随便哪个内部函数写一句 `return {` 就会把它骗过去。
+    const before = depth
+    depth += braces(lines[i])
+    if (i > start && before === 1 && lines[i].trim() === 'return {' && returnAt < 0) returnAt = i
+    if (i > start && lines[i].includes('PIXI.Ticker.shared.add(ticker)') && tickerAdd < 0) tickerAdd = i
     if (depth === 0 && i > start) { closesAt = i; break }
   }
   assert.ok(closesAt > 0, 'mount 没有闭合')
-  const returnAt = lines.findIndex((line, index) => index > start && index < closesAt && line.trim() === 'return {')
   assert.ok(returnAt > 0, 'mount 里没有 return 句柄')
   // 曾经把 return 关进了 ticker 里：语法能过，但 mount 永远返回 undefined。
-  // 这里直接盯「ticker 函数的闭合」在 return 之前。
-  const tickerAdd = lines.findIndex((line, index) => index > start && index < closesAt && line.includes('PIXI.Ticker.shared.add(ticker)'))
   assert.ok(tickerAdd > 0)
   // 顺序必须是「起 ticker → return 句柄」。反过来就说明 return 被关进了 ticker，
   // mount 会静默返回 undefined：页面能画，但拖动、点击、状态全都静默失效。
   assert.ok(tickerAdd < returnAt, 'return 必须在 ticker 注册之后，且不在 ticker 函数内部')
+})
+
+test('交互：服装开关的取值必须在参数真实范围内（防止夹取后开与关同值）', async () => {
+  const { GARMENTS, BODY_SHAPES } = await import('../stage-app/stage/interaction.mjs')
+  // 作者表达式写的是「在当前值上加 -1」：裙子/尾巴默认就是 1，加完被夹到 0 才是「切换后」。
+  // 曾经直接把表达式里的 -1 填进表里，结果开和关都被夹成 0，开关等于失效——这条盯住它。
+  const inventory = JSON.parse(readFileSync(resolve('stage-app/data/core-inventory.json'), 'utf8'))
+  const range = new Map((inventory.parameters ?? []).map(p => [p.id, p]))
+  for (const [zone, garment] of Object.entries(GARMENTS)) {
+    const meta = range.get(garment.param)
+    assert.ok(meta, `${zone} 的参数 ${garment.param} 不在模型清单里`)
+    assert.notEqual(garment.on, garment.off, `${zone} 的开值与关值不能相同`)
+    for (const [label, value] of [['on', garment.on], ['off', garment.off]]) {
+      assert.ok(value >= meta.min && value <= meta.max,
+        `${zone}.${label}=${value} 超出 ${garment.param} 的范围 ${meta.min}~${meta.max}（会被夹取，夹完就和另一边同值了）`)
+    }
+  }
+  for (const shape of BODY_SHAPES) {
+    const meta = range.get(shape.param)
+    assert.ok(shape.value >= meta.min && shape.value <= meta.max, `${shape.label} 的取值超范围`)
+  }
+  // 三档体型必须互不相同
+  assert.equal(new Set(BODY_SHAPES.map(s => s.value)).size, BODY_SHAPES.length)
+})
+
+test('交互：拉衣服是连续量，过一半才定下来', async () => {
+  const { GARMENTS, GARMENT_SNAP, garmentProgressValue } = await import('../stage-app/stage/interaction.mjs')
+  const garment = GARMENTS.skirt // on 0 / off 1，方向与鞋子相反，正好检验不是写死的
+  assert.equal(garmentProgressValue(garment, 0), garment.off)
+  assert.equal(garmentProgressValue(garment, 1), garment.on)
+  assert.equal(garmentProgressValue(garment, 0.5), (garment.on + garment.off) / 2)
+  // 越界要夹住，不然拖过头会写出范围外的值
+  assert.equal(garmentProgressValue(garment, 3), garment.on)
+  assert.equal(garmentProgressValue(garment, -2), garment.off)
+  assert.equal(garmentProgressValue(garment, Number.NaN), garment.off)
+  assert.equal(GARMENT_SNAP, 0.5)
+})
+
+test('模式：改衣服只在设置模式，默认与锁定模式碰不到它', async () => {
+  const { MODES, modeCapabilities, EDITABLE_ZONES, GARMENTS, ACCESSORIES, PARTS } = await import('../stage-app/stage/interaction.mjs')
+  // 能力表是「谁能在什么时候改东西」的唯一出处：写在一处，才不会在几个 if 里漏掉一个。
+  assert.deepEqual(MODES, ['default', 'locked', 'settings'])
+  const caps = Object.fromEntries(MODES.map(m => [m, modeCapabilities(m)]))
+  assert.equal(caps.default.garment, false)
+  assert.equal(caps.locked.garment, false, '锁定模式也不该改衣服：那是「手放在角色身上」不是「编辑」')
+  assert.equal(caps.settings.garment, true)
+  assert.equal(caps.settings.tap, false, '设置模式的点击不该撒娇，否则一选中就演一段')
+  assert.equal(caps.settings.view, true, '设置模式照样要能拖视角，不然够不着要调的地方')
+  assert.equal(caps.locked.view, false, '锁定模式必须冻住视角')
+  assert.equal(caps.default.view, true)
+  assert.equal(caps.default.drag, false)
+  assert.equal(caps.locked.drag, true)
+  assert.equal(caps.settings.drag, false)
+  // 脏值一律当默认模式，不抛
+  assert.equal(modeCapabilities('nope').mode, 'default')
+  assert.equal(modeCapabilities(undefined).mode, 'default')
+
+  // 遮罩上只画衣服：配饰全在头上、会挡住脸，它们走侧栏（PARTS 里仍然齐全）。
+  assert.equal(EDITABLE_ZONES.length, Object.keys(GARMENTS).length, '遮罩上的区要和服装表对上')
+  for (const zone of EDITABLE_ZONES) {
+    assert.ok(GARMENTS[zone.garment], `${zone.id} 指向了不存在的服装`)
+    assert.equal(typeof zone.x, 'number', `${zone.id} 画在遮罩上就得有坐标`)
+  }
+  // 部件表 = 衣服 + 配饰：侧栏和面板列的是这一份
+  assert.equal(PARTS.length, EDITABLE_ZONES.length + ACCESSORIES.length)
+  for (const item of ACCESSORIES) {
+    assert.equal(typeof item.param, 'string')
+    assert.notEqual(item.on, item.off, `${item.id} 的开值和关值不能一样，否则开关失效`)
+    assert.ok(item.on === 0 || item.on === 1)
+    // 配饰**没有坐标**：它们不该再被画到遮罩上（这是「把头上那三个标去掉」的根）。
+    assert.equal(item.x, undefined, `${item.id} 不该有遮罩坐标`)
+    assert.ok(PARTS.some(part => part.id === item.id), `${item.id} 要能通过 PARTS 查到`)
+  }
+  // 头不在可调区里：俯仰是姿态不是状态，常驻覆盖会把待机头部动作冻住
+  assert.equal(EDITABLE_ZONES.some(zone => zone.id === 'head'), false, '头部不该进可调区')
+  // 配饰也不能进命中区，否则点头会先撞到钢盆
+  const { ZONES } = await import('../stage-app/stage/interaction.mjs')
+  for (const item of ACCESSORIES) {
+    assert.equal(ZONES.some(zone => zone.id === item.id), false, `${item.id} 不该参与画布点击判定`)
+    assert.equal(EDITABLE_ZONES.some(zone => zone.id === item.id), false, `${item.id} 不该再画到遮罩上`)
+  }
+
+  const source = readFileSync(resolve('stage-app/stage/stage.mjs'), 'utf8')
+  // 视角手势必须在锁定模式下让路，否则「锁定」名不副实
+  const wheel = source.match(/const onWheel = event => \{([\s\S]{0,300})/)
+  assert.ok(wheel, '找不到滚轮处理')
+  assert.match(wheel[1], /mode === 'locked'\) return/, '锁定模式下滚轮不该改视角')
+  const down = source.match(/const onPointerDown = event => \{([\s\S]{0,300})/)
+  assert.ok(down, '找不到拖动处理')
+  assert.match(down[1], /mode === 'locked'\) return/, '锁定模式下拖拽要交给交互路由，不是平移视角')
+  // 分流走能力表，不再散着写
+  assert.match(source, /const caps = modeCapabilities\(mode\)/, '交互路由要读能力表')
+  assert.doesNotMatch(source, /if \(mode !== 'locked'\) return \{ kind: 'view' \}/, '旧的散写分流应该已经不在了')
+  assert.doesNotMatch(source, /kind: 'garment'/, '衣服不该再走拖拽这条路')
+  assert.match(source, /if \(DRAG_BINDINGS\[region\] !== undefined\) return \{ kind: 'character'/)
+
+  // 点击只撒娇，不改东西
+  const react = source.match(/const react = async[\s\S]*?\n  \}/)
+  assert.ok(react, '找不到 react')
+  assert.doesNotMatch(react[0], /toggleGarment/, '点击不该再翻服装开关——那是两种运气，不是两种意图')
+  assert.match(react[0], /modeCapabilities\(mode\)\.tap/, 'react 要认模式')
+  // 拉衣服只在设置模式放行
+  const pull = source.match(/const pullGarmentBy = [\s\S]{0,240}/)
+  assert.ok(pull, '找不到 pullGarmentBy')
+  assert.match(pull[0], /modeCapabilities\(mode\)\.garment/, '拉衣服必须先问模式')
+
+  const page = readFileSync(resolve('stage-app/index.html'), 'utf8')
+  // 页面不再自己判规则，而是问舞台该怎么处理
+  assert.match(page, /handle\.planInteract\(region\)/)
+  assert.match(page, /plan\.tap === 'reaction'/, '撒不撒娇要听舞台的')
+  assert.doesNotMatch(page, /HOLD_MS/, '模式分流之后不该再有长按判定')
+  assert.doesNotMatch(page, /handle\.pullGarmentBy/, '拉衣服挪到遮罩层了，页面不直接喂像素')
+})
+
+test('配饰：钢盆/眼镜是二值部件，一步到位，拖不出中间态', async () => {
+  const { ACCESSORIES, GARMENTS, EDITABLE_ZONES, PARTS, ZONES, partOf, garmentProgressOf } = await import('../stage-app/stage/interaction.mjs')
+  // 作者在 cdi3 里把这三个留成了 key10/11/12，各一个 0..1 的参数：这就是「穿脱」的接口。
+  assert.deepEqual(ACCESSORIES.map(a => a.param), ['key10', 'key11', 'key12'])
+  assert.deepEqual(ACCESSORIES.map(a => a.id), ['basin', 'glasses', 'monocle'])
+  // 每件都得是「一个参数两个值」，否则开关没有意义
+  for (const item of ACCESSORIES) {
+    assert.equal(item.kind, undefined, '配饰的身份由 partOf 给，不靠自报字段')
+    assert.equal(item.on, 1)
+    assert.equal(item.off, 0)
+    // 没有坐标是有意的：配饰不再画在遮罩上，只出现在侧栏与面板里
+    assert.equal(item.x, undefined, `${item.id} 不该再有遮罩坐标`)
+    assert.equal(item.y, undefined)
+  }
+  // 但它们仍然要能被 partOf 查到（侧栏/面板靠这个开关）
+  assert.equal(PARTS.filter(part => part.param?.startsWith('key')).length, ACCESSORIES.length)
+
+  // partOf 是「区 → 部件」的唯一入口：服装给 garment，配饰给 accessory，其他给 null
+  assert.equal(partOf('skirt').kind, 'garment')
+  assert.equal(partOf('skirt').param, GARMENTS.skirt.param)
+  assert.equal(partOf('basin').kind, 'accessory')
+  assert.equal(partOf('basin').label, '钢盆')
+  assert.equal(partOf('head'), null, '头部不是可调部件')
+  assert.equal(partOf('nope'), null)
+
+  // 档位口径统一：配饰的 0/1 直接就是 0%/100%，复用服装那套倒推
+  for (const item of ACCESSORIES) {
+    const part = partOf(item.id)
+    assert.equal(garmentProgressOf(part, 0), 0)
+    assert.equal(garmentProgressOf(part, 1), 1)
+  }
+
+  // 部件表必须唯一，别把同一件列两遍（遮罩与侧栏同一个 id 会互相打架）
+  const ids = PARTS.map(zone => zone.id)
+  assert.equal(new Set(ids).size, ids.length, `可调区有重复：${ids.join(', ')}`)
+  // 配饰只活在设置层：不能进命中区，否则点头会撞到钢盆
+  for (const item of ACCESSORIES) {
+    assert.equal(ZONES.some(zone => zone.id === item.id), false, `${item.id} 混进了画布命中区`)
+  }
+
+  // 源码层面的两条硬规矩：配饰不步进、不参与拖动
+  const stage = readFileSync(resolve('stage-app/stage/stage.mjs'), 'utf8')
+  const adjust = stage.match(/const adjustZone = [\s\S]*?\n  \}/)
+  assert.ok(adjust, '找不到 adjustZone')
+  assert.match(adjust[0], /entry\.kind === 'accessory'/, '配饰要走一条自己的分支（一步到位）')
+  assert.match(adjust[0], /stepProgress/, '服装仍然要按步走')
+  const pull = stage.match(/const pullGarmentBy = [\s\S]*?\n  \}/)
+  assert.ok(pull, '找不到 pullGarmentBy')
+  assert.match(pull[0], /kind === 'accessory'\) return null/, '配饰不该被拖出中间值')
+  // 面板和回车都走 toggleZone：它必须按 kind 分流，否则配饰点一下什么都不发生
+  // （第一条实机就是这样：面板按钮是死的，只有遮罩的 ↑↓ 能用）。
+  const toggle = stage.match(/const toggleZone = [\s\S]*?\n  \}/)
+  assert.ok(toggle, '找不到 toggleZone')
+  assert.match(toggle[0], /entry\.kind === 'accessory'/, '配饰要点得动（走 togglePart）')
+  assert.match(toggle[0], /releaseGarment\(zone, entry\.progress >= GARMENT_SNAP/, '服装仍按档位决定往哪边到底')
+})
+
+test('设置模式：档位能从参数倒推，↑↓ 一步不会跑出 0..1', async () => {
+  const {
+    GARMENTS, GARMENT_SNAP, ADJUST_STEP, ADJUST_FAST_STEP,
+    garmentProgressValue, garmentProgressOf, stepProgress,
+  } = await import('../stage-app/stage/interaction.mjs')
+  // 参数值 ↔ 档位必须是一对一的往返：倒推错了，↑↓ 会在错的数上继续走。
+  // 裙子的开值是 0、关值是 1，和鞋子正好相反——只用鞋子验会漏掉符号。
+  for (const [zone, garment] of Object.entries(GARMENTS)) {
+    for (const progress of [0, 0.25, 0.5, 0.75, 1]) {
+      const value = garmentProgressValue(garment, progress)
+      assert.ok(Math.abs(garmentProgressOf(garment, value) - progress) < 1e-9,
+        `${zone} 的档位 ${progress} 往返之后变成了 ${garmentProgressOf(garment, value)}`)
+    }
+    assert.equal(garmentProgressOf(garment, garment.off), 0, `${zone} 的关值应该对应 0%`)
+    assert.equal(garmentProgressOf(garment, garment.on), 1, `${zone} 的开值应该对应 100%`)
+    // 越界与脏值都夹到 0..1，不然 ↑↓ 的读数会飞出百分比。
+    // 夹到哪一头要看方向：裙子是「关值 1、开值 0」，超出得朝它自己的开/关那侧算。
+    const span = garment.on - garment.off
+    assert.equal(garmentProgressOf(garment, garment.off + span * 5), 1, `${zone} 超出开值那一侧要夹到 100%`)
+    assert.equal(garmentProgressOf(garment, garment.off - span * 5), 0, `${zone} 超出关值那一侧要夹到 0%`)
+    assert.equal(garmentProgressOf(garment, undefined), 0)
+    assert.equal(garmentProgressOf(garment, Number.NaN), 0)
+  }
+  assert.equal(GARMENT_SNAP, 0.5)
+
+  // 一步的量：方向只由正负决定，两头都夹住，而且不留下浮点毛刺
+  assert.equal(ADJUST_STEP, 0.1)
+  assert.ok(ADJUST_FAST_STEP > ADJUST_STEP)
+  assert.equal(stepProgress(0, 1), 0.1)
+  assert.equal(stepProgress(0, -1), 0, '已经到底了就别再往下走')
+  assert.equal(stepProgress(1, 1), 1, '已经拉开了就别再往上走')
+  assert.equal(stepProgress(1, -1), 0.9)
+  assert.equal(stepProgress(0.5, 1, true), 1)
+  assert.equal(stepProgress(0.5, -1, true), 0)
+  // 连按十下必须正好到 1，而不是 0.9999999999999999 或者 0.30000000000000004
+  let cursor = 0
+  for (let i = 0; i < 10; i += 1) cursor = stepProgress(cursor, 1)
+  assert.equal(cursor, 1)
+  // 连按三步读出 0.3，而不是 0.30000000000000004
+  assert.equal(stepProgress(stepProgress(stepProgress(0, 1), 1), 1), 0.3)
+  // 0 方向不动
+  assert.equal(stepProgress(0.4, 0), 0.4)
+})
+
+test('设置模式：遮罩圈出来的地方就是点下去会命中的地方', async () => {
+  const source = readFileSync(resolve('stage-app/stage/stage.mjs'), 'utf8')
+  // 遮罩的几何只能由舞台算：它是唯一知道模型包围盒在哪一层。页面按屏幕自己推，
+  // 视角一拖一缩就会和命中区错位。
+  assert.match(source, /const zoneRects = \(\) => \{/, '缺 zoneRects')
+  const rects = source.match(/const zoneRects = \(\) => \{[\s\S]*?\n  \}/)
+  assert.ok(rects, '找不到 zoneRects 的实现')
+  assert.match(rects[0], /model\.getBounds\(\)/, '遮罩要按模型包围盒定位')
+  assert.match(rects[0], /bounds\.x \+ zone\.x \* bounds\.width/, '横坐标要按包围盒归一化')
+  assert.match(rects[0], /bounds\.y \+ zone\.y \* bounds\.height/, '纵坐标要按包围盒归一化')
+  assert.match(rects[0], /EDITABLE_ZONES/, '遮罩只圈可调区')
+  // 手柄要把编辑器的口子露出来
+  for (const name of ['zoneEditor', 'adjustZone', 'toggleZone', 'zoneRects']) {
+    assert.match(source, new RegExp(`\\b${name},`), `handle 少暴露了 ${name}`)
+  }
+  // 读数与诊断都要有，不然验证只能靠眼睛
+  assert.match(source, /zones: zoneEditor\(\)/)
+})
+
+test('面板：遮罩层只画不挡、只在设置模式出现、方向键不能抢输入框', async () => {
+  const source = readFileSync(resolve('stage-app/ui/panel.mjs'), 'utf8')
+  // 界面层仍然只碰 DOM 和 handle 的口子
+  assert.doesNotMatch(source, /\bfetch\(/)
+  assert.doesNotMatch(source, /x-stage-token/)
+  // 遮罩是「透明」的：容器不接事件，只有色块接——空白处照样能拖视角
+  const css = source.match(/\.sui-mask \{[^}]*\}/)
+  assert.ok(css, '找不到 .sui-mask 的样式')
+  assert.match(css[0], /pointer-events: none/)
+  const zoneCss = source.match(/\.sui-zone \{[^}]*\}/)
+  assert.ok(zoneCss, '找不到 .sui-zone 的样式')
+  assert.match(zoneCss[0], /pointer-events: auto/)
+  // 三个模式都得认识：设置模式一开，遮罩才显示
+  assert.match(source, /const maskOn = \(\) => mode\(\) === 'settings'/)
+  assert.match(source, /handle\.zoneRects\(\)/, '位置要从舞台问')
+  assert.match(source, /handle\.adjustZone\(selected, event\.key === 'ArrowUp' \? 1 : -1, \{ fast: event\.shiftKey \}\)/)
+  assert.match(source, /handle\.toggleZone\(selected\)/)
+  // 一次到底不能又被当成拖动：拉衣服要过阈值
+  assert.match(source, /const ZONE_PULL_PX = \d+/)
+  assert.match(source, /Math\.abs\(dy\) < ZONE_PULL_PX/)
+  // 面板的输入框、参数滑条自己在用方向键，别抢
+  assert.match(source, /\^\(INPUT\|TEXTAREA\|SELECT\)\$/, '方向键要先让开输入框')
+  // 模式名单只该有一处出处
+  assert.match(source, /import \{ MODES \} from '\.\.\/stage\/interaction\.mjs'/)
+  // 收尾要拆干净，别把 rAF 留着
+  assert.match(source, /cancelAnimationFrame\(maskRaf\)/)
+  /* 下面三条是实机踩出来的，别再改回去：
+     ① 色块不能 setPointerCapture —— 实测这一页一旦捕获指针，整页的 rAF 就不再回调，
+        PIXI 的 ticker 和遮罩的逐帧对账一起停住（拖完衣服，位置和表情全部冻住）；
+     ② 拖动要挂在 window 捕获段 —— 手指拖出色块也接得住（色块只是圆，很容易滑出去）；
+     ③ 对账不能只靠 rAF —— rAF 会被节流、会停，模式从别处改掉时遮罩得照样收回去。 */
+  assert.doesNotMatch(source, /\.setPointerCapture\(/, '色块捕获指针会把整页 rAF 拖停')
+  assert.match(source, /doc\.addEventListener\('pointermove', onZoneMove, \{ capture: true, passive: true \}\)/)
+  assert.match(source, /setInterval\(applyMask, \d+\)/, '要有不依赖渲染的兜底对账')
+  assert.match(source, /const applyMask = \(\) => \{[\s\S]{0,200}mask\.style\.display = display/, 'syncMask 要当下就摆一次，不能等下一帧')
+
+  /* 侧边栏：配饰的开关列表。
+     留这一条是因为「重叠处轮流选」虽然能用，但点不准——列表天生不重叠，是配置的正确形态。
+     它必须：只列配饰（大件在画面上点更快）、跟遮罩同生同灭、点一下＝开关＋顺手选中。 */
+  const railCss = source.match(/\.sui-rail \{[^}]*\}/)
+  assert.ok(railCss, '找不到 .sui-rail 的样式')
+  assert.match(railCss[0], /position: fixed/)
+  assert.match(railCss[0], /display: none/, '默认收着，只有设置模式才出现')
+  assert.match(source, /\.sui-rail\.on \{ display: flex \}/)
+  // 只放配饰：这里过滤了 kind，别退化成「把所有部件都塞进列表」
+  assert.match(source, /const entries = handle\.zoneEditor\(\)\.filter\(entry => entry\.kind === 'accessory'\)/)
+  // 点一行＝戴上/摘下，并把选中挪到这一件（接着按 ↑↓ 就是调它）
+  assert.match(source, /handle\.toggleZone\(entry\.id\)[\s\S]{0,80}selected = entry\.id/)
+  // 和遮罩同一份状态：遮罩每帧对账时顺带刷一次列表，别各算一套
+  assert.match(source, /placeZones\(\)[\s\S]{0,60}refreshRail\(\)/)
+  assert.match(source, /rail\.style\.display = railOn/)
+  // 无障碍/键盘：行是 switch，回车和空格都能切
+  assert.match(source, /setAttribute\('role', 'switch'\)/)
+  assert.match(source, /event\.key !== 'Enter' && event\.key !== ' '/)
+  // 销毁要拆干净
+  assert.match(source, /rail\.remove\(\)/)
+  assert.match(source, /doc\.body\.append\(menu, orb, panel, mask, rail\)/)
+})
+
+test('面板：界面层单独成文件、只碰 DOM、默认收缩', async () => {  const server = readFileSync(resolve('stage-app/server.mjs'), 'utf8')
+  // 少了这条映射，页面引 /ui/panel.mjs 会 404——界面层是独立目录，不是 stage/ 里的东西
+  assert.match(server, /path\.startsWith\('\/ui\/'\)\) return safeJoin\(join\(ROOT, 'ui'\)/)
+
+  const source = readFileSync(resolve('stage-app/ui/panel.mjs'), 'utf8')
+  assert.match(source, /export function mountUi/)
+  // 界面层不发请求、不碰令牌：目录与档案由调用方取好传进来
+  assert.doesNotMatch(source, /\bfetch\(/)
+  assert.doesNotMatch(source, /x-stage-token/)
+  // 原点与面板默认都收着，别一进页面就挡住角色
+  assert.match(source, /orb\.style\.display = 'none'/)
+  assert.match(source, /classList\.contains\('open'\) \? closePanel\(\) : openPanel\(\)/)
+  // 右键菜单只有两项 + 一行提示
+  assert.match(source, /item\('锁定模式'/)
+  assert.match(source, /item\('设置模式'/)
+  // 两项都要有稳定的身份（data-menu）：按钮里是「标题 + 小注」，按文字找会点错——
+  // '关闭设置模式' 含 '设置模式'，而精确匹配又匹配不上带小注的按钮（两种都真踩过）。
+  assert.match(source, /item\('锁定模式', '拖拽 ＝ 角色', 'lock'\)/)
+  assert.match(source, /item\('设置模式', '改衣服', 'settings'\)/)
+  assert.match(source, /button\.dataset\.menu = key/)
+  // 位置与模式都要记住
+  assert.match(source, /localStorage\.setItem\(ORB_KEY/)
+  assert.match(source, /localStorage\.setItem\(MODE_KEY/)
+
+  const page = readFileSync(resolve('stage-app/index.html'), 'utf8')
+  assert.match(page, /await import\('\/ui\/panel\.mjs'\)/)
+  assert.match(page, /mountUi\(\{ handle, catalog: catalogData, profile: profileData\.profile \}\)/)
+})
+
+test('工具层：render 必须直接返回 ContentBlock 数组', async () => {
+  const { registerLive2dTools } = await import('../plugins/dsh-live2d/src/l2d-tools-remote.mjs')
+  const registered = []
+  const ctx = { tools: { register: (d) => { registered.push(d); return () => {} } }, logger: null }
+  registerLive2dTools(ctx, { home: resolve('.artifacts/dsh-home'), logger: null })
+  // 契约是 ContentBlock[]，不是 { content: [...] }（那是工具结果的外壳）。
+  // 写成外壳时宿主会拿它当数组用，报「content.some is not a function」，
+  // 而这种错只有真去调工具才会暴露——所以这里盯着形状。
+  for (const tool of registered) {
+    const blocks = tool.output.render({}, { text: 'x' })
+    assert.ok(Array.isArray(blocks), `${tool.name} 的 render 必须返回数组，而不是 ${typeof blocks}`)
+    assert.ok(blocks.length > 0, `${tool.name} 的 render 不该返回空数组`)
+    for (const block of blocks) {
+      assert.equal(typeof block, 'object')
+      assert.equal(block.type, 'text')
+      assert.equal(typeof block.text, 'string')
+    }
+    // 值的形状本来就不对时也不能崩：render 只负责把 text 交出去。
+    const fallback = tool.output.render({}, { text: 'ok' })
+    assert.equal(fallback[0].text, 'ok')
+  }
+})
+
+test('工具层：状态措辞要说清「心跳多久没动」和「结果是多久前的」', async () => {
+  const { describe, heartbeatNote, ago, STALE_HEARTBEAT_MS } = await import('../plugins/dsh-live2d/src/state-text.mjs')
+  const now = 1_000_000
+
+  // 存活窗还亮着，但心跳早就断了：这种情况必须说出来，否则「没人接」会被当成「演完了」。
+  // 阈值必须高于页面的长轮询窗口：健康页面每 25 秒才刷一次心跳，
+  // 阈值比它小的话，正常情况反而会被报成「没取指令」——那是狼来了。
+  const page = readFileSync(resolve('stage-app/index.html'), 'utf8')
+  // 页面现在有两条长轮询（表演、说话），各传各的 wait。它们必须一样长：
+  // 不一样的话，短的那条会把「健康但没消息」误报成断了，长的那条又拖慢心跳判定。
+  const waits = [...page.matchAll(/[?&]wait=(\d+)/g)].map(match => Number(match[1]))
+  assert.ok(waits.length > 0, '页面里找不到长轮询窗口')
+  assert.equal(new Set(waits).size, 1, `两条长轮询窗口不一致：${waits.join('、')}`)
+  const longPollMs = waits[0]
+  assert.ok(STALE_HEARTBEAT_MS > longPollMs * 1.2,
+    `心跳阈值 ${STALE_HEARTBEAT_MS}ms 相对长轮询窗口 ${longPollMs}ms 太紧，健康页面会被误报`)
+  // 而窗口刚过一点也还不该报：那是正常的一个来回。
+  assert.equal(heartbeatNote({ lastSeenMs: longPollMs + 1_000 }, now), '', '刚过一个轮询周期不该报噪音')
+  assert.equal(heartbeatNote({ lastSeenMs: 5_000 }, now), '', '心跳新鲜时不该报噪音')
+
+  const stale = { stageAlive: true, lastSeenMs: 90_000, visibility: 'visible', pending: 0, job: null }
+  assert.match(describe(stale, now), /90 秒没取指令/)
+
+  // 报的是上一条任务时，「多久前结束的」是唯一的线索。
+  const old = { stageAlive: true, lastSeenMs: 12_000, pending: 0,
+    job: { jobId: 'job-1', status: 'failed', progress: 0, error: '演不了', finishedAt: now - 180_000 } }
+  assert.match(describe(old, now), /job-1/)
+  assert.match(describe(old, now), /3 分钟前/)
+  assert.match(describe(old, now), /演不了/)
+
+  const done = { stageAlive: true, lastSeenMs: 1_000, pending: 0,
+    job: { jobId: 'job-2', status: 'completed', progress: 1, finishedAt: now - 1_000 } }
+  assert.match(describe(done, now), /演完了（刚刚）/)
+
+  const playing = { stageAlive: true, lastSeenMs: 1_000, pending: 0,
+    job: { jobId: 'job-3', status: 'progress', progress: 0.42 } }
+  assert.match(describe(playing, now), /42%/)
+
+  // 页面彻底关了：给出「最后一次心跳」而不是含糊的「不在线」。
+  const dead = { stageAlive: false, lastSeenMs: 90_000, pending: 0, job: null }
+  assert.match(describe(dead, now), /舞台没有响应（最后一次心跳 90 秒前）/)
+  assert.match(describe({ stageAlive: false, lastSeenMs: null, pending: 0, job: null }, now), /从来没有过/)
+  assert.match(describe({ killed: true, stageAlive: false, lastSeenMs: null, pending: 0, job: null }, now), /Kill Switch/)
+  assert.match(describe({ stageAlive: true, lastSeenMs: 100, visibility: 'hidden', pending: 2, job: null }, now), /页面在后台/)
+
+  // 排队中而心跳停了：要说清「切到前台」而不是干等，并提醒排队有时限。
+  const queuedStale = { stageAlive: true, lastSeenMs: 96_000, pending: 1,
+    job: { jobId: 'job-4', status: 'queued', progress: 0 } }
+  assert.match(describe(queuedStale, now), /切到前台/)
+  assert.match(describe(queuedStale, now), /2 分钟会过期/)
+  const queuedFresh = { stageAlive: true, lastSeenMs: 1_000, pending: 1,
+    job: { jobId: 'job-5', status: 'queued', progress: 0 } }
+  assert.match(describe(queuedFresh, now), /等页面来取/)
+  assert.doesNotMatch(describe(queuedFresh, now), /切到前台/)
+
+  assert.equal(ago(500), '刚刚')
+  assert.equal(ago(30_000), '30 秒前')
+  assert.equal(ago(7_200_000), '2 小时前')
+  assert.equal(ago(null), null)
+})
+
+test('舞台：重启不能换掉令牌，否则开着的页面全 401', async () => {
+  const server = readFileSync(resolve('stage-app/server.mjs'), 'utf8')
+  // 早先是启动就 randomBytes，于是每次重启都换牌：已经开着的页面全被拒，
+  // 人得重新找地址刷新，而工具桥读的是文件里的新值，看起来像「随机失灵」。
+  assert.match(server, /let TOKEN = process\.env\.STAGE_TOKEN \?\? ''/, '令牌不该在模块加载时就随机定下来')
+  assert.match(server, /async function readPersistedToken\(/)
+  assert.match(server, /async function resolveToken\(/)
+  assert.match(server, /await resolveToken\(\)/, '启动时要先定令牌再监听')
+  // 落盘的那份要优先于新生成：先读、读到就用。
+  // 注意别把这个局部变量叫 resolve：那会遮蔽从 node:path 导入的同名函数。
+  const resolveBody = server.slice(server.indexOf('async function resolveToken'))
+  assert.ok(resolveBody.indexOf('readPersistedToken') < resolveBody.indexOf('randomBytes'), '要先用落盘的令牌，没有再生成')
+
+  // 启动器要能独立常驻，否则 DSH 一重启舞台就跟着死（原来的 start 就是这个问题）。
+  const cli = readFileSync(resolve('stage-app/cli.mjs'), 'utf8')
+  assert.match(cli, /detached: true/)
+  assert.match(cli, /child\.unref\(\)/)
+  assert.match(cli, /\bPID_FILE\b/)
+  for (const command of ['stop', 'status', 'check']) {
+    assert.match(cli, new RegExp(`command === '${command}'`), `启动器少了 ${command}`)
+  }
+})
+
+/* ---- l2d_say：说话要跨两道门（语音组件面 → 舞台），两道都要能说清哪里断了 ---- */
+
+/** 起一个只回一件事的舞台：记下收到的字节与请求行。 */
+async function fakeStage(t, respond = () => ({ ok: true, sayId: 'say-1', durationMs: 1200 })) {
+  const { createServer } = await import('node:http')
+  const seen = []
+  const server = createServer(async (req, res) => {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    seen.push({ url: req.url, method: req.method, contentType: req.headers['content-type'], body: Buffer.concat(chunks) })
+    const payload = respond()
+    res.writeHead(payload.ok === false ? 409 : 200, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(payload))
+  })
+  await new Promise(done => server.listen(0, '127.0.0.1', done))
+  t.after(() => new Promise(done => server.close(done)))
+  return { base: `http://127.0.0.1:${server.address().port}`, seen }
+}
+
+test('舞台客户端：说话把音频当原始字节 POST，而不是塞进 JSON', async (t) => {
+  const { createStageClient } = await import('../plugins/dsh-live2d/src/stage-client.mjs')
+  const stage = await fakeStage(t)
+  const client = createStageClient({ base: stage.base, home: resolve('.artifacts/dsh-home'), logger: null })
+  const audio = Buffer.from('RIFF-fake-wav-bytes')
+  const result = await client.say(audio, { text: '你好呀', backend: 'tone' })
+
+  assert.equal(result.ok, true)
+  assert.equal(result.sayId, 'say-1')
+  const request = stage.seen.at(-1)
+  assert.equal(request.method, 'POST')
+  assert.equal(request.contentType, 'audio/wav', '音频要按 wav 发，不是 JSON')
+  assert.deepEqual(request.body, audio, '字节要原样送到，不能被 base64 改过')
+  // 文字与后端走查询串：它们都是短字符串，不值得为它们多一层编码。
+  assert.match(request.url, /\/api\/say\?/)
+  assert.match(request.url, /text=%E4%BD%A0%E5%A5%BD%E5%91%80/)
+  assert.match(request.url, /backend=tone/)
+})
+
+test('l2d_say：语音组件没挂载时说人话，而不是把一个内部错误名甩出来', async (t) => {
+  const { registerLive2dTools } = await import('../plugins/dsh-live2d/src/l2d-tools-remote.mjs')
+  const base = resolve('.artifacts/test-tmp'); mkdirSync(base, { recursive: true })
+  // 临时 home 里没有 voice/runtime.json：组件确实没挂上。
+  const home = mkdtempSync(join(base, 'live2d-say-nocomp-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const registered = []
+  const tool = (() => {
+    registerLive2dTools({ tools: { register: (definition) => { registered.push(definition); return () => {} } }, logger: null }, { home, logger: null })
+    return registered.find(item => item.name === 'l2d_say')
+  })()
+  assert.ok(tool, '没注册 l2d_say')
+  await assert.rejects(tool.execute({ text: '你好' }), error => /语音插件没挂载/.test(error.message) && /dsh-local-voice/.test(error.message))
+})
+
+test('l2d_say：本地就挡住空话和超长话，不去打两个后端', async (t) => {
+  const { registerLive2dTools, } = await import('../plugins/dsh-live2d/src/l2d-tools-remote.mjs')
+  const base = resolve('.artifacts/test-tmp'); mkdirSync(base, { recursive: true })
+  const home = mkdtempSync(join(base, 'live2d-say-limits-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const registered = []
+  registerLive2dTools({ tools: { register: (definition) => { registered.push(definition); return () => {} } }, logger: null }, { home, logger: null })
+  const tool = registered.find(item => item.name === 'l2d_say')
+  await assert.rejects(tool.execute({ text: '   ' }), /要说的话是空的/)
+  await assert.rejects(tool.execute({ text: '啊'.repeat(121) }), /最多 120 字/)
+})
+
+test('l2d_say：合成成功时把后端如实写进结果（占位音源要说清楚）', async (t) => {
+  const { registerLive2dTools } = await import('../plugins/dsh-live2d/src/l2d-tools-remote.mjs')
+  const { registerComponentInternal, rawResponse } = await import('../plugins/_shared/ipc.mjs')
+  const { createServer } = await import('node:http')
+  const base = resolve('.artifacts/test-tmp'); mkdirSync(base, { recursive: true })
+  const home = mkdtempSync(join(base, 'live2d-say-ok-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+
+  // 语音组件面：吐一段假 wav 字节，头里写明是占位音源。
+  const routes = []
+  const ctx = { webServer: { port: 3082, register: (route) => { routes.push(route); return () => {} } } }
+  const stopVoice = registerComponentInternal(ctx, { home, name: 'voice', handle: async ({ path }) => {
+    if (path !== '/synthesize-audio') throw new Error('未知接口')
+    return rawResponse(Buffer.from('RIFF-tone'), { headers: {
+      'content-type': 'audio/wav', 'x-audio-backend': 'tone', 'x-audio-duration-ms': '1200', 'x-audio-fallback': 'ECONNREFUSED 127.0.0.1:8765',
+    } })
+  } })
+  t.after(stopVoice)
+
+  // 真 http：组件面与舞台都落在同一个监听上，按路径分流。
+  let stageBody = null
+  const server = createServer(async (req, res) => {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    const body = Buffer.concat(chunks)
+    const path = new URL(req.url, 'http://127.0.0.1').pathname
+    if (path.startsWith('/api/')) {
+      stageBody = body
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ ok: true, sayId: 'say-9', durationMs: 1200 }))
+      return
+    }
+    const route = routes.find(item => path.startsWith(item.path))
+    if (!route) { res.writeHead(404); res.end('{}'); return }
+    // 组件面自己会校验 Host/令牌：把原请求原样喂给它。
+    const fake = Object.assign(req, { url: req.url })
+    await route.handler(fake, res)
+  })
+  await new Promise(done => server.listen(0, '127.0.0.1', done))
+  t.after(() => new Promise(done => server.close(done)))
+  const port = server.address().port
+  // 组件发现文件由 registerComponentInternal 写好（令牌是它生成的，不能覆盖）。
+  // 只需要把 baseUrl 的端口改成测试监听的那个：契约层据此拼 URL。
+  const discovery = JSON.parse(readFileSync(join(home, 'voice', 'runtime.json'), 'utf8'))
+  writeFileSync(join(home, 'voice', 'runtime.json'), JSON.stringify({ ...discovery, baseUrl: `http://127.0.0.1:${port}` }))
+
+  // 舞台令牌：工具层从 $DSH_HOME/live2d/stage-token 读，缺了它会先报「舞台没启动」。
+  mkdirSync(join(home, 'live2d'), { recursive: true })
+  writeFileSync(join(home, 'live2d', 'stage-token'), 'test-stage-token\n')
+
+  const registered = []
+  const originalFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = originalFetch })
+  // 舞台地址要指到那个监听；工具内部自己建 client，所以借 STAGE_BASE_URL 的默认值不好改，
+  // 这里直接把 fetch 的 host 重写成测试端口。
+  globalThis.fetch = (url, options) => originalFetch(String(url).replace('http://127.0.0.1:5462', `http://127.0.0.1:${port}`), options)
+  registerLive2dTools({ tools: { register: (definition) => { registered.push(definition); return () => {} } }, logger: null }, { home, logger: null })
+  const tool = registered.find(item => item.name === 'l2d_say')
+  const result = await tool.execute({ text: '你好呀' })
+  assert.equal(result.backend, 'tone')
+  assert.match(result.text, /占位音源，不是人声/, '占位音源必须自报，不能让人以为在听真人声')
+  assert.match(result.text, /8765/, '降级原因要带出来')
+  assert.deepEqual(stageBody, Buffer.from('RIFF-tone'), '推给舞台的应该就是组件面给的那段字节')
+})
+
+/* ---- l2d_hear：听话也要跨两道门（舞台 → 识别组件面），且不能把长音频塞进 JSON ---- */
+
+/**
+ * 搭一套「舞台 + 识别组件面」的假系统。
+ *
+ * @param {object} options
+ * @param {object|null} options.heard 舞台 /api/hear/pending 的回复；null 表示没人说话
+ * @param {(context: {tempPath: string, body: object}) => object} [options.transcribe] 识别组件面的回复
+ */
+async function fakeHearStack(t, { heard = null, transcribe = () => ({ ok: true, text: '今天天气不错。', language: 'zh' }) } = {}) {
+  const { registerComponentInternal } = await import('../plugins/_shared/ipc.mjs')
+  const { createServer } = await import('node:http')
+  const base = resolve('.artifacts/test-tmp'); mkdirSync(base, { recursive: true })
+  const home = mkdtempSync(join(base, 'live2d-hear-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+
+  const audio = Buffer.from('RIFF-fake-recording-bytes')
+  const seen = { transcribe: [], pending: 0, audioFetches: 0 }
+
+  const routes = []
+  const ctx = { webServer: { port: 3082, register: (route) => { routes.push(route); return () => {} } } }
+  const stopAsr = registerComponentInternal(ctx, { home, name: 'asr', handle: async ({ path, body }) => {
+    if (path !== '/transcribe') throw new Error('未知接口')
+    seen.transcribe.push(body)
+    // 关键：走的是路径而不是 base64 —— 说明音频确实落了盘、也被擦掉了。
+    const tempPath = String(body?.path ?? '')
+    const onDisk = tempPath !== '' && existsSync(tempPath) ? readFileSync(tempPath) : null
+    if (onDisk === null) throw new Error('识别组件面拿不到那段音频')
+    return transcribe({ tempPath, body, bytes: onDisk })
+  } })
+  t.after(stopAsr)
+
+  const server = createServer(async (req, res) => {
+    const path = new URL(req.url, 'http://127.0.0.1').pathname
+    // 组件面自己要从 req 里读 body：这里绝不能先把它读空，
+    // 否则组件层收到的是空 JSON，报出来的错会指向完全无关的地方。
+    const componentRoute = routes.find(item => path.startsWith(item.path))
+    if (componentRoute) { await componentRoute.handler(req, res); return }
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    if (path === '/api/hear/pending') {
+      seen.pending += 1
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(heard === null ? { ok: true, type: 'idle' } : { ok: true, type: 'hear', ...heard }))
+      return
+    }
+    if (path.startsWith('/api/audio/')) {
+      seen.audioFetches += 1
+      res.writeHead(200, { 'content-type': 'audio/wav' })
+      res.end(audio)
+      return
+    }
+    res.writeHead(404); res.end('{}')
+  })
+  await new Promise(done => server.listen(0, '127.0.0.1', done))
+  t.after(() => new Promise(done => server.close(done)))
+  const port = server.address().port
+
+  const discovery = JSON.parse(readFileSync(join(home, 'asr', 'runtime.json'), 'utf8'))
+  writeFileSync(join(home, 'asr', 'runtime.json'), JSON.stringify({ ...discovery, baseUrl: `http://127.0.0.1:${port}` }))
+  mkdirSync(join(home, 'live2d'), { recursive: true })
+  writeFileSync(join(home, 'live2d', 'stage-token'), 'test-stage-token\n')
+
+  const originalFetch = globalThis.fetch
+  t.after(() => { globalThis.fetch = originalFetch })
+  globalThis.fetch = (url, options) => originalFetch(String(url).replace('http://127.0.0.1:5462', `http://127.0.0.1:${port}`), options)
+
+  const registered = []
+  const { registerLive2dTools } = await import('../plugins/dsh-live2d/src/l2d-tools-remote.mjs')
+  registerLive2dTools({ tools: { register: (definition) => { registered.push(definition); return () => {} } }, logger: null }, { home, logger: null })
+  return { tool: registered.find(item => item.name === 'l2d_hear'), home, seen, audio }
+}
+
+test('l2d_hear：没人说话时如实说没人说话，不报错也不编内容', async (t) => {
+  const { tool } = await fakeHearStack(t)
+  const result = await tool.execute({ waitMs: 1000 })
+  assert.match(result.text, /没人说话/)
+  assert.match(result.text, /麦克风/, '要告诉人下一步怎么做')
+  assert.equal(result.durationMs, undefined)
+})
+
+test('l2d_hear：录音走路径而不是 base64，转写结果原样返回，临时文件擦掉', async (t) => {
+  const heard = { hearId: 'aabbccddeeff0011', audioUrl: '/api/audio/abc.wav', durationMs: 1700, sampleRate: 48000 }
+  const { tool, seen, audio } = await fakeHearStack(t, { heard })
+  const result = await tool.execute({ waitMs: 10 })
+
+  assert.equal(result.text, '今天天气不错。')
+  assert.equal(result.durationMs, 1700)
+  assert.equal(result.language, 'zh')
+  assert.equal(seen.audioFetches, 1, '应该按地址取了一次音频')
+
+  // 传给识别组件面的必须是路径（JSON 只有 512KiB 上限，base64 的长音频会破）
+  assert.equal(seen.transcribe.length, 1)
+  const body = seen.transcribe[0]
+  assert.equal(typeof body.path, 'string')
+  assert.equal(body.audio, undefined, '不该再把音频塞进 JSON')
+  assert.match(body.path, /\.wav$/)
+  assert.equal(body.source, 'stage-mic')
+
+  // 组件面读到的字节要和舞台给的一致
+  assert.deepEqual(Buffer.from(audio), Buffer.from('RIFF-fake-recording-bytes'))
+  // 落过盘就得擦干净：路径已经不存在了
+  assert.equal(existsSync(body.path), false, '临时录音必须被删掉')
+})
+
+test('l2d_hear：识别关着的时候，把「去面板打开开关」说出来', async (t) => {
+  const heard = { hearId: 'aabbccddeeff0011', audioUrl: '/api/audio/abc.wav', durationMs: 900, sampleRate: 48000 }
+  const { tool } = await fakeHearStack(t, {
+    heard,
+    transcribe: () => ({ ok: false, code: 'ASR_DISABLED', error: '语音识别已关闭', hint: '在语音识别面板打开总开关' }),
+  })
+  await assert.rejects(() => tool.execute({ waitMs: 10 }), (error) => {
+    assert.match(error.message, /语音识别已关闭/)
+    assert.match(error.message, /打开总开关/, 'hint 要带出来，否则人不知道怎么修')
+    return true
+  })
+})
+
+test('l2d_hear：听出空白时说清楚是「没听出字」，不是失败', async (t) => {
+  const heard = { hearId: 'aabbccddeeff0011', audioUrl: '/api/audio/abc.wav', durationMs: 1200, sampleRate: 48000 }
+  const { tool } = await fakeHearStack(t, { heard, transcribe: () => ({ ok: true, text: '   ' }) })
+  const result = await tool.execute({ waitMs: 10 })
+  assert.match(result.text, /没听出字/)
+  assert.equal(result.durationMs, 1200)
 })

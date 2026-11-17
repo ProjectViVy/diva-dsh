@@ -179,7 +179,10 @@ test('records, updates and restores from another subject are rejected', async t 
   await assert.rejects(other.action('add', { text: '主体二写入' }), error => error.code === 'ACTMEM_SUBJECT_MISMATCH')
   await assert.rejects(other.record({ id: 'foreign', platform: 'qq', text: '主体二事件' }), error => error.code === 'ACTMEM_SUBJECT_MISMATCH')
   await assert.rejects(service.record({ id: 'foreign-2', platform: 'qq', text: '冒名事件', subjectId: OTHER }), error => error.code === 'ACTMEM_SUBJECT_MISMATCH')
-  await service.maintenance()
+  // 显式给一个「每日衰减已经到点」的时间：maintenance 只在需要衰减时才备份，
+  // 而默认 dailyHour 是 4 点。传 Date.now() 意味着这个测试在凌晨 0~4 点跑必红——
+  // 那种"换个时间就红"的测试比没有测试更糟。
+  await service.maintenance(new Date('2030-01-02T12:00:00').getTime())
   const backup = (await service.backups())[0]
   const fresh = fixture(t, 'memory-actmem-restore-')
   mkdirSync(join(fresh, 'backups'), { recursive: true })

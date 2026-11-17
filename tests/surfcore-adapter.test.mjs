@@ -15,7 +15,7 @@ import { createBridgeHooks } from '../scripts/lib/surfcore-bridge-hooks.mjs'
 import { loadPins, renderPatchedSource } from '../scripts/lib/surfcore-component-patch.mjs'
 
 const root = resolve('.')
-const PINNED_COMMIT = '59ec3066f7d42a0452fae01f170c9a8484d5dbe5'
+const PINNED_COMMIT = '7dc388860bd0952f8647638c15e1bc10e03bdd41'
 
 function workspace(t, name) {
   const base = join(root, '.artifacts', 'test-tmp')
@@ -324,7 +324,7 @@ test('a stopped adapter costs one warning and never stops the bridge from starti
 
 test('the pinned SurfCore sources carry the ingest anchors exactly once and stay untouched', () => {
   const pins = loadPins()
-  assert.equal(pins.patchVersion, 4)
+  assert.equal(pins.patchVersion, 8)
   const bridge = renderPatchedSource('src/bridge.js', readFileSync(join(root, 'plugins/surfcore/src/bridge.js'), 'utf8'), { projectRoot: root })
   assert.equal((bridge.match(/\bingestSurfcoreEvent\(/g) ?? []).length, 1)
   assert.equal((bridge.match(/^import \{[^}]*\bingestSurfcoreEvent\b/gm) ?? []).length, 1)

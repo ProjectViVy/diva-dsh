@@ -62,7 +62,8 @@ registerHooks({
     source = source.replace(/path\.join\((os\.homedir\(\)|HOME|home),\s*(['"])\.dsh\2(?=\s*[,\)])/g,
       (_all, home, quote) => `path.join((process.env.DSH_HOME || path.join(${home}, ${quote}.dsh${quote}))`)
     if (['bili-watch.mjs', 'subtitles.mjs', 'debrief.mjs'].some(name => relativeFile === join('plugins', 'surfcore', 'tools', 'commands', name))) {
-      source = replaceOnce(source, "path.join((process.env.USERPROFILE || process.env.HOME || '/'), '.dsh', 'shots'", "path.join(process.env.DSH_HOME, 'shots'")
+      const legacyShotsPath = "path.join((process.env.USERPROFILE || process.env.HOME || '/'), '.dsh', 'shots'"
+      if (source.includes(legacyShotsPath)) source = replaceOnce(source, legacyShotsPath, "path.join(process.env.DSH_HOME, 'shots'")
     }
     if (relativeFile === join('plugins', 'surfcore', 'tools', 'commands', 'whale-night.mjs')) {
       source = replaceOnce(source, 'const MAX_WAKES = Math.min(12, Math.max(0, Number(cfg.maxWakesPerDay ?? 12) || 12))', 'const MAX_WAKES = Math.min(12, Math.max(0, Number.isFinite(Number(cfg.maxWakesPerDay ?? 12)) ? Number(cfg.maxWakesPerDay ?? 12) : 12))')

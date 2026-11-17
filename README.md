@@ -136,7 +136,7 @@ npm run setup
 npm start
 ```
 
-`setup` 会按主仓库记录的提交初始化 Git submodule，在项目内安装 DSH、Superagent 和 SurfCore 的依赖、安装记忆宫殿的 SQLite 原生依赖、编译所需源码，并创建独立配置。运行中的服务需要先用 `npm run stop` 停止，才能重新执行 `setup`。也可以在克隆时使用 `git clone --recurse-submodules <仓库地址>`。
+`setup` 会按主仓库记录的提交初始化 Git submodule，在项目内安装 DSH、Superagent、SurfCore 与第三方插件的依赖，构建所需源码、安装记忆宫殿的 SQLite 原生依赖、注册本地及第三方插件，并创建独立配置。运行中的服务需要先用 `npm run stop` 停止，才能重新执行 `setup`。也可以在克隆时使用 `git clone --recurse-submodules <仓库地址>`。
 
 `npm start` 在后台启动服务，将本项目根目录登记为 DSH 工作区，并输出带临时 token 的面板链接。默认面板地址为 `http://127.0.0.1:3082`；若需要找回链接，可查看 `.artifacts/` 下最新的 `vivy-dsh-superagent-local-*.log`。每次重启后请使用新的链接。已有工作区和会话会保留。
 
@@ -156,6 +156,8 @@ npm run stop              # 停止
 npm run restart           # 重启
 npm run setup:surfcore    # 服务停止时重新安装并注册 SurfCore
 npm run setup:components  # 服务停止时迁移并注册本地组件（含 DIVA 皮肤与皮肤管理），生成 SurfCore 组件补丁
+npm run setup:third-party # 服务停止时按 third-party/pins.json 构建、安装并注册第三方插件
+npm run setup:third-party -- --check # 只检查 pin、构建产物、运行时依赖与 profile 注册
 npm run setup:mempalace   # 安装并校验记忆宫殿的原生依赖
 npm run setup:mempalace -- --verify      # 只校验，不重新安装
 npm run setup:mempalace -- --warm-models # 额外下载向量模型（可选）

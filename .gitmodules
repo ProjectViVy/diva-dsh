@@ -8,7 +8,7 @@
 	shallow = true
 [submodule "surfcore"]
 	path = plugins/surfcore
-	url = https://github.com/Mieksido/surfcore.git
+	url = https://github.com/vivy-dsh/surfcore.git
 	shallow = true
 [submodule "plugins/_shared"]
 	path = plugins/_shared
@@ -61,3 +61,6 @@
 [submodule "plugins/capability-hub"]
 	path = plugins/capability-hub
 	url = https://github.com/vivy-dsh/word-gateway.git
+[submodule "third-party/dsh-oil-ui"]
+	path = third-party/dsh-oil-ui
+	url = https://github.com/oil-oil/dsh-oil-ui.git

@@ -1,21 +1,20 @@
 {
-  "patchVersion": 4,
-  "_temporaryPinNote": "Local installation: hashes verified against the recorded clean SurfCore commit; bridge.js no longer requires unpublished workspace changes.",
+  "patchVersion": 8,
   "submodule": {
     "path": "plugins/surfcore",
-    "commit": "59ec3066f7d42a0452fae01f170c9a8484d5dbe5",
-    "tag": "v0.8.6"
+    "commit": "7dc388860bd0952f8647638c15e1bc10e03bdd41",
+    "tag": "v0.8.9"
   },
   "sources": {
-    "src/bridge.js": "d6a8a62c03774a1e555bc2847743d213faaaec7ea3d5dd0c71485515db79dafe",
+    "src/bridge.js": "1abc9bdbafc5bdcf555d53e2a5972d37feec89c60fe7f2aab153fd89df04986a",
     "src/bili-share-scheduler.js": "c0d6941c7b5fa6db5e96be6ae8f17bf4d95b6e85830d3132d75a15b5efc43a56",
-    "src/character-persona.js": "0f22a5a3939b9c7de2a8f53282ad3df272b9af1302f953702fd8a4c0a31dabf7",
-    "plugins/surfcore/lib/index.js": "644e927dbeb9bbaf09aa424fb4d25adf7040abb37dca86ecbe8e271ba95fb88c",
-    "plugins/surfcore/lib/scheduler.js": "ddd5c7766ffa02a356c07465c1aa9dbd1021b9ed5905eb0d09b994bc3284a2a4",
-    "plugins/surfcore/lib/client.js": "8788b6b3cbda88e0f64ba11c02bf0eec415f50c0aaa5b88154df488de63cbf23",
+    "src/character-persona.js": "a8bf9d7e2c833167a6d65d965878ec1c001c6834cb381e4aaf114b1885a93822",
+    "plugins/surfcore/lib/index.js": "2f3c0d7dca12a60e3298ef66b20e0758e431f39766d235a29e22c2aede24b93f",
+    "plugins/surfcore/lib/scheduler.js": "641f2db3d06a1ef66c680de768b910869f50d7857223de3e2d31bad280637383",
+    "plugins/surfcore/lib/client.js": "572fd4820b1ca812cc5f47edd02281d1628a20b503f9979d54225c904d724dd3",
     "plugins/surfcore/lib/align.js": "4ec296f11e3d82cd74eb36c471b7f3f81a52d7b7d3d622e2f7c7a78c27917456",
     "plugins/surfcore/tools/commands/dm-await.mjs": "71a9c55ae623296ee0da0b2fb4121e101a2cb2b8ec45894a9df0209aa49d3d25",
-    "plugins/surfcore/tools/lib/msgfeed.mjs": "4ca582cbdd8c2208730a376c8196d8e1d744a263106a655d4f60e8cedde9ea88",
+    "plugins/surfcore/tools/lib/msgfeed.mjs": "cf8e2db9674514cabe92721402b1c789f19f5e5f310df038d48b29e539c29523",
     "plugins/surfcore/tools/lib/state-paths.mjs": "3537a00f68486e68295269123e22a0852e9aa7c79c57a2b10b84772adecb4b97"
   }
 }
