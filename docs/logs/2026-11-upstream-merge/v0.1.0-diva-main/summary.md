@@ -14,6 +14,7 @@
 3. `dsh-vivy-studio` 的本地 `08ae511` 与上游 `2157f84` 是同一棵树（重复实现），因此把本地 `panelEntry` 修复重放到上游提交上，而不是让两边并存。
 4. 子模块升到上游指针；本地未提交的 voice / laputa / continual-harness / stage-app 改动用 stash→ff→pop 保住。三个新子模块 `--init` 检出。
 5. DSH / Superagent / SurfCore 三个上游仓的指针保持本地更新的提交，没有跟着上游回退到更旧的版本。
+6. 技能副本补齐：上游新增的 `skills/card-guide` 之前从未安装，`diva-dream` 的已安装副本也落后于仓库。三个项目技能按 `installProjectSkill` 重新安装，现与仓库逐字节一致。
 
 ## 影响面
 

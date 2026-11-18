@@ -36,6 +36,7 @@
   已做：合并上游 13 个提交（`9c272c3` 已并入）；解决 13 处冲突——`dev.mjs` 保留本地 preflight/pid 记录并接入上游代理环境与 Windows esbuild 预载；`third-party.mjs` 用上游 `satisfiesRange` 并补上空格分隔的 AND（`dsh-oil-ui` 声明 `>=0.2.1-rc.2 <0.3.0-0`，上游求值器会直接抛错）；`pins.json` 三家齐全（dsh-context / dsh-oil-ui / genui）；`dsh-vivy-studio` 把本地 `panelEntry` 修复重放到上游提交（本地 `08ae511` 与上游 `2157f84` 同树，属重复实现）；TODOLIST 中与上游撞号的本土条目改号（DV-OPS-003/004/005/006 → 008/009/010/011、DV-UI-004 → 023）。DSH / Superagent / SurfCore 指针仍停在本地更新的提交，未回退。
   子模块：capability-hub、dsh-continual-harness、dsh-evolution、dsh-laputa、dsh-mempalace、voice、stage-app 升到上游指针；本地未提交的 voice（synthesizeAudio / tone 后端）、laputa、continual-harness、stage-app 改动经 stash→ff→pop 保住了。三个新子模块已 `--init` 检出到 pin。
   实测：根全量 `npm test` 1601 项 / 1592 通过 / 0 失败 / 9 跳过，exit 0；capability-hub 49/49；dsh-evolution 32/32；memory+mempalace+laputa 442/442；third-party-setup 16/16；live2d 65/65（2 条按缺资产跳过）。26 个 gitlink 与 `.gitmodules` 一致，指针与工作区逐个核对一致。
+  技能副本：`skills/card-guide`（上游新增）此前从未安装，`diva-dream` 的副本也落后于仓库；三个项目技能已按 `installProjectSkill` 重新装到 `$DSH_HOME/skills`，现在与仓库一致（重启后由 `setup:components` 继续维护）。
   顺手修：`tests/third-party.test.mjs` 导入已被替换的 `satisfiesDshRange`，其独有覆盖（依赖解析）并入 `third-party-setup.test.mjs` 后删除该重复文件；`live2d` 两条示例模型用例改为缺资产时 skip（Hiyori 依 Live2D 条款不分发，上游自己那份 pin 上同样失败）；`AGENTS.md` submodule 计数 25 → 26（漏了 dsh-oil-ui）。
   下一步：`npm run stop && npm start` → 三个新插件（dsh-see-now / dsh-superagent-reset / dsh-ui-scope）会被注册，面板会多出对应入口；Autodream 自动堆积请求的问题随 `f0d4e36` 一并消失（`startDreamOnce` 已由上游删除，改为 `startDreamSchedule`）。
   未验证：重启后的真面板观感与三个新插件入口；上游 `dsh-daily` 等子模块内的构建产物未在本机重跑。

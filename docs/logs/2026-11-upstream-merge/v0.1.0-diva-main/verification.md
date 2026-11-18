@@ -66,6 +66,15 @@ $ node --test tests/*.test.mjs
 ~0.2.1                                → throws（仍拒绝未知算子）
 ```
 
+## 技能副本
+
+```
+$ for s in card-guide diva-dream more-faster-better-economical; do diff -q skills/$s/SKILL.md $DSH_HOME/skills/$s/SKILL.md; done
+（无输出 = 三个都在同步状态）
+```
+
+`card-guide` 在本轮之前不存在于 `$DSH_HOME/skills`；安装后它立刻出现在会话可用的技能目录里。
+
 ## 未验证
 
 - 真面板：三个新插件（dsh-see-now / dsh-superagent-reset / dsh-ui-scope）注册需要停面板，
