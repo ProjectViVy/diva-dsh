@@ -75,9 +75,29 @@ $ for s in card-guide diva-dream more-faster-better-economical; do diff -q skill
 
 `card-guide` 在本轮之前不存在于 `$DSH_HOME/skills`；安装后它立刻出现在会话可用的技能目录里。
 
+## 重启后复核（2026-11-18 08:49 重启，pid 96434）
+
+```
+$ node -e "inspectComponents(profileDir(), componentPackages(root))"
+declared: 18  missing: 0
+```
+
+三个新插件已注册进 profile：
+
+```
+dsh-see-now          REGISTERED
+dsh-superagent-reset REGISTERED
+dsh-ui-scope         REGISTERED
+```
+
+Autodream 不再堆积：manifest 仍是合并前的 6 条 `automatic/submitted`，重启后没有新增；
+`lastCompletedAt` 为空、`runs` 为 0 是历史遗留数据，不是新产生的。
+
+技能副本重启后仍在同步；DSH 指针仍是 `dsh-v0.2.2-rc.3`（未回退）。
+重启后全量 `npm test` 仍是 1601 / 1592 通过 / 0 失败 / 9 跳过。
+
 ## 未验证
 
-- 真面板：三个新插件（dsh-see-now / dsh-superagent-reset / dsh-ui-scope）注册需要停面板，
-  而面板就是当前会话所在的 3082 进程，本轮没有擅自停服。`inspectComponents` 当前报 missing 3，
-  即这三家，与预期一致。
+- 三个新插件在真面板里的入口观感：注册层面已确认（missing: 0），但肉眼效果要主人自己看一眼。
+- 子模块内部的自有构建产物（如 dsh-daily 的 `lib/`）没有在本机重跑。
 - Windows：esbuild 预载与 PowerShell 配方未实机跑（既有债务）。
