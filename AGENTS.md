@@ -9,7 +9,7 @@
 ## 0. 这个仓库是什么
 
 - **源码级启动器**：在一个目录里构建并运行 DSH、Superagent 和 16 个本地插件，不装全局 `dsh`/`pnpm`，不改 shell 配置。
-- **25 个 submodule**：3 个上游（`deepseek-harness/`、`superagent/`、`plugins/surfcore/`）+ 20 个自有仓（`vivy-dsh/*`，含 `plugins/capability-hub` → `word-gateway`）+ 2 个第三方社区插件（`third-party/dsh-context`、`third-party/genui`），每个插件都是独立 git 仓。
+- **26 个 submodule**：3 个上游（`deepseek-harness/`、`superagent/`、`plugins/surfcore/`）+ 20 个自有仓（`vivy-dsh/*`，含 `plugins/capability-hub` → `word-gateway`）+ 3 个第三方社区插件（`third-party/dsh-context`、`third-party/dsh-oil-ui`、`third-party/genui`），每个插件都是独立 git 仓。
 - 根仓库自己只有：`scripts/`（安装/启停/接线）、`tests/`（启动器与插件行为）、`patches/`（Superagent 补丁）、`docs/`、`skills/`、`stage-app/`、`third-party/`（第三方插件锚定与 pin），以及 submodule 指针。
 
 ## 1. 改哪里

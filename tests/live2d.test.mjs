@@ -118,7 +118,14 @@ function textsOf(tree) {
 
 
 
-test('模型仓库：空配置、无配置都落到示例模型，路径带得出 model3', async () => {
+/* The Hiyori demo model is deliberately not distributed (Live2D's terms), so a
+   clean checkout has no demo/ content to fall back to. These two cases exercise
+   the fallback path itself, which needs the asset present. */
+const DEMO_DIR = resolve('stage-app/demo')
+const hasDemoModel = existsSync(join(DEMO_DIR, 'Hiyori', 'Hiyori.model3.json'))
+
+test('模型仓库：空配置、无配置都落到示例模型，路径带得出 model3', async (t) => {
+  if (!hasDemoModel) return t.skip('本机没有示例模型（Hiyori 不随源码分发）')
   const { createModelStore } = await import('../stage-app/src/model-store.mjs')
   const store = createModelStore({
     root: resolve('.artifacts/does-not-exist-models'),
@@ -138,7 +145,8 @@ test('模型仓库：空配置、无配置都落到示例模型，路径带得�
   }
 })
 
-test('模型仓库：示例模型没有参数清单也能定位和渲染', async () => {
+test('模型仓库：示例模型没有参数清单也能定位和渲染', async (t) => {
+  if (!hasDemoModel) return t.skip('本机没有示例模型（Hiyori 不随源码分发）')
   const { createModelStore } = await import('../stage-app/src/model-store.mjs')
   const store = createModelStore({
     root: resolve('.artifacts/does-not-exist-models'),

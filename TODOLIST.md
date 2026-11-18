@@ -29,6 +29,18 @@
 
 ## 活跃
 
+- [ ] **DV-OPS-012 补齐上游 diva/main 未合并内容（修复上次同步）** `sev-P1`
+  状态：done（合并已提交 `5cf370d`；**3 个新插件待重启后注册**）｜ owner：lead ｜ 开始：2026-11-18 07:34 ｜ 完成：2026-11-18 08:0x ｜ Scope：根仓库、plugins/{voice,laputa,mempalace,capability-hub,dsh-continual-harness,dsh-evolution,dsh-vivy-studio}、stage-app、plugins/{dsh-see-now,dsh-superagent-reset,dsh-ui-scope}、AGENTS.md、TODOLIST.md、docs/logs/2026-11-upstream-merge/v0.1.0-diva-main/
+  目标：主人 2026-11-18 07:31「事实上，这些东西上游全部都有。再核对一下，那些东西还没有合并进来的，全部合并，不能再漏东西了。之前同步那件事情好像不是你做的，但是你帮修一下。」
+  根因：本地 `main` 与上游 `diva/main` 都越过了共同基点 `a431930` 各自往前走了——本地 6 个提交（DSH rc.3、SurfCore fork、genui、开发循环），上游 13 个（dsh-daily / dsh-see-now / dsh-superagent-reset / dsh-ui-scope 插件、user-plugins 层、世界网关与记忆空间接线、Autodream 拆除）。部署只跟了本地那条线，所以上游独有的东西整体缺席，看起来就是「上游明明有，本地没有」。
+  已做：合并上游 13 个提交（`9c272c3` 已并入）；解决 13 处冲突——`dev.mjs` 保留本地 preflight/pid 记录并接入上游代理环境与 Windows esbuild 预载；`third-party.mjs` 用上游 `satisfiesRange` 并补上空格分隔的 AND（`dsh-oil-ui` 声明 `>=0.2.1-rc.2 <0.3.0-0`，上游求值器会直接抛错）；`pins.json` 三家齐全（dsh-context / dsh-oil-ui / genui）；`dsh-vivy-studio` 把本地 `panelEntry` 修复重放到上游提交（本地 `08ae511` 与上游 `2157f84` 同树，属重复实现）；TODOLIST 中与上游撞号的本土条目改号（DV-OPS-003/004/005/006 → 008/009/010/011、DV-UI-004 → 023）。DSH / Superagent / SurfCore 指针仍停在本地更新的提交，未回退。
+  子模块：capability-hub、dsh-continual-harness、dsh-evolution、dsh-laputa、dsh-mempalace、voice、stage-app 升到上游指针；本地未提交的 voice（synthesizeAudio / tone 后端）、laputa、continual-harness、stage-app 改动经 stash→ff→pop 保住了。三个新子模块已 `--init` 检出到 pin。
+  实测：根全量 `npm test` 1601 项 / 1592 通过 / 0 失败 / 9 跳过，exit 0；capability-hub 49/49；dsh-evolution 32/32；memory+mempalace+laputa 442/442；third-party-setup 16/16；live2d 65/65（2 条按缺资产跳过）。26 个 gitlink 与 `.gitmodules` 一致，指针与工作区逐个核对一致。
+  顺手修：`tests/third-party.test.mjs` 导入已被替换的 `satisfiesDshRange`，其独有覆盖（依赖解析）并入 `third-party-setup.test.mjs` 后删除该重复文件；`live2d` 两条示例模型用例改为缺资产时 skip（Hiyori 依 Live2D 条款不分发，上游自己那份 pin 上同样失败）；`AGENTS.md` submodule 计数 25 → 26（漏了 dsh-oil-ui）。
+  下一步：`npm run stop && npm start` → 三个新插件（dsh-see-now / dsh-superagent-reset / dsh-ui-scope）会被注册，面板会多出对应入口；Autodream 自动堆积请求的问题随 `f0d4e36` 一并消失（`startDreamOnce` 已由上游删除，改为 `startDreamSchedule`）。
+  未验证：重启后的真面板观感与三个新插件入口；上游 `dsh-daily` 等子模块内的构建产物未在本机重跑。
+  日志：docs/logs/2026-11-upstream-merge/v0.1.0-diva-main/
+
 - [ ] **DV-VOICE-004 世界网关定位为「能力服务」：ASR + TTS 统一供给，语音版块标清来源** `sev-P1`
   状态: doing ｜ owner: lead ｜ 开始: 2026-11-18 07:05 ｜ Scope: plugins/capability-hub/src、plugins/asr/src、plugins/voice/src/client.js、scripts/setup-capability-hub.mjs、tests/*、docs/logs/2026-11-world-gateway/v0.2.0-capability-service-asr/、TODOLIST.md
   目标：主人 2026-11-18 07:04「网关明确将其定位为某种服务——为外部组件提供……输入框的输入按钮特性应该由语音输入统一管理，后面数字人的语音合成、语音识别都应该在这边进行统一管理……语音版块很多还是没有清晰的标识，要明确可选究竟用的是本地语音包还是世界网关的包。现在我们在收世界网关接入能力，所以 asr tts 都需要真实能在语音版块接入。」——三件事：①能力服务化（asr/tts 都从 `capabilityHub` 取，消费者不各自直连上游）；②语音版块把「来源」写在明面上（本地包 / 世界网关）；③网关真能跑 ASR，并在语音版块的识别里可选。

@@ -74,7 +74,7 @@ test('the pinned genui checkout sits on the tag and its engines range covers thi
   assert.ok(satisfiesRange(entry.dshVersion, entry.range))
 })
 
-function fixture(t, { version = '0.83.1', tag = 'v0.83.1', dshVersion = '0.2.1-rc.5', releases, engines, build = true } = {}) {
+function fixture(t, { version = '0.83.1', tag = 'v0.83.1', dshVersion = '0.2.1-rc.5', releases, engines, build = true, dependencies } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'diva-third-party-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   mkdirSync(join(root, 'deepseek-harness'), { recursive: true })
@@ -87,7 +87,7 @@ function fixture(t, { version = '0.83.1', tag = 'v0.83.1', dshVersion = '0.2.1-r
   /* Entrypoints come from the manifest, not from a hardcoded pair: real pins
      differ (dsh-oil-ui ships lib/index.js + lib/diagnostics.js). */
   const entrypoints = { main: './lib/index.js', exports: { './client': './lib/client.js' } }
-  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'demo', version, ...entrypoints, ...declared }))
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'demo', version, ...entrypoints, ...declared, ...dependencies === undefined ? {} : { dependencies } }))
 
   if (build) for (const file of ['index.js', 'client.js']) writeFileSync(join(dir, 'lib', file), '')
   return { root, pins: { version: 1, plugins: { demo: { tag } } } }
@@ -135,4 +135,18 @@ test('a source checkout without build output reports the missing entries', t => 
 test('an un-pinned plugin name is refused instead of guessed', t => {
   const { root, pins } = fixture(t)
   assert.throws(() => inspectThirdPartyPlugin(root, 'not-pinned', pins), /No pin for third-party plugin not-pinned/)
+})
+
+test('requires declared runtime dependencies to resolve from the plugin package', t => {
+  /* dsh-oil-ui needs `yaml` at runtime; a missing dependency has to surface as a
+     registration blocker instead of an import error inside the panel. */
+  const { root, pins } = fixture(t, { dependencies: { yaml: '2.8.1' } })
+  assert.deepEqual(inspectThirdPartyPlugin(root, 'demo', pins).missing,
+    ['dependency: yaml is not installed (run setup:third-party)'])
+
+  const yamlDir = join(root, 'third-party', 'demo', 'node_modules', 'yaml')
+  mkdirSync(yamlDir, { recursive: true })
+  writeFileSync(join(yamlDir, 'package.json'), JSON.stringify({ name: 'yaml', version: '2.8.1', main: './index.js' }))
+  writeFileSync(join(yamlDir, 'index.js'), 'module.exports = {}\n')
+  assert.deepEqual(inspectThirdPartyPlugin(root, 'demo', pins).missing, [])
 })
