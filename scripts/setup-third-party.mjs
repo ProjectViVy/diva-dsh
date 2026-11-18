@@ -76,12 +76,17 @@ function packageName(name) {
 const inspectAll = () => names.map(name => inspectThirdPartyPlugin(ROOT, name, pins))
 const registrationMissing = () => inspectComponents(profileDir(), names.map(name => [packageName(name), join(ROOT, 'third-party', name)])).missing
 
+/* The pin key is a directory; a registrable entry carries the package name, so log
+   lines and messages map the package back to the directory a reader can open. */
+const labelOf = (registered) => names.find(name => packageName(name) === registered) ?? registered
+
 function describe(entry) {
   console.log(`\n${entry.name}`)
   console.log(`  pin:       ${entry.pinnedTag}`)
   console.log(`  checkout:  ${entry.version ?? '(missing)'}`)
   console.log(`  DSH:       ${entry.dshVersion}`)
-  console.log(`  declares:  ${entry.releases.length ? entry.releases.join(', ') : '(nothing)'}`)
+  console.log(`  declares:  ${entry.releases.length ? entry.releases.join(', ') : entry.range === null ? '(nothing)' : 'engines.dsh'}`)
+  if (entry.range !== null) console.log('  range:     ' + entry.range)
   if (entry.missing.length) for (const item of entry.missing) console.log(`  MISSING    ${item}`)
 }
 
@@ -90,7 +95,7 @@ if (options.check) {
   step(`Inspect third-party plugins for DSH ${entries[0]?.dshVersion ?? '?'}`)
   for (const entry of entries) describe(entry)
   const pending = registrationMissing()
-  for (const [name] of pending) console.log(`\n${name} is not registered in ${PROFILE}.`)
+  for (const [name] of pending) console.log(`\n${labelOf(name)} (${name}) is not registered in ${PROFILE}.`)
   const failed = entries.some(entry => entry.missing.length) || pending.length > 0
   console.log(failed
     ? `\nNot ready. Fix the entries above, then run "npm run stop && npm run setup:third-party && npm start".`
@@ -137,5 +142,5 @@ for (const name of names) {
 
 step('Confirm')
 const pending = registrationMissing()
-if (pending.length) throw new Error(`Registration is incomplete: ${pending.map(([name]) => name).join(', ')}`)
+if (pending.length) throw new Error(`Registration is incomplete: ${pending.map(([name]) => labelOf(name)).join(', ')}`)
 console.log(`${names.join(', ')} registered in ${PROFILE}. Start the panel with "npm run start".`)

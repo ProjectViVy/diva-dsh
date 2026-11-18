@@ -124,6 +124,9 @@ run(process.execPath, [join(ROOT, 'scripts', 'setup-components.mjs')])
 step('Build and register pinned third-party community plugins')
 run(process.execPath, [join(ROOT, 'scripts', 'setup-third-party.mjs')])
 
+step('Register the private plugins under user-plugins/ (an empty directory is fine)')
+run(process.execPath, [join(ROOT, 'scripts', 'setup-user-plugins.mjs')])
+
 step('Done')
 console.log(`Panel: ${SERVICE_URL}`)
 console.log(`Data:  ${home()}`)

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { compareVersions, inspectThirdPartyPlugin, parseVersion, readPins, satisfiesRelease } from '../scripts/lib/third-party.mjs'
+import { compareVersions, inspectThirdPartyPlugin, parseVersion, readPins, satisfiesRange, satisfiesRelease } from '../scripts/lib/third-party.mjs'
 
 test('version precedence covers prereleases, releases and the floor marker', () => {
   assert.equal(compareVersions('0.2.1-rc.5', '0.2.1-rc.2'), 1)
@@ -35,14 +35,29 @@ test('the committed pin file covers genui, whose package name differs from its d
   assert.notEqual(manifest.name, 'genui', 'this pin exists to keep the directory/package split covered')
 })
 
-test('the committed pin file is valid and pins dsh-context by tag', () => {
+test('an engines.dsh semver range is the other declared-compatibility form', () => {
+  assert.equal(satisfiesRange('0.2.1-rc.5', '^0.2.0-rc.1 || ^0.2.1-rc.1 || ^0.2.2-alpha.2'), true)
+  assert.equal(satisfiesRange('0.2.1-rc.5', '^0.2.2-alpha.2'), false)
+  assert.equal(satisfiesRange('0.2.1-rc.5', '>=0.2.1-rc.2'), true)
+  assert.equal(satisfiesRange('0.2.1-rc.5', '<=0.2.1-rc.2'), false)
+  assert.equal(satisfiesRange('0.2.1-rc.5', '0.2.1-rc.5'), true)
+  /* Whitespace joins comparators with AND; dsh-oil-ui declares exactly this form. */
+  assert.equal(satisfiesRange('0.2.1-rc.5', '>=0.2.1-rc.2 <0.2.2-0'), true)
+  assert.equal(satisfiesRange('0.2.2-rc.1', '>=0.2.1-rc.2 <0.2.2-0'), false)
+  assert.throws(() => satisfiesRange('0.2.1-rc.5', '~0.2.1'), /Unsupported DSH range comparator/)
+  assert.throws(() => satisfiesRange('0.2.1-rc.5', ''), /Unparseable DSH range/)
+})
+
+test('the committed pin file is valid and pins every third-party plugin by tag', () => {
   const pins = readPins(resolve('.'))
   assert.equal(pins.version, 1)
   assert.ok(pins.plugins['dsh-context'], 'dsh-context should be pinned')
   assert.match(pins.plugins['dsh-context'].tag, /^v\d+\.\d+\.\d+/)
+  assert.ok(pins.plugins.genui, 'genui should be pinned')
+  assert.match(pins.plugins.genui.tag, /^v\d+\.\d+\.\d+/)
 })
 
-test('the pinned checkout declares compatibility with the DSH this repo runs', () => {
+test('the pinned dsh-context checkout declares compatibility with the DSH this repo runs', () => {
   const root = resolve('.')
   const entry = inspectThirdPartyPlugin(root, 'dsh-context', readPins(root))
   assert.equal(entry.pinnedTag, `v${entry.version}`, 'the checkout must sit on the pinned tag')
@@ -50,20 +65,30 @@ test('the pinned checkout declares compatibility with the DSH this repo runs', (
   assert.ok(entry.releases.some(key => satisfiesRelease(entry.dshVersion, key)))
 })
 
-function fixture(t, { version = '0.83.1', tag = 'v0.83.1', dshVersion = '0.2.1-rc.5', releases = { '0.2.1-rc.2+': 'compatible' }, build = true } = {}) {
+test('the pinned genui checkout sits on the tag and its engines range covers this DSH', () => {
+  const root = resolve('.')
+  const entry = inspectThirdPartyPlugin(root, 'genui', readPins(root))
+  assert.equal(entry.pinnedTag, `v${entry.version}`, 'the checkout must sit on the pinned tag')
+  assert.deepEqual(entry.missing.filter(item => !item.startsWith('build:')), [])
+  assert.equal(entry.range, '^0.2.0-rc.1 || ^0.2.1-rc.1 || ^0.2.2-alpha.2')
+  assert.ok(satisfiesRange(entry.dshVersion, entry.range))
+})
+
+function fixture(t, { version = '0.83.1', tag = 'v0.83.1', dshVersion = '0.2.1-rc.5', releases, engines, build = true } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'diva-third-party-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   mkdirSync(join(root, 'deepseek-harness'), { recursive: true })
   writeFileSync(join(root, 'deepseek-harness', 'package.json'), JSON.stringify({ name: 'dsh-root', version: dshVersion }))
   const dir = join(root, 'third-party', 'demo')
   mkdirSync(join(dir, 'lib'), { recursive: true })
-  writeFileSync(join(dir, 'package.json'), JSON.stringify({
-    name: 'demo',
-    version,
-    main: './lib/index.js',
-    exports: { './client': './lib/client.js' },
-    dsh: { compatibility: { dshReleases: releases } },
-  }))
+  const declared = engines === undefined
+    ? { dsh: { compatibility: { dshReleases: releases ?? { '0.2.1-rc.2+': 'compatible' } } } }
+    : { engines: { dsh: engines } }
+  /* Entrypoints come from the manifest, not from a hardcoded pair: real pins
+     differ (dsh-oil-ui ships lib/index.js + lib/diagnostics.js). */
+  const entrypoints = { main: './lib/index.js', exports: { './client': './lib/client.js' } }
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'demo', version, ...entrypoints, ...declared }))
+
   if (build) for (const file of ['index.js', 'client.js']) writeFileSync(join(dir, 'lib', file), '')
   return { root, pins: { version: 1, plugins: { demo: { tag } } } }
 }
@@ -71,6 +96,18 @@ function fixture(t, { version = '0.83.1', tag = 'v0.83.1', dshVersion = '0.2.1-r
 test('a plugin on the pinned tag with a built lib is installable', t => {
   const { root, pins } = fixture(t)
   assert.deepEqual(inspectThirdPartyPlugin(root, 'demo', pins).missing, [])
+})
+
+test('an engines.dsh range that covers this DSH version is installable', t => {
+  const { root, pins } = fixture(t, { engines: '^0.2.0-rc.1 || ^0.2.1-rc.1' })
+  const entry = inspectThirdPartyPlugin(root, 'demo', pins)
+  assert.deepEqual(entry.missing, [])
+  assert.equal(entry.range, '^0.2.0-rc.1 || ^0.2.1-rc.1')
+})
+
+test('an engines.dsh range that misses this DSH version blocks registration', t => {
+  const { root, pins } = fixture(t, { engines: '^0.2.2-alpha.2' })
+  assert.deepEqual(inspectThirdPartyPlugin(root, 'demo', pins).missing, ['compatibility: engines.dsh "^0.2.2-alpha.2" does not cover DSH 0.2.1-rc.5'])
 })
 
 test('drift off the pinned tag blocks registration', t => {
@@ -85,7 +122,8 @@ test('a plugin that does not declare this DSH version is rejected', t => {
 
 test('a plugin that declares nothing at all is rejected', t => {
   const { root, pins } = fixture(t, { releases: {} })
-  assert.deepEqual(inspectThirdPartyPlugin(root, 'demo', pins).missing, ['compatibility: the package declares neither dsh.compatibility.dshReleases nor engines.dsh'])
+  assert.deepEqual(inspectThirdPartyPlugin(root, 'demo', pins).missing, ['compatibility: the package declares no dsh.compatibility.dshReleases and no engines.dsh'])
+
 })
 
 test('a source checkout without build output reports the missing entries', t => {

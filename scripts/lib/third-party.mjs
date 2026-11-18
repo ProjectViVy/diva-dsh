@@ -65,44 +65,56 @@ export function satisfiesRelease(version, constraint) {
   return compareVersions(current, floor) >= 0
 }
 
-/**
- * Evaluate the comparator subset used by package `engines.dsh` ranges: `^`, the
- * four orderings, and an exact version, combined by whitespace (AND) and `||`
- * (OR). Two declaration forms exist in the wild and both land here — a floor map
- * (`dsh.compatibility.dshReleases`) is evaluated by {@link satisfiesRelease},
- * while packages such as dsh-genui publish a semver range instead.
- *
- * The caret upper bound ignores node-semver's prerelease rule: `^0.2.1-rc.1` is
- * read as `>=0.2.1-rc.1 <0.3.0`. That is what makes `^0.2.2-alpha.2` admit the
- * deployed `0.2.2-rc.3`, which a strict prerelease reading would refuse.
- */
-export function satisfiesDshRange(version, range) {
-  if (!parseVersion(version)) throw new Error(`Unparseable DSH version: ${version}`)
-  const alternatives = String(range).split('||').map((value) => value.trim())
-  if (!alternatives.length || alternatives.some((value) => !value)) throw new Error(`Unsupported DSH version range: ${range}`)
+/** One comparator: ^x.y.z-pre, >=x.y.z, <=, >, <, or an exact version. */
+const COMPARATOR_RE = /^(\^|>=|<=|>|<|=)?\s*v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/
 
-  return alternatives.some((alternative) => alternative.split(/\s+/).every((token) => {
-    const match = /^(\^|>=|>|<=|<|=)?\s*(v?\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/.exec(token)
-    if (!match) throw new Error(`Unsupported DSH version range: ${range}`)
-    const comparison = compareVersions(version, match[2])
-    switch (match[1] ?? '=') {
-      case '^': {
-        if (comparison < 0) return false
-        const [major, minor, patch] = parseVersion(match[2]).core
-        const upper = major > 0
-          ? { core: [major + 1, 0, 0], pre: [] }
-          : minor > 0 ? { core: [0, minor + 1, 0], pre: [] } : { core: [0, 0, patch + 1], pre: [] }
-        return compareVersions(version, upper) < 0
-      }
-      case '>=': return comparison >= 0
-      case '>': return comparison > 0
-      case '<=': return comparison <= 0
-      case '<': return comparison < 0
-      default: return comparison === 0
-    }
-  }))
+/**
+ * Whether a package's own engines.dsh range covers the deployed DSH version.
+ * That is the second declaration form in the wild (dsh-genui) - a semver range
+ * instead of the dshReleases floor map. Only the comparator forms the range uses
+ * are accepted; anything else throws rather than guessing. The caret upper bound
+ * ignores node-semver's prerelease rule: ^0.2.1-rc.1 is read as >=0.2.1-rc.1 <0.3.0.
+ */
+export function satisfiesRange(version, range) {
+  if (typeof range !== 'string' || range.trim() === '') throw new Error('Unparseable DSH range: ' + range)
+  const current = parseVersion(version)
+  if (!current) throw new Error('Unparseable DSH version: ' + version)
+  /* `||` separates alternatives; whitespace inside one joins comparators with AND.
+     Both forms are in the pins: dsh-genui writes caret OR alternatives, and
+     dsh-oil-ui writes `>=0.2.1-rc.2 <0.3.0-0`, which only reads correctly as a pair. */
+  return range.split('||').some(alternative => {
+    const comparators = alternative.trim().split(/\s+/).filter(Boolean)
+    if (comparators.length === 0) throw new Error('Unparseable DSH range: ' + range)
+    return comparators.every(text => satisfiesComparator(current, text))
+  })
 }
 
+function satisfiesComparator(current, text) {
+  const match = COMPARATOR_RE.exec(text)
+  if (!match) throw new Error('Unsupported DSH range comparator: ' + text)
+  const operator = match[1] ?? '='
+  const target = parseVersion(match[2])
+  const order = compareVersions(current, target)
+  if (operator === '^') {
+    if (order < 0) return false
+    const [major, minor, patch] = target.core
+    const upper = major > 0
+      ? { core: [major + 1, 0, 0], pre: [] }
+      : minor > 0 ? { core: [0, minor + 1, 0], pre: [] } : { core: [0, 0, patch + 1], pre: [] }
+    return compareVersions(current, upper) < 0
+  }
+  if (operator === '>=') return order >= 0
+  if (operator === '>') return order > 0
+  if (operator === '<') return order < 0
+  if (operator === '<=') return order <= 0
+  return order === 0
+}
+
+/**
+ * The JavaScript files a package actually loads, taken from its manifest rather
+ * than assumed: `main`, `module` and every string target under `exports`.
+ * Wildcard targets are skipped - they name a pattern, not a file to check.
+ */
 function javascriptEntrypoints(manifest) {
   const entries = new Set()
   const add = (target) => {
@@ -146,7 +158,7 @@ export function inspectThirdPartyPlugin(root, name, pins = readPins(root)) {
   if (!pin) throw new Error(`No pin for third-party plugin ${name}`)
   const dir = join(root, 'third-party', name)
   const manifestFile = join(dir, 'package.json')
-  const result = { name, dir, pinnedTag: pin.tag, version: null, dshVersion: deployedDshVersion(root), releases: [], missing: [] }
+  const result = { name, dir, pinnedTag: pin.tag, version: null, dshVersion: deployedDshVersion(root), releases: [], range: null, missing: [] }
   if (!existsSync(manifestFile)) {
     result.missing.push('source: the submodule is not checked out')
     return result
@@ -155,18 +167,21 @@ export function inspectThirdPartyPlugin(root, name, pins = readPins(root)) {
   result.version = manifest.version
   if (`v${manifest.version}` !== pin.tag) result.missing.push(`pin: pins.json says ${pin.tag}, the checkout is ${manifest.version}`)
   const declared = manifest.dsh?.compatibility?.dshReleases
+  const range = typeof manifest.engines?.dsh === 'string' ? manifest.engines.dsh.trim() : ''
   if (declared && typeof declared === 'object' && Object.keys(declared).length) {
     result.releases = Object.keys(declared).filter(key => declared[key] === 'compatible')
-    if (!result.releases.some(key => satisfiesRelease(result.dshVersion, key))) result.missing.push(`compatibility: no declared release covers DSH ${result.dshVersion}`)
-  } else if (typeof manifest.engines?.dsh === 'string' && manifest.engines.dsh.trim()) {
-    result.releases = [`engines.dsh ${manifest.engines.dsh}`]
+    if (!result.releases.some(key => satisfiesRelease(result.dshVersion, key))) result.missing.push('compatibility: no declared release covers DSH ' + result.dshVersion)
+  } else if (range !== '') {
+    // The other declaration form in the wild: a package engines.dsh semver range.
+    result.range = range
     try {
-      if (!satisfiesDshRange(result.dshVersion, manifest.engines.dsh)) result.missing.push(`compatibility: engines.dsh does not cover DSH ${result.dshVersion}`)
+      if (!satisfiesRange(result.dshVersion, range)) result.missing.push('compatibility: engines.dsh "' + range + '" does not cover DSH ' + result.dshVersion)
     } catch (error) {
-      result.missing.push(`compatibility: cannot evaluate engines.dsh (${error.message})`)
+      result.missing.push('compatibility: ' + (error instanceof Error ? error.message : String(error)))
     }
   } else {
-    result.missing.push('compatibility: the package declares neither dsh.compatibility.dshReleases nor engines.dsh')
+    result.missing.push('compatibility: the package declares no dsh.compatibility.dshReleases and no engines.dsh')
+
   }
 
   const buildEntries = javascriptEntrypoints(manifest)

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 import { createDevPlan } from './lib/dev-loop.mjs'
 import { componentPackages, inspectComponents } from './lib/component-setup.mjs'
+import { resolveProxy, serviceEnvironment } from './lib/proxy.mjs'
 import { localEnvironment, prepareLocalDirectories, sourceRuntimeInvocation } from './lib/source.mjs'
 /* The pid file is how `npm run stop` finds this server. This path starts the
    profile in the foreground instead of detaching it, so without recording the
@@ -63,7 +64,24 @@ function relayChildExit(children, code) {
   if (children.size === 0) process.exitCode = code
 }
 
-function runLoop(plan) {
+/**
+ * The environment both children run with: the launcher's own, plus the SurfCore
+ * isolation and proxy decision the panel would get, so a dev server and a
+ * background `npm start` agree about which network they are on.
+ *
+ * On Windows the esbuild preload keeps >1MiB transform inputs on the pipe
+ * transport; esbuild's own process cannot unlink Node-created temp files there.
+ */
+function devEnvironment() {
+  const childEnv = serviceEnvironment(ROOT, localEnvironment(ROOT), resolveProxy({ root: ROOT }))
+  if (process.platform === 'win32') {
+    const preload = join(ROOT, 'scripts', 'lib', 'esbuild-pipe.cjs')
+    childEnv.NODE_OPTIONS = [childEnv.NODE_OPTIONS, `--require ${JSON.stringify(preload)}`].filter(Boolean).join(' ')
+  }
+  return childEnv
+}
+
+function runLoop(plan, childEnv) {
   const children = new Set()
   let stopping = false
   let exitCode = 1
@@ -101,7 +119,7 @@ function runLoop(plan) {
       const invocation = sourceRuntimeInvocation(ROOT, plan.serverArgs)
       const child = track(spawn(process.execPath, invocation.args, {
         cwd: invocation.cwd,
-        env: invocation.env,
+        env: { ...invocation.env, ...childEnv },
         stdio: 'inherit',
         windowsHide: false,
       }), 'the DSH profile')
@@ -118,7 +136,7 @@ function runLoop(plan) {
 
   const watcher = track(spawn(process.execPath, [PNPM, 'run', 'dev:web', '--', ...plan.watcherArgs], {
     cwd: DSH_ROOT,
-    env: localEnvironment(ROOT),
+    env: childEnv,
     stdio: ['inherit', 'pipe', 'inherit'],
     windowsHide: false,
   }), 'DSH dev:web watchers')
@@ -145,7 +163,7 @@ if (argv[0] === '--help' || argv[0] === '-h') {
     }
     prepareLocalDirectories(ROOT)
     preflight(plan)
-    runLoop(plan)
+    runLoop(plan, devEnvironment())
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error))
     process.exitCode = 1
