@@ -1,0 +1,32 @@
+[
+  {
+    "file": "page.png",
+    "state": null,
+    "size": "1440x900",
+    "zoom": 1,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": [
+      {
+        "rule": "smallText",
+        "label": "文字小于 11px",
+        "count": 6,
+        "examples": [
+          "span._3dS5Fa_time「22分钟」（10px）",
+          "span._3dS5Fa_time「18小时」（10px）",
+          "span._3dS5Fa_time「1天」（10px）"
+        ]
+      },
+      {
+        "rule": "tightLeading",
+        "label": "多行正文行高过紧",
+        "count": 10,
+        "examples": [
+          "h3.row-title「邮件筛选加回来 + 人工入口（自然语言 → 单轮」（1.30）",
+          "h3.row-title「+ 005 世界网关=能力服务、并成为默认语音能」（1.30）",
+          "h3.row-title「个人助手闭环接线：VIVY工具 配置面 + 每日」（1.30）"
+        ]
+      }
+    ]
+  }
+]

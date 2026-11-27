@@ -1,0 +1,22 @@
+[
+  {
+    "file": "page.png",
+    "state": null,
+    "size": "1440x900",
+    "zoom": 1,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": [
+      {
+        "rule": "smallText",
+        "label": "文字小于 11px",
+        "count": 5,
+        "examples": [
+          "span._3dS5Fa_time「16分钟」（10px）",
+          "span._3dS5Fa_time「18小时」（10px）",
+          "span._3dS5Fa_time「1天」（10px）"
+        ]
+      }
+    ]
+  }
+]
