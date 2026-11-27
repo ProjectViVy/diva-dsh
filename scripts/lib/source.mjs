@@ -15,6 +15,8 @@ export function localEnvironment(root, parent = process.env) {
     ...parent,
     PATH: [join(project, 'deepseek-harness', 'node_modules', '.bin'), parent.PATH].filter(Boolean).join(delimiter),
     DSH_HOME: join(local, 'dsh-home'),
+    DIVA_DSH_SEARCH_MESSAGES_MODULE: join(project, 'deepseek-harness', 'packages', 'web', 'web-search-deepseek', 'lib', 'index.js'),
+    DIVA_DSH_SEARCH_API_MODULE: join(project, 'deepseek-harness', 'packages', 'web', 'web-deepseek-api', 'lib', 'index.js'),
     PNPM_HOME: join(local, 'pnpm-home'),
     COREPACK_HOME: join(local, 'corepack'),
     XDG_CONFIG_HOME: join(local, 'xdg-config'),

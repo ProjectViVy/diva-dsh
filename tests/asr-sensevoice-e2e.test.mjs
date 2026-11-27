@@ -40,6 +40,7 @@ test('the real SenseVoice engine loads the model and transcribes speech', { skip
   mkdirSync(join(dir, 'tmp'), { recursive: true })
 
   const configStore = createConfigStore(dir)
+  configStore.save({ engine: 'sensevoice' })
   const modelStore = createModelStore(dir, { getOrigins: () => configStore.get().sensevoice.modelSources })
   const engine = createSensevoiceEngine({ stateDir: dir, modelStore, getConfig: () => configStore.get() })
   const engines = createEngineRegistry()

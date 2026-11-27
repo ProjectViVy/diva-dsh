@@ -33,7 +33,8 @@ test('normalizeAsr fills defaults and clamps nonsense', () => {
   assert.equal(config.limits.maxBytes, 8 * 1024 * 1024)
   assert.equal(config.sensevoice.precision, 'int8')
   assert.equal(config.sensevoice.threads, 2)
-  assert.equal(config.engine, 'sensevoice')
+  // 默认引擎是世界网关：不下载模型、填一把 key 就能识别（旧配置里写了 engine 的照旧）。
+  assert.equal(config.engine, 'gateway')
   assert.equal(config.enabled, true)
   assert.equal(config.audit, true)
 })

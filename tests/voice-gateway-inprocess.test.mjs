@@ -140,3 +140,63 @@ test('网关没就绪时如实显示原因，而不是假装在跑', async t => 
   assert.match(JSON.stringify(pack), /DASHSCOPE_API_KEY/)
 })
 
+
+/**
+ * A 策略（2026-11-19）：世界网关是默认线路，但它缺凭据/没就绪时**不能**让用户一点声音都听不到。
+ * 回退必须可见：结果里有 fallback，面板的 rules() 里也留一条，否则「偷偷换线路」比报错更糟。
+ */
+test('世界网关缺凭据时自动回退到本地语音包，并把回退记进 rules', async t => {
+  const seen = []
+  const hub = { speak: async () => { throw Object.assign(new Error('缺少凭据：DASHSCOPE_API_KEY 还没填'), { status: 502, code: 'SYNTHESIS_FAILED' }) } }
+  const { service } = make(t, {
+    getHub: () => hub,
+    fetchImpl: async url => {
+      seen.push(url)
+      return new Response(silenceWav(12000), { status: 200, headers: { 'content-type': 'audio/wav', 'x-duration-ms': '50' } })
+    },
+  })
+
+  const result = await service.synthesize({ text: '回退一次', voice: 'Cherry' })
+
+  assert.equal(seen.length, 1, '回退只该发一次请求')
+  assert.match(seen[0], /^http:\/\/127\.0\.0\.1:8765\/v1\/speak\/file$/, '回退目标必须是本机语音包，不是网关')
+  assert.equal(result.fallback.from, 'dashscope')
+  assert.equal(result.fallback.to, 'local')
+  assert.match(result.fallback.reason, /缺少凭据/)
+
+  const rules = await service.rules()
+  assert.equal(rules.fallback.to, 'local', 'rules() 要把最近一次回退带出去，面板才画得出来')
+  assert.equal(rules.gateway.ready, false, '网关自己没就绪这件事也要如实报')
+})
+
+test('回退也失败时，两边的原文都要在错误里', async t => {
+  const hub = { speak: async () => { throw Object.assign(new Error('缺少凭据：DASHSCOPE_API_KEY 还没填'), { status: 502 }) } }
+  const { service } = make(t, {
+    getHub: () => hub,
+    fetchImpl: async () => { throw new Error('connect ECONNREFUSED 127.0.0.1:8765') },
+  })
+
+  await assert.rejects(service.synthesize({ text: '两边都不行' }), error => {
+    assert.match(error.message, /ECONNREFUSED/)
+    assert.match(error.message, /缺少凭据/)
+    return true
+  })
+})
+/**
+ * 自检里的「语音服务」那一步原先也是发 HTTP `/v1/health`——同样没有会话，网关永远 401。
+ * 现在网关在进程内就直接问它，这条测试用「一 fetch 就失败」钉住。
+ */
+test('自检问进程内服务，而不是往自己身上发 HTTP', async t => {
+  const { service } = make(t, {
+    getHub: () => ({
+      speak: async () => ({ audio: silenceWav(12000), durationMs: 20, mime: 'audio/wav', format: 'wav' }),
+      status: async capability => ({ capability, ready: true, model: 'qwen3-tts-flash' }),
+    }),
+    fetchImpl: noNetwork,
+  })
+
+  const result = await service.selfCheck()
+  const stage = result.stages.find(item => item.id === 'service')
+  assert.equal(stage.ok, true, `自检的语音服务一步应该过，实际：${JSON.stringify(stage)}`)
+  assert.match(stage.detail, /进程内/)
+})

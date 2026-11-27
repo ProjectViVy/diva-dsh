@@ -14,12 +14,12 @@ import { join } from 'node:path'
 import {
   ARTIFACTS, BROKEN, DSH_JS, OK, PROFILE, ROOT, STATE_SHARE, SERVICE_URL,
   alive, clearStaleLock, fail, lockPath, manuallyStopped, markManuallyStopped, outcome,
-  home, partErrors, processes, pruneLogs, recordPid, report, runtimeUp, serving, sleep, state,
+  home, partErrors, processes, profileDir, pruneLogs, recordPid, report, runtimeUp, serving, sleep, state,
 } from './lib/vivy.mjs'
 import { applyReset, pendingRequest } from '../plugins/dsh-superagent-reset/lib/reset.mjs'
 import { ensureRootWorkspace, panelLinkFromLogs, prepareLocalDirectories, sourceRuntimeInvocation, verifyPinnedSubmodule } from './lib/source.mjs'
 import { ensureSurfcoreAdapter } from './lib/surfcore.mjs'
-import { componentMigrationReady } from './lib/component-setup.mjs'
+import { componentMigrationReady, componentPackages, inspectComponents } from './lib/component-setup.mjs'
 import {
   clearProxyConfig, describeProxy, proxyConfigFile, proxyReport, readLaunchedProxy,
   recordLaunchedProxy, resolveProxy, safeResolveProxy, serviceEnvironment, writeProxyConfig,
@@ -196,6 +196,16 @@ async function start() {
       throw new Error('Voice and memory migration is incomplete; stop the service and run "npm run setup".')
     }
     ensureSurfcoreAdapter(ROOT, join(ARTIFACTS, 'surfcore-adapter'), { splitComponents: true })
+    // 新插件进了 componentPackages()，已经装好的 profile 不会自己长出来；
+    // 少了就当场说清缺哪个、跑哪条命令，别让人对着 404 猜（2026-11-25 E7 就是这么踩的）。
+    try {
+      const { missing } = inspectComponents(profileDir(), componentPackages(ROOT))
+      if (missing.length > 0) {
+        console.error(`Profile ${PROFILE} is missing ${missing.map(([name]) => name).join(', ')}; stop the panel and run "node scripts/setup-components.mjs" (or "npm run setup") to register them.`)
+      }
+    } catch (error) {
+      console.error(`Profile component check failed: ${error.message}; run "npm run setup" if a plugin seems to be missing.`)
+    }
     // Wait out a lock left by a previous instance instead of failing on it.
     let waited = 0
     while (!(await clearStaleLock({ live: false })) && waited < 35000) {

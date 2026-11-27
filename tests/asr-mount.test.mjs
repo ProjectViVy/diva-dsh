@@ -7,7 +7,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -69,6 +69,9 @@ async function mountAsr(t, { rejection = () => false, connection = true } = {}) 
   const port = server.address().port
   ctx.webServer.port = port
 
+  // 默认引擎是世界网关；这个用例验的是「本地模型没下载」的失败形状，所以先钉住本地引擎。
+  mkdirSync(join(home, 'asr'), { recursive: true })
+  writeFileSync(join(home, 'asr', 'config.json'), JSON.stringify({ asr: { enabled: true, engine: 'sensevoice' } }))
   const { apply } = await import('../plugins/asr/src/index.mjs')
   apply(ctx)
 

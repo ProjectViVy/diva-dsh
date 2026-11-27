@@ -24,6 +24,8 @@ function make(t, options = {}) {
   mkdirSync(base, { recursive: true })
   const dir = mkdtempSync(join(base, 'voice-plugin-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
+  // 默认线路已经是世界网关；这个文件里的用例验的是本地/云端 HTTP 线路，所以显式钉住 local。
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({ voice: { tts: { route: 'local' } } }), { mode: 0o600 })
   return { dir, service: createVoiceService({ stateDir: dir, ...options }) }
 }
 
@@ -1857,7 +1859,8 @@ test('synthesis talks to the selected loopback engine and stores audio inside it
   assert.ok(slash(result.path).startsWith(`${slash(join(dir, 'cache'))}/`))
   const updated = await service.synthesize({ text: '你好', baseUrl: 'http://127.0.0.1:8765', cacheVersion: 2 })
   assert.notEqual(updated.path, result.path)
-  assert.throws(() => service.synthesize({ text: '你好', baseUrl: 'https://example.com' }), /loopback/i)
+  // synthesize 现在走 async 包装（为了世界网关失败时回退），校验错误以 rejection 表达。
+  await assert.rejects(service.synthesize({ text: '你好', baseUrl: 'https://example.com' }), /loopback/i)
 })
 
 test('voice synthesis cancels an oversized streamed response before reading the rest', async t => {

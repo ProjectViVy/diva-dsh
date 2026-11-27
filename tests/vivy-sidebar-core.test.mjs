@@ -47,9 +47,13 @@ test('the groups name their members off the label, not off a position', () => {
   assert.match(source, /插件/)
   assert.match(source, /自动化任务/)
   assert.match(source, /更多/)
-  // 上下文洞察 is a tools member; every other non-resident row stays in 心核.
+  // 上下文洞察 / 个人助手 / 技能与连接器 是 tools members; every other non-resident row stays in 心核.
   assert.match(source, /上下文洞察/)
+  assert.match(source, /个人助手/, 'the 「个人助手」 entry belongs to VIVY工具, not VIVY心核')
+  assert.match(source, /技能与连接器/, 'the 「技能与连接器」 entry belongs to VIVY工具, not VIVY心核')
   assert.match(source, /Context Insights/i, 'the tools allow-list must carry the English label too')
+  assert.match(source, /assistant/i, 'the English label for 个人助手 must be in the same allow-list')
+  assert.match(source, /skills\s*\\s\*&\s*\\s\*connectors|connectors/i, 'the English label for 技能与连接器 must be in the same allow-list')
   assert.doesNotMatch(source, /panelRow\)?\s*\.\s*(slice|at)\(\s*[1-9]/, 'members must not be a fixed slice of the list')
   // Rail is measured on the nav: a member of a shut group measures 0px.
   assert.match(source, /getBoundingClientRect\(\)\.width/)

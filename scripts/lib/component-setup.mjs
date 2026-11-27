@@ -130,6 +130,8 @@ export function componentPackages(root) {
     ['dsh-skin-manager', join(root, 'plugins', 'dsh-skin-manager')],
     ['dsh-vivy-tone', join(root, 'plugins', 'dsh-vivy-tone')],
     ['dsh-daily', join(root, 'plugins', 'dsh-daily')],
+    ['dsh-connectors', join(root, 'plugins', 'dsh-connectors')],
+    ['dsh-assistant', join(root, 'plugins', 'dsh-assistant')],
     ['dsh-ui-scope', join(root, 'plugins', 'dsh-ui-scope')],
     ['dsh-superagent-reset', join(root, 'plugins', 'dsh-superagent-reset')],
   ]

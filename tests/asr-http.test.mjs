@@ -39,6 +39,7 @@ function fakeEngine({ text = '识别结果', fail = null, ready = true } = {}) {
 function makeServer(t, { engine = fakeEngine(), connection = { requestRejection: () => undefined } } = {}) {
   const dir = tempDir(t)
   const configStore = createConfigStore(dir)
+  configStore.save({ engine: engine.info.id })
   const engines = createEngineRegistry()
   engines.register(engine)
   const { service } = createAsrService({ stateDir: dir, configStore, engines, engine })

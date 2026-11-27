@@ -45,7 +45,8 @@ function fakeEngine({ ready = true, text = '你好世界', fail = null, onCall =
 function make(t, { engine = fakeEngine(), config = {} } = {}) {
   const dir = tempDir(t)
   const configStore = createConfigStore(dir)
-  if (Object.keys(config).length > 0) configStore.save(config)
+  // 这里的每个用例都在验「本地引擎」，所以把引擎钉住；默认值本身另有专门的用例。
+  configStore.save({ ...config, engine: engine.info.id })
   const engines = createEngineRegistry()
   engines.register(engine)
   const { service } = createAsrService({ stateDir: dir, configStore, engines, engine })
@@ -232,4 +233,81 @@ test('known failure codes carry an actionable hint, and an explicit hint wins', 
   assert.equal(explicit.hint, '先点面板上的按钮')
   assert.match(toAsrError(new AsrError('模型没准备好', { code: 'ASR_MODEL_MISSING' })).hint, /下载并准备/)
   assert.equal(toAsrError(new AsrError('随便什么错', { code: 'ASR_UNKNOWN_THING' })).hint, undefined)
+})
+
+/** 世界网关的假引擎：一调就按给定错误码失败，用来验「网关不通时怎么办」。 */
+function gatewayFake(error = new AsrError('世界网关还没接上', { code: 'ASR_GATEWAY_UNAVAILABLE', status: 502 })) {
+  const engine = fakeEngine({ fail: error })
+  engine.info = { id: 'gateway', name: '世界网关（千问）', location: 'cloud', languages: ['auto'] }
+  return engine
+}
+
+test('世界网关不可用时落到已就绪的本地引擎，结果标明是回退来的', async t => {
+  const dir = tempDir(t)
+  const configStore = createConfigStore(dir)
+  configStore.save({ engine: 'gateway' })
+  const gateway = gatewayFake()
+  const local = fakeEngine({ text: '本机听到的' })
+  const engines = createEngineRegistry()
+  engines.register(gateway)
+  engines.register(local)
+  const { service } = createAsrService({ stateDir: dir, configStore, engines, engine: local })
+
+  const first = await service.transcribe({ audio: silentWave().toString('base64') })
+  assert.equal(first.text, '本机听到的', '本地引擎应该兜住这一次')
+  assert.equal(first.engine, 'sensevoice')
+  assert.deepEqual({ from: first.fallback.from, to: first.fallback.to }, { from: 'gateway', to: 'sensevoice' })
+  assert.match(first.fallback.reason, /世界网关/)
+
+  // 回退来的结果不写缓存：下一次仍然先问网关，不能把本机的文本冒充网关的。
+  const second = await service.transcribe({ audio: silentWave().toString('base64') })
+  assert.equal(second.cached, false)
+  assert.equal(gateway.state.calls, 2)
+})
+
+test('本地引擎没就绪就不算备胎：如实报网关的错误', async t => {
+  const dir = tempDir(t)
+  const configStore = createConfigStore(dir)
+  configStore.save({ engine: 'gateway' })
+  const gateway = gatewayFake()
+  const local = fakeEngine({ ready: false })
+  const engines = createEngineRegistry()
+  engines.register(gateway)
+  engines.register(local)
+  const { service } = createAsrService({ stateDir: dir, configStore, engines, engine: local })
+
+  await assert.rejects(service.transcribe({ audio: silentWave().toString('base64') }), error => {
+    assert.equal(error.code, 'ASR_GATEWAY_UNAVAILABLE')
+    assert.equal(local.state.calls, 0, '没下载模型的引擎不该被拉起来试一次')
+    return true
+  })
+})
+
+test('音频本身有问题时不换引擎：换一条路也修不好这段音频', async t => {
+  const dir = tempDir(t)
+  const configStore = createConfigStore(dir)
+  configStore.save({ engine: 'gateway' })
+  const gateway = gatewayFake(new AsrError('音频格式不对', { code: 'ASR_AUDIO_INVALID' }))
+  const local = fakeEngine()
+  const engines = createEngineRegistry()
+  engines.register(gateway)
+  engines.register(local)
+  const { service } = createAsrService({ stateDir: dir, configStore, engines, engine: local })
+
+  await assert.rejects(service.transcribe({ audio: silentWave().toString('base64') }), /音频格式不对/)
+  assert.equal(local.state.calls, 0)
+})
+
+test('配置里写的引擎不存在时，退回第一个已注册的引擎而不是报未知引擎', async t => {
+  const dir = tempDir(t)
+  const configStore = createConfigStore(dir)
+  configStore.save({ engine: 'gateway' })
+  const local = fakeEngine({ text: '还是能认出话' })
+  const engines = createEngineRegistry()
+  engines.register(local)
+  const { service } = createAsrService({ stateDir: dir, configStore, engines, engine: local })
+
+  const result = await service.transcribe({ audio: silentWave().toString('base64') })
+  assert.equal(result.text, '还是能认出话')
+  assert.equal(result.engine, 'sensevoice')
 })
