@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日常 · Diva</title>
+<style>
+/* ── 1. token ────────────────────────────────────────────────────────────── */
+:root{
+  --panel:#FFFFFF;
+  --paper:#FAF6EE;
+  --ink:#1F1D1A;
+  --ink-2:#514D46;
+  --ink-3:#6B665E;
+  --line:#E3DFD7;
+  --hair:#EFECE5;
+  --accent:#C0402B;
+  --accent-soft:#F9EBE7;
+  --me:#F3ECDC;
+  --me-line:#E6DCC5;
+
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",
+         "PingFang SC","Hiragino Sans GB","Source Han Sans SC","Noto Sans SC",sans-serif;
+  --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua","Times New Roman",serif;
+  --mono:ui-monospace,"Cascadia Mono","SF Mono",Consolas,"Liberation Mono",monospace;
+
+  --r:9px;
+}
+
+/* ── 2. reset / shell ───────────────────────────────────────────────────── */
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;overflow:hidden;background:var(--panel);color:var(--ink);
+  font:14px/1.62 var(--sans);-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+p,h1,h2,h3,ol,ul{margin:0;padding:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+textarea{font:inherit}
+::selection{background:var(--accent-soft)}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:3px}
+
+.app{height:100%;display:flex;flex-direction:column;min-height:0}
+
+/* ── 3. masthead ────────────────────────────────────────────────────────── */
+.masthead{flex:none;display:grid;grid-template-columns:1fr auto;align-items:end;
+  gap:24px;padding:17px 34px 14px;border-bottom:1px solid var(--line);background:var(--panel)}
+.brand{display:flex;align-items:baseline;gap:18px;min-width:0}
+.wordmark{font-family:var(--serif);font-weight:400;font-size:64px;line-height:.82;
+  letter-spacing:-.05em;color:var(--ink);white-space:nowrap}
+.wordmark .dot{display:inline-block;width:7px;height:7px;border-radius:50%;
+  background:var(--accent);margin-left:5px;vertical-align:baseline;
+  animation:breathe 4.4s ease-in-out infinite}
+.brand-meta{font-size:11.5px;letter-spacing:.05em;color:var(--ink-3);white-space:nowrap;padding-bottom:5px}
+.brand-meta .presence{color:var(--ink-2)}
+.brand-meta .mid{margin:0 6px;color:#8A8478}
+
+@keyframes breathe{
+  0%,100%{opacity:.5;transform:scale(.82)}
+  45%{opacity:1;transform:scale(1)}
+}
+
+.when{display:flex;align-items:baseline;gap:9px;padding-bottom:9px;
+  font-size:11px;letter-spacing:.09em;color:var(--ink-3);white-space:nowrap}
+.when .now{font-family:var(--mono);letter-spacing:.03em;color:var(--ink-2)}
+
+/* ── 4. split ───────────────────────────────────────────────────────────── */
+.split{flex:1 1 auto;min-height:0;display:grid;grid-template-columns:452px 1fr}
+
+/* left · talk */
+.talk{display:grid;grid-template-rows:auto 1fr auto;min-height:0;
+  background:var(--paper);border-right:1px solid var(--line)}
+.talk-head{display:flex;align-items:center;justify-content:space-between;gap:12px;
+  height:50px;padding:0 24px;border-bottom:1px solid var(--hair)}
+.talk-title{font-size:11px;font-weight:600;letter-spacing:1.2px;color:var(--ink-3)}
+.ghost{font-size:11.5px;color:var(--ink-3);border-bottom:1px solid transparent;padding-bottom:1px;
+  transition:color .16s,border-color .16s}
+.ghost:hover{color:var(--ink);border-bottom-color:var(--ink)}
+
+.stream{min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  padding:14px 24px 10px;display:flex;flex-direction:column;gap:11px}
+.stream > *{flex:0 0 auto}
+.earlier{align-self:center;font-size:11px;letter-spacing:.03em;color:var(--ink-3);
+  padding:4px 11px;border:1px solid var(--line);border-radius:99px;background:#fff;transition:.16s}
+.earlier:hover{color:var(--ink);border-color:#CFC9BE}
+
+.msg{max-width:87%;display:flex;flex-direction:column;gap:3px}
+.msg--her{align-self:flex-start}
+.msg--me{align-self:flex-end;align-items:flex-end}
+.bub{border-radius:15px 15px 15px 5px;background:#fff;border:1px solid var(--line);
+  padding:9px 12px;font-size:13.5px;line-height:1.66;color:var(--ink)}
+.msg--me .bub{border-radius:15px 15px 5px 15px;background:var(--me);border-color:var(--me-line)}
+.bub p+p{margin-top:7px}
+.bub strong{font-weight:600}
+code{font-family:var(--mono);font-size:11.5px;color:var(--ink-2);
+  background:#F4F1EA;border:1px solid #E7E2D7;border-radius:4px;padding:0 4px}
+.t{font-size:11px;letter-spacing:.04em;color:#78736A;padding:0 3px}
+
+.emb{align-self:flex-start;width:calc(100% - 16px);background:#fff;border:1px solid var(--line);
+  border-radius:var(--r);overflow:hidden}
+.emb-h{display:flex;align-items:center;gap:8px;padding:7px 11px;
+  border-bottom:1px solid var(--hair);background:#FCFBF8}
+.emb-k{font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--ink-3);
+  border:1px solid var(--line);border-radius:3px;padding:0 5px;line-height:1.5}
+.emb-t{font-size:11px;color:var(--ink-2);letter-spacing:.02em}
+.emb table{width:100%;border-collapse:collapse;font-size:11.5px}
+.emb th{font-size:11px;font-weight:600;letter-spacing:.08em;color:var(--ink-3);text-align:left;
+  padding:5px 11px;border-bottom:1px solid var(--hair);background:#fff}
+.emb td{padding:6px 11px;border-top:1px solid var(--hair);color:var(--ink-2);vertical-align:top}
+.emb td:first-child{color:var(--ink-3);white-space:nowrap;font-family:var(--mono);font-size:11px}
+.emb .gone{color:var(--accent)}
+
+.composer{padding:9px 24px 16px;border-top:1px solid var(--hair);background:var(--paper)}
+.comp{border:1px solid #DDD7CB;border-radius:11px;background:#fff;
+  padding:9px 10px 7px;transition:border-color .16s}
+.comp:focus-within{border-color:#C4BCAC}
+.comp textarea{display:block;width:100%;height:40px;border:0;outline:0;resize:none;background:none;
+  font:13.5px/1.6 var(--sans);color:var(--ink)}
+.comp textarea::placeholder{color:#8A8478}
+.comp-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:3px}
+.hint{font-size:11px;letter-spacing:.02em;color:#78736A}
+.send{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 11px;border-radius:7px;
+  background:var(--ink);color:#fff;font-size:11.5px;letter-spacing:.05em;transition:background .16s}
+.send:hover{background:#000}
+.send svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.7;
+  stroke-linecap:round;stroke-linejoin:round}
+
+/* right · watch */
+.watch{display:grid;grid-template-rows:auto 1fr;min-height:0;background:var(--panel)}
+.tabs{display:flex;align-items:center;gap:24px;height:50px;padding:0 34px;
+  border-bottom:1px solid var(--line)}
+.tab{position:relative;font-size:13px;letter-spacing:.02em;color:var(--ink-3);
+  transition:color .16s;line-height:1.4}
+.tab .n{font-family:var(--mono);font-size:11px;color:#78736A;margin-left:5px;letter-spacing:0}
+.tab:hover{color:var(--ink-2)}
+.tab[aria-selected="true"]{color:var(--ink);font-weight:600}
+.tab[aria-selected="true"] .n{color:var(--ink-2)}
+.tab[aria-selected="true"]::after{content:"";position:absolute;left:-2px;right:-2px;bottom:-.5px;
+  height:1.5px;background:var(--ink)}
+.rail-end{margin-left:auto;display:flex;align-items:baseline;gap:6px;
+  font-size:11px;letter-spacing:.03em;color:var(--ink-3)}
+.rail-end b{font-family:var(--mono);font-weight:400;letter-spacing:.03em;color:var(--ink-2)}
+
+.pane{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:14px 34px 26px}
+.pane::-webkit-scrollbar,.stream::-webkit-scrollbar{width:12px}
+.pane::-webkit-scrollbar-thumb,.stream::-webkit-scrollbar-thumb{
+  background:#C9C2B4;border:4px solid transparent;border-radius:9px;background-clip:padding-box}
+.pane::-webkit-scrollbar-track,.stream::-webkit-scrollbar-track{background:transparent}
+
+/* today · strip */
+.strip{display:flex;align-items:center;justify-content:space-between;gap:18px;
+  padding-bottom:9px;border-bottom:1px solid var(--hair)}
+.strip--acts{justify-content:flex-end}
+.strip-l{font-size:12px;letter-spacing:.03em;color:var(--ink-3)}
+.strip-l b{font-weight:600;color:var(--ink);letter-spacing:.02em}
+.acts{display:flex;gap:1px}
+.act{font-size:11.5px;color:var(--ink-2);padding:4px 8px;border-radius:5px;letter-spacing:.02em;
+  transition:background .16s,color .16s}
+.act:hover{background:#F7F4EE;color:var(--ink)}
+
+/* today · section */
+.sect{margin-top:13px}
+.sect-h{display:flex;align-items:baseline;gap:9px;margin-bottom:5px}
+.sect-h h2{font-size:11px;font-weight:600;letter-spacing:1.3px;color:var(--ink-2)}
+.sect-h .n{font-family:var(--mono);font-size:11px;color:#8A8478;letter-spacing:0}
+.sect-h .rule{flex:1;height:1px;background:var(--hair);transform:translateY(-4px)}
+.sect-h .folded{font-size:11px;letter-spacing:.03em;color:#78736A}
+.sect-h .folded b{font-family:var(--mono);font-weight:400;color:var(--ink-3);letter-spacing:.02em}
+
+/* today · 需要注意 */
+.note{position:relative;padding:9px 0;border-top:1px solid var(--hair)}
+.note:first-of-type{border-top:0;padding-top:4px}
+.sv{position:absolute;left:-16px;top:16px;width:6px;height:6px;border-radius:50%}
+.note:first-of-type .sv{top:11px}
+.sv--now{background:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.sv--watch{background:#6B665E}
+.note-t{font-size:16px;font-weight:600;line-height:1.4;letter-spacing:-.002em;color:var(--ink)}
+.note-r{margin-top:3px;font-size:12.5px;line-height:1.6;color:var(--ink-2)}
+.note-m{margin-top:5px;display:flex;align-items:center;flex-wrap:wrap;gap:7px;
+  font-size:11px;letter-spacing:.02em;color:var(--ink-3)}
+.note-m .sev{font-weight:600;letter-spacing:.08em;color:var(--ink-2)}
+.note-m .sev--now{color:var(--accent)}
+.sep{color:#8A8478}
+.note-m .num{font-family:var(--mono);letter-spacing:.02em}
+.link{font-size:11px;letter-spacing:.02em;color:var(--ink-2);margin-left:3px;
+  border-bottom:1px solid #CFC9BE;padding-bottom:1px;transition:.16s}
+.link:hover{color:var(--ink);border-bottom-color:var(--ink)}
+
+/* today · 想了解 */
+.rec{padding:9px 0;border-top:1px solid var(--hair)}
+.rec:first-of-type{border-top:0;padding-top:5px}
+.rec-t{font-size:16px;font-weight:600;line-height:1.4;letter-spacing:-.002em;color:var(--ink);display:inline;
+  border-bottom:1px solid transparent;transition:border-color .16s}
+.rec:hover .rec-t{border-bottom-color:#CFC9BE}
+.rec-s{margin-top:3px;font-size:12.5px;line-height:1.6;color:var(--ink-2)}
+.rec-w{margin-top:5px;display:flex;align-items:center;flex-wrap:wrap;gap:7px;
+  font-size:11px;letter-spacing:.02em;color:var(--ink-3)}
+.rec-w b{font-weight:600;letter-spacing:.08em;color:#8A8478}
+
+/* today · 她的简报 */
+.brief{margin-top:8px;border:1px solid var(--line);border-radius:var(--r);padding:11px 15px 10px}
+.brief-t{font-size:16px;font-weight:600;letter-spacing:-.002em;line-height:1.4}
+.brief-p{margin-top:4px;font-size:12.5px;line-height:1.65;color:var(--ink-2)}
+.brief-line{margin-top:8px;display:grid;gap:2px;list-style:none}
+.brief-line li{display:grid;grid-template-columns:44px 1fr;gap:9px;
+  font-size:11px;line-height:1.5;color:var(--ink-3)}
+.brief-line time{font-family:var(--mono);letter-spacing:.02em;color:#78736A}
+
+/* work / task · ledger */
+.ledger{margin-top:2px}
+.row{display:grid;grid-template-columns:58px 1fr;gap:14px;align-items:start;width:100%;
+  padding:11px 0;border-top:1px solid var(--hair);text-align:left;transition:background .16s}
+.ledger .row:first-child{border-top:1px solid var(--line)}
+.row:hover{background:#FBF9F4}
+.row-k{font-size:11px;letter-spacing:.08em;font-weight:600;color:var(--ink-3);
+  padding-top:2px;white-space:nowrap}
+.row-main{min-width:0}
+.row-t{display:block;font-size:13.5px;font-weight:600;color:var(--ink);line-height:1.45}
+.row-m{display:block;margin-top:3px;font-size:11px;letter-spacing:.02em;color:var(--ink-3)}
+.row-m .s{font-weight:600;color:var(--ink-2);letter-spacing:.03em}
+.row-m b{font-family:var(--mono);font-weight:400;color:#78736A}
+.row--plain{grid-template-columns:1fr}
+.row[data-go]{cursor:pointer}
+
+/* detail */
+.back{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--ink-3);
+  margin-bottom:14px;letter-spacing:.03em;transition:color .16s}
+.back:hover{color:var(--ink)}
+.back svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.7;
+  stroke-linecap:round;stroke-linejoin:round}
+.detail h3{font-size:19px;font-weight:600;letter-spacing:-.01em;line-height:1.4}
+.dl{margin-top:14px;display:grid;grid-template-columns:76px 1fr;gap:7px 14px;font-size:12.5px}
+.dl dt{font-size:11px;letter-spacing:.08em;color:#78736A;padding-top:2px}
+.dl dd{margin:0;color:var(--ink-2)}
+.detail .body{margin-top:16px;font-size:13px;line-height:1.78;color:var(--ink-2);max-width:66ch}
+.detail .body p+p{margin-top:8px}
+
+/* whisper */
+.whisper{margin-top:14px;border:1px solid var(--line);border-radius:var(--r);padding:13px 16px 12px}
+.w-k{font-size:11px;letter-spacing:.1em;font-weight:600;color:var(--ink-3)}
+.w-t{font-size:16px;font-weight:600;margin-top:6px;line-height:1.4;letter-spacing:-.002em}
+.w-p{margin-top:5px;font-size:12.5px;line-height:1.72;color:var(--ink-2)}
+.w-m{margin-top:8px;font-family:var(--mono);font-size:11px;color:#78736A}
+.ev{margin-top:9px;border-top:1px solid var(--hair);padding-top:8px}
+.ev summary{font-size:11px;letter-spacing:.05em;color:var(--ink-3);cursor:pointer;list-style:none}
+.ev summary::-webkit-details-marker{display:none}
+.ev summary::before{content:"+ ";font-family:var(--mono)}
+.ev[open] summary::before{content:"− "}
+.ev ul{margin-top:7px;list-style:none;display:grid;gap:4px}
+.ev li{font-size:11px;line-height:1.55;color:var(--ink-3)}
+.ev li b{font-family:var(--mono);font-weight:400;color:#78736A;margin-right:8px}
+.w-acts{display:flex;gap:7px;margin-top:12px}
+.btn{height:26px;padding:0 12px;border-radius:6px;font-size:11px;letter-spacing:.03em;
+  border:1px solid var(--line);color:var(--ink-2);background:#fff;transition:.16s}
+.btn:hover{border-color:#CFC9BE;color:var(--ink)}
+.btn--solid{background:var(--ink);border-color:var(--ink);color:#fff}
+.btn--solid:hover{background:#000;border-color:#000;color:#fff}
+.empty{margin-top:14px;font-size:12.5px;line-height:1.72;color:var(--ink-3);max-width:52ch}
+
+@media (prefers-reduced-motion:reduce){
+  .wordmark .dot{animation:none;opacity:1;transform:none}
+  *{transition:none!important}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ── 5. 页头：她常驻 ─────────────────────────────────────────────── -->
+  <header class="masthead">
+    <div class="brand">
+      <span class="wordmark">diva<span class="dot" aria-hidden="true"></span></span>
+      <span class="brand-meta"><span class="presence">在线</span><span class="mid">·</span>主会话</span>
+    </div>
+    <div class="when">
+      <span>2026-11-25</span><span>周三</span><span class="now">21:34</span>
+    </div>
+  </header>
+
+  <div class="split">
+
+    <!-- ── 6. 左：和她说 ─────────────────────────────────────────────── -->
+    <section class="talk" aria-label="与 Diva 的对话">
+      <div class="talk-head">
+        <span class="talk-title">对话</span>
+        <button class="ghost" type="button">新建聊天</button>
+      </div>
+
+      <div class="stream" id="stream">
+        <button class="earlier" type="button">展开更早的 12 条</button>
+
+        <div class="msg msg--her">
+          <div class="bub">
+            <p>今天六路读完了。要你过目的三条在右边，第一条是提案第三版——<strong>第 4 条分成条款被删了</strong>，其余没动。</p>
+          </div>
+          <span class="t">21:14</span>
+        </div>
+
+        <div class="msg msg--me">
+          <div class="bub"><p>删了哪部分？</p></div>
+        </div>
+
+        <div class="msg msg--her">
+          <div class="bub">
+            <p>第二版第 4 条：<code>渠道分成按季度结算，12%</code>。第三版整条没了，没有替代条款。</p>
+            <p>林川 20:58 发来，只说「结构调了一版」，没提这处。</p>
+          </div>
+        </div>
+
+        <div class="emb">
+          <div class="emb-h">
+            <span class="emb-k">差异</span>
+            <span class="emb-t">第 4 条 · 渠道分成</span>
+          </div>
+          <table>
+            <thead>
+              <tr><th>版本</th><th>第 4 条 · 渠道分成</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>v2 · 11-18</td><td>按季度结算，渠道 12%，逾期按日 0.05%</td></tr>
+              <tr><td>v3 · 11-25</td><td class="gone">整条删除，无替代条款</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="msg msg--me">
+          <div class="bub"><p>先别回。我明早看完口径再定。</p></div>
+          <span class="t">21:22</span>
+        </div>
+
+        <div class="msg msg--her">
+          <div class="bub">
+            <p>记下了，明早读盘时排最前。我的口径：删掉对你有利，但对方可能当成既成事实。</p>
+          </div>
+          <span class="t">21:22</span>
+        </div>
+      </div>
+
+      <form class="composer" onsubmit="return false">
+        <div class="comp">
+          <textarea rows="2" aria-label="和她说点什么" placeholder="和她说点什么…"></textarea>
+          <div class="comp-foot">
+            <span class="hint">Enter 发送 · Shift+Enter 换行</span>
+            <button class="send" type="submit">发送
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7"/></svg>
+            </button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- ── 7. 右：今天她替你看 ───────────────────────────────────────── -->
+    <section class="watch" aria-label="今天她替你看着的东西">
+      <nav class="tabs" role="tablist" aria-label="今天她替你看着的东西">
+        <button class="tab" role="tab" data-pane="today" aria-selected="true" aria-controls="pane-today">今天<span class="n">3</span></button>
+        <button class="tab" role="tab" data-pane="work" aria-selected="false" aria-controls="pane-work">工作<span class="n">4</span></button>
+        <button class="tab" role="tab" data-pane="task" aria-selected="false" aria-controls="pane-task">任务<span class="n">5</span></button>
+        <button class="tab" role="tab" data-pane="whisper" aria-selected="false" aria-controls="pane-whisper">悄悄话<span class="n">1</span></button>
+        <span class="rail-end">上次梳理 <b>11-25 21:14</b></span>
+      </nav>
+
+      <div class="pane" id="pane-today" role="tabpanel" aria-label="今天">
+        <div class="strip strip--acts">
+          <div class="acts">
+            <button class="act" type="button">梳理一次</button>
+            <button class="act" type="button">生成简报</button>
+            <button class="act" type="button">刷新</button>
+          </div>
+        </div>
+
+        <section class="sect">
+          <div class="sect-h">
+            <h2>需要注意</h2><span class="n">3</span><span class="rule"></span>
+          </div>
+
+          <article class="note">
+            <span class="sv sv--now" aria-hidden="true"></span>
+            <div>
+              <h3 class="note-t">联名提案第三版把第 4 条分成条款整条删了</h3>
+              <p class="note-r">林川只写「结构调了一版」，没提这处。这一条决定你下周能不能按 12% 结，删掉对你有利，但容易被当成既成事实。</p>
+              <p class="note-m">
+                <span class="sev sev--now">要人</span><span class="sep">·</span>
+                <span>Gmail</span><span class="sep">·</span>
+                <span>林川 20:58</span><span class="sep">·</span>
+                <span class="num">到期 11-27 18:00</span><span class="sep">·</span>
+                <a class="link" href="#">打开邮件</a>
+              </p>
+            </div>
+          </article>
+
+          <article class="note">
+            <span class="sv sv--watch" aria-hidden="true"></span>
+            <div>
+              <h3 class="note-t">dsh-context 订阅回执今天 23:59 到期，还差最后一步</h3>
+              <p class="note-r">你在 11-21 的提交里把回执那一步注释掉了，之后没再打开过那个文件。</p>
+              <p class="note-m">
+                <span class="sev">留意</span><span class="sep">·</span>
+                <span>TODOLIST</span><span class="sep">·</span>
+                <span>#dsh-context 11-21 提交</span><span class="sep">·</span>
+                <span class="num">还剩 2 小时 25 分</span><span class="sep">·</span>
+                <a class="link" href="#">打开文件</a>
+              </p>
+            </div>
+          </article>
+
+          <article class="note">
+            <span class="sv sv--watch" aria-hidden="true"></span>
+            <div>
+              <h3 class="note-t">明天上午三场只隔 15 分钟，换场地就在这 15 分钟里</h3>
+              <p class="note-r">09:30 到 12:15 排满，场间各 15 分钟含换场地，没给准备留时间。日历我只读忙闲，改不了。</p>
+              <p class="note-m">
+                <span class="sev">留意</span><span class="sep">·</span>
+                <span>Google Calendar</span><span class="sep">·</span>
+                <span>明天 09:30–12:15</span><span class="sep">·</span>
+                <span class="num">3 场</span><span class="sep">·</span>
+                <a class="link" href="#">打开日历</a>
+              </p>
+            </div>
+          </article>
+        </section>
+
+        <section class="sect">
+          <div class="sect-h">
+            <h2>想了解</h2><span class="n">2</span><span class="rule"></span>
+          </div>
+
+          <article class="rec">
+            <h3 class="rec-t">检索换成本地索引，延迟从 1.4s 降到 180ms，你的版本还没吃到</h3>
+            <p class="rec-s">作者 11-24 的 release 补了两处：embedding 缓存挪到磁盘、检索只查最近 90 天。你差这两个提交。</p>
+            <p class="rec-w"><b>为什么推给你</b>你 11-23 在 issue 里贴过延迟数据<span class="sep">·</span>GitHub release<span class="sep">·</span>11-24 20:12<span class="sep">·</span><a class="link" href="#">打开 release</a></p>
+          </article>
+
+          <article class="rec">
+            <h3 class="rec-t">4bit 量化换回来主要是速度，代价压在结构化抽取上</h3>
+            <p class="rec-s">三个人在同一测试集复现：首字延迟降 43%，字段错误率从 2.1% 涨到 5.8%。</p>
+            <p class="rec-w"><b>为什么推给你</b>你收藏的三篇都提到量化误差<span class="sep">·</span>三份独立复现<span class="sep">·</span>11-24<span class="sep">·</span><a class="link" href="#">打开文章</a></p>
+          </article>
+        </section>
+
+        <section class="sect">
+          <div class="sect-h">
+            <h2>她的简报</h2><span class="rule"></span>
+            <span class="folded"><b>11-24</b> / <b>11-23</b> / <b>11-22</b> / <b>11-21</b> 折叠</span>
+          </div>
+
+          <article class="brief">
+            <h3 class="brief-t">一处等你，两处提醒</h3>
+            <p class="brief-p">提案第三版和第 4 条对不上，口径要你定；订阅回执今天 23:59 到期；明天三场各只隔 15 分钟，换场地吃掉一半。</p>
+            <ol class="brief-line">
+              <li><time>20:58</time><span>林川发来提案第三版，删掉第 4 条，其余未改</span></li>
+              <li><time>21:14</time><span>六路读到 11 条：3 条要你过目，8 条按对象落进另外三个页签；四个页签合计 13 条，多出的 2 条是往日没结的账</span></li>
+              <li><time>21:30</time><span>发现连续三晚 23:00 后改同一份文档，已放进悄悄话</span></li>
+            </ol>
+          </article>
+        </section>
+      </div>
+
+      <div class="pane" id="pane-work" role="tabpanel" aria-label="工作" hidden>
+        <div class="view" data-view="list">
+          <div class="strip">
+            <span class="strip-l"><b>四类</b> · 目标 / 工单 / 执行 / 回执</span>
+          </div>
+          <div class="ledger">
+            <button class="row" type="button">
+              <span class="row-k">目标</span>
+              <span class="row-main">
+                <span class="row-t">「日常」这一页做到能一天开八小时</span>
+                <span class="row-m"><span class="s">进行中</span> · 到期 <b>12-05</b> · 归属 你 · 每天开着用两小时</span>
+              </span>
+            </button>
+            <button class="row" type="button" data-go="work-issue">
+              <span class="row-k">工单</span>
+              <span class="row-main">
+                <span class="row-t">dsh-context 订阅回执漏发（#41）</span>
+                <span class="row-m"><span class="s">待处理</span> · TODOLIST · 到期 <b>11-25 23:59</b> · 归属 你</span>
+              </span>
+            </button>
+            <button class="row" type="button">
+              <span class="row-k">执行</span>
+              <span class="row-main">
+                <span class="row-t">11 月日志四件套 · 写进 docs/logs</span>
+                <span class="row-m"><span class="s">进行中</span> · 到期 <b>11-26</b> · 归属 你 · 4 个文件</span>
+              </span>
+            </button>
+            <button class="row" type="button">
+              <span class="row-k">回执</span>
+              <span class="row-main">
+                <span class="row-t">提案第一版已送达，等对方确认</span>
+                <span class="row-m"><span class="s">已回执</span> · <b>11-21</b> 发出 · 对方未回</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="view detail" data-view="work-issue" hidden>
+          <button class="back" type="button" data-back="list">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H6M12 19l-7-7 7-7"/></svg>返回
+          </button>
+          <h3>dsh-context 订阅回执漏发（#41）</h3>
+          <dl class="dl">
+            <dt>类型</dt><dd>工单 · 外部插件</dd>
+            <dt>状态</dt><dd>待处理</dd>
+            <dt>到期</dt><dd>11-25 23:59</dd>
+            <dt>归属</dt><dd>你</dd>
+            <dt>来源</dt><dd>TODOLIST</dd>
+          </dl>
+          <div class="body">
+            <p>11-21 的提交 <code>dsh-context: 补订阅回执模板</code> 里，回执那一步被注释掉了，之后没有恢复。订阅方 11-22 发过一封催办，标题只有单号。</p>
+            <p>现在补上只需恢复那一步，但回执要写 11-21 的实际发放日期，不能写今天。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="pane" id="pane-task" role="tabpanel" aria-label="任务" hidden>
+        <div class="view" data-view="list">
+          <div class="strip">
+            <span class="strip-l"><b>按到期排</b> · 5 条，今天 1 条</span>
+          </div>
+          <div class="ledger">
+            <button class="row row--plain" type="button" data-go="task-receipt">
+              <span class="row-main">
+                <span class="row-t">补 dsh-context 订阅回执</span>
+                <span class="row-m"><span class="s">进行中</span> · 到期 <b>今天 23:59</b> · 归属 你 · TODOLIST 11-25</span>
+              </span>
+            </button>
+            <button class="row row--plain" type="button">
+              <span class="row-main">
+                <span class="row-t">确认提案第三版第 4 条口径</span>
+                <span class="row-m"><span class="s">待开始</span> · 到期 <b>11-27 18:00</b> · 归属 你 · 工单 #41</span>
+              </span>
+            </button>
+            <button class="row row--plain" type="button">
+              <span class="row-main">
+                <span class="row-t">11 月日志四件套写进 docs/logs</span>
+                <span class="row-m"><span class="s">进行中</span> · 到期 <b>11-26</b> · 归属 你 · 执行中 1/4</span>
+              </span>
+            </button>
+            <button class="row row--plain" type="button">
+              <span class="row-main">
+                <span class="row-t">重跑 skill 契约测试</span>
+                <span class="row-m"><span class="s">待开始</span> · 到期 <b>11-26</b> · 归属 Diva · 等你发话</span>
+              </span>
+            </button>
+            <button class="row row--plain" type="button">
+              <span class="row-main">
+                <span class="row-t">归档 10 月演出录像</span>
+                <span class="row-m"><span class="s">阻塞</span> · 到期未定 · 归属 你 · 缺归档目录</span>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div class="view detail" data-view="task-receipt" hidden>
+          <button class="back" type="button" data-back="list">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H6M12 19l-7-7 7-7"/></svg>返回
+          </button>
+          <h3>补 dsh-context 订阅回执</h3>
+          <dl class="dl">
+            <dt>状态</dt><dd>进行中</dd>
+            <dt>到期</dt><dd>今天 23:59</dd>
+            <dt>归属</dt><dd>你</dd>
+            <dt>关联</dt><dd>工单 #41 · TODOLIST 11-25</dd>
+          </dl>
+          <div class="body">
+            <p>回执本身只有三行：单号、发放日期、订阅周期。发放日期写 11-21，不是今天。</p>
+            <p>写完把工单状态推到已回执，TODOLIST 那一条会自己走完。你今晚只剩这一件在今天到期。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="pane" id="pane-whisper" role="tabpanel" aria-label="悄悄话" hidden>
+        <div class="strip">
+          <span class="strip-l"><b>等你决定</b> · 1 条，未处理</span>
+        </div>
+
+        <article class="whisper">
+          <div class="w-k">观察 · 排期</div>
+          <h3 class="w-t">你连续三晚在 23:00 之后改同一份文档</h3>
+          <p class="w-p">11-22、11-23、11-24，你都在 23:00 之后改 <code>docs/design/diva-daily</code> 下的同一份文件，每次 40 分钟以上。今晚还没到 23:00。</p>
+          <p class="w-p">日历我只读，不能替你留空。要留，就得你自己在明早 09:30 之后划掉一场，把两小时连起来。</p>
+          <p class="w-m">11-25 21:30 · 来自会话与文件活动</p>
+
+          <details class="ev">
+            <summary>依据</summary>
+            <ul>
+              <li><b>11-22 23:26</b>同一文件连续修改 52 分钟，保存 9 次</li>
+              <li><b>11-23 23:12</b>同一文件连续修改 41 分钟，保存 6 次</li>
+              <li><b>11-24 23:41</b>同一文件连续修改 64 分钟，保存 14 次</li>
+            </ul>
+          </details>
+
+          <div class="w-acts">
+            <button class="btn btn--solid" type="button">接受</button>
+            <button class="btn" type="button">忽略</button>
+          </div>
+        </article>
+
+        <p class="empty">再往下是空的。她注意到什么、想改什么，会先放到这里，等你点头。</p>
+      </div>
+    </section>
+
+  </div>
+</div>
+<script>
+/* ── 8. 页签与同页详情（纯视觉状态） ─────────────────────────────────── */
+document.querySelectorAll('.tab').forEach(function(tab){
+  tab.addEventListener('click', function(){
+    document.querySelectorAll('.tab').forEach(function(x){
+      x.setAttribute('aria-selected', x === tab ? 'true' : 'false');
+    });
+    document.querySelectorAll('.pane').forEach(function(p){
+      p.hidden = p.id !== 'pane-' + tab.dataset.pane;
+    });
+  });
+});
+document.querySelectorAll('[data-go]').forEach(function(el){
+  el.addEventListener('click', function(){
+    var pane = el.closest('.pane');
+    pane.querySelectorAll('.view').forEach(function(v){ v.hidden = v.dataset.view !== el.dataset.go; });
+    pane.scrollTop = 0;
+  });
+});
+document.querySelectorAll('[data-back]').forEach(function(el){
+  el.addEventListener('click', function(){
+    var pane = el.closest('.pane');
+    pane.querySelectorAll('.view').forEach(function(v){ v.hidden = v.dataset.view !== el.dataset.back; });
+    pane.scrollTop = 0;
+  });
+});
+</script>
+</body>
+</html>

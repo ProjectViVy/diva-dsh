@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>日常 · diva.</title>
+<style>
+/* ============================================================
+   F · 瑞士网格（国际主义版式）
+   12 栏 × 20 间距 × 64 页边；纯白、纯黑、一个信号红；
+   零圆角、零阴影、只有 1px 实线；数字当图形。
+
+   栅格：板心 1312 = 12 × 91 + 11 × 20，左边界 64
+   字级：120（数字） / 17（条目） / 13（正文） / 11.5 / 11（注）
+   颜色：ink #000 · red #d0021b（只标记「现在」「要人」「下一步」）
+   ============================================================ */
+:root{
+  --ink:#000;
+  --ink-2:#4a4a4a;
+  --ink-3:#6b6b6b;
+  --line:#d8d8d8;
+  --line-2:#b5b5b5;
+  --red:#d0021b;
+  --pane:64px;
+  --gap:20px;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;
+  background:#fff;
+  color:var(--ink);
+  font-family:"Helvetica Neue",Helvetica,Arial,"PingFang SC","Microsoft YaHei",sans-serif;
+  font-size:13px;
+  line-height:1.5;
+  font-variant-numeric:tabular-nums;
+  -webkit-font-smoothing:antialiased;
+  overflow-x:hidden;
+}
+a{color:inherit;text-decoration:none}
+p,h1,h2,h3{margin:0}
+ol,ul{margin:0;padding:0;list-style:none}
+button{font:inherit;color:inherit;background:none;border:0;padding:0}
+svg{display:block}
+
+.page{height:100%;display:flex;flex-direction:column}
+.row{
+  width:100%;
+  display:grid;
+  grid-template-columns:repeat(12,minmax(0,1fr));
+  column-gap:var(--gap);
+  align-items:baseline;
+  padding:0 var(--pane);
+}
+
+/* ---------- 页眉：字标 / 位置 / 日期 / 连接态 ---------- */
+.rail{height:60px;border-bottom:1px solid var(--line);display:flex;align-items:center}
+.mark{grid-column:1/3;display:flex;align-items:flex-end;gap:3px;font-size:21px;font-weight:700;letter-spacing:-.035em;line-height:1}
+.mark .sq{width:6px;height:6px;background:var(--red);display:block;margin-bottom:2px}
+.where{grid-column:3/4;font-size:12px;font-weight:600;letter-spacing:.16em}
+.when{grid-column:4/6;font-size:11.5px;color:var(--ink-3);letter-spacing:.04em}
+.conn{grid-column:6/7;font-size:11.5px;color:var(--ink-2);display:flex;align-items:center;gap:6px}
+.conn .led{width:5px;height:5px;background:var(--red);display:block}
+.rail-r{grid-column:9/13;justify-self:end;display:flex;align-items:baseline;gap:16px;font-size:11.5px;color:var(--ink-3)}
+.rail-r a{color:var(--ink-2);border-bottom:1px solid var(--line-2);padding-bottom:1px}
+
+/* ---------- 数字带：两条大字 + 右侧事实表 ---------- */
+.nums .row{align-items:end;padding-top:18px;padding-bottom:14px}
+.lead{grid-column:1/7}
+.clock{grid-column:9/13;justify-self:end;text-align:right}
+.n{font-size:120px;line-height:.8;letter-spacing:-.055em;font-weight:400}
+.nl{margin-top:8px;font-size:11.5px;color:var(--ink-3);display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.nl b{font-size:13px;font-weight:600;color:var(--ink);letter-spacing:.06em}
+.clock .nl{justify-content:flex-end}
+.facts{grid-column:7/9;align-self:end;margin-bottom:1px;border-top:1px solid var(--line-2)}
+.facts div{display:flex;justify-content:space-between;gap:14px;padding:5px 0;border-bottom:1px solid var(--line);font-size:11px}
+.facts dt{color:var(--ink-3);letter-spacing:.06em}
+.facts dd{margin:0;font-weight:600}
+
+/* ---------- 24 小时细轴 ---------- */
+.axis{padding:4px 0 8px;border-bottom:1px solid var(--line)}
+.axis .row{display:block;padding:0 var(--pane);position:relative}
+.axis-hours{position:relative;height:14px;font-size:11px;color:var(--ink-3);letter-spacing:.04em}
+.axis-hours span{position:absolute;top:0}
+.axis-track{position:relative;height:16px;margin-top:2px}
+.hr{position:absolute;bottom:0;width:1px;height:5px;background:var(--line)}
+.hr.maj{height:9px;background:var(--line-2)}
+.axis-track::after{content:"";position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--line-2)}
+.evt{position:absolute;bottom:0;height:4px;background:var(--ink)}
+.tick{position:absolute;bottom:0;width:1px;height:9px;background:var(--ink-2)}
+.now{position:absolute;bottom:0;top:-4px;width:1px;background:var(--red)}
+.axis-cap{display:flex;justify-content:space-between;gap:24px;margin-top:7px;font-size:11px;color:var(--ink-3);letter-spacing:.02em}
+.axis-cap .nowlab{color:var(--red);font-weight:600}
+
+/* ---------- 页签条 ---------- */
+.bar{height:44px;border-bottom:1px solid var(--line)}
+.bar .row{height:100%;align-items:end}
+.bar-l{grid-column:1/5;display:flex;align-items:baseline;gap:10px;padding-bottom:11px;font-size:11.5px;color:var(--ink-3)}
+.bar-l b{font-size:13px;font-weight:600;color:var(--ink);letter-spacing:.08em}
+.bar-l a{color:var(--ink-3);border-bottom:1px solid var(--line-2);padding-bottom:1px}
+.bar-l a:hover{color:var(--ink)}
+.tabs{grid-column:5/9;display:flex;align-items:flex-end}
+.tab{
+  cursor:pointer;font-size:13px;letter-spacing:.03em;color:var(--ink-3);
+  padding:0 0 10px;margin-right:34px;border-bottom:1px solid transparent;margin-bottom:-1px;
+}
+.tab .cnt{font-size:11px;font-weight:600;color:var(--red);vertical-align:super;margin-left:3px}
+.tab:hover{color:var(--ink)}
+.tab.on{color:var(--ink);font-weight:600;border-bottom-color:var(--red)}
+.bar-acts{grid-column:9/13;justify-self:end;margin-left:auto;display:flex;align-items:baseline;gap:16px;padding-bottom:11px;font-size:11.5px}
+.bar-acts .k{color:var(--ink-3);font-size:11px;letter-spacing:.04em}
+.bar-acts a{color:var(--ink);border-bottom:1px solid var(--line-2);padding-bottom:1px}
+.bar-acts a:hover{background:var(--ink);color:#fff;border-bottom-color:var(--ink)}
+
+/* ---------- 主体三栏 + 竖线 ---------- */
+main{
+  flex:1;min-height:0;
+  display:grid;
+  grid-template-columns:repeat(12,minmax(0,1fr));
+  column-gap:var(--gap);
+  padding:0 var(--pane);
+}
+/* 主体三栏：1–4 记录 / 5–9 需要注意 / 10–12 想了解·简报·悄悄话。
+   竖线落在栏间 20px 空隙里：margin-left:-20px 把盒子推进空隙，padding-left:19px 把内容推回栏上。 */
+.log{
+  grid-column:1/5;
+  padding:16px 20px 0 0;
+  display:flex;
+  flex-direction:column;
+}
+.need{
+  grid-column:5/10;
+  margin-left:-20px;
+  border-left:1px solid var(--line);
+  padding:16px 20px 0 19px;
+}
+.side{
+  grid-column:10/13;
+  margin-left:-20px;
+  border-left:1px solid var(--line);
+  padding:16px 0 0 19px;
+}
+
+/* 栏内小标题：唯一粗线 */
+.sl{
+  display:flex;
+  align-items:baseline;
+  gap:10px;
+  margin:0 0 12px;
+  padding-bottom:8px;
+  border-bottom:1px solid var(--ink);
+  font-size:11px;
+  font-weight:600;
+  letter-spacing:.14em;
+}
+.sl span{font-size:11px;font-weight:400;color:var(--ink-3);letter-spacing:.02em}
+
+/* ---------- 左：记录（对话不做气泡） ---------- */
+.log-more{padding-bottom:9px;border-bottom:1px solid var(--line);font-size:11.5px;color:var(--ink-3)}
+.log-more a{color:var(--ink-2);border-bottom:1px solid var(--line-2);padding-bottom:1px}
+.log-more a:hover{color:var(--ink);border-bottom-color:var(--ink)}
+.loglist li{display:grid;grid-template-columns:40px 18px 1fr;gap:0 8px;padding:12px 0;border-bottom:1px solid var(--line)}
+.loglist .t{font-size:11px;color:var(--ink-3);letter-spacing:.02em;padding-top:2px}
+.loglist .who{font-size:11px;font-weight:600;letter-spacing:.06em;padding-top:2px}
+.loglist .her .who{color:var(--red)}
+.loglist .me .who{color:var(--ink-3);font-weight:400}
+.loglist p{font-size:13px;line-height:1.55}
+.loglist .me p{color:var(--ink-2)}
+.loglist .her p{color:var(--ink)}
+.say{
+  margin-top:auto;
+  border-top:1px solid var(--line-2);
+  padding:11px 0 14px;
+  display:grid;
+  grid-template-columns:1fr 36px;
+  align-items:center;
+  gap:12px;
+}
+.say input{border:0;outline:0;background:none;font:inherit;font-size:13px;color:var(--ink);padding:4px 0;width:100%}
+.say input::placeholder{color:var(--ink-3)}
+.send{width:36px;height:28px;border:1px solid var(--ink);display:grid;place-items:center;cursor:pointer}
+.send:hover{background:var(--ink)}
+.send:hover svg{stroke:#fff}
+.say-meta{grid-column:1/3;font-size:11px;color:var(--ink-3);margin-top:6px;display:flex;justify-content:space-between}
+
+/* ---------- 中：需要注意 ---------- */
+.items li{display:grid;grid-template-columns:26px 54px 1fr;gap:0 10px;padding:10px 0;border-bottom:1px solid var(--line)}
+.idx{font-size:11px;color:var(--ink-3);letter-spacing:.06em;padding-top:4px}
+.sev{font-size:11px;letter-spacing:.06em;line-height:1;padding:3px 5px;justify-self:start;align-self:start;white-space:nowrap}
+.sev.hot{background:var(--red);color:#fff;font-weight:600}
+.sev.keep{border:1px solid var(--ink);color:var(--ink)}
+.sev.later{border:1px solid var(--line-2);color:var(--ink-3)}
+.it h3{font-size:17px;line-height:1.32;font-weight:600;letter-spacing:-.004em}
+.why{margin-top:4px;font-size:12.5px;line-height:1.55;color:var(--ink-2)}
+.ev{margin-top:5px;font-size:11px;line-height:1.5;color:var(--ink-3);letter-spacing:.01em}
+.ev .src{color:var(--ink-2);font-weight:600;letter-spacing:.04em}
+.nx{margin-top:6px;display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;font-size:11.5px}
+.nx .k{color:var(--ink-3);font-size:11px;letter-spacing:.08em}
+.nx a{color:var(--ink);border-bottom:1px solid var(--red);padding-bottom:1px}
+.nx a:hover{background:var(--ink);color:#fff;border-bottom-color:var(--ink)}
+.nx .sayword{color:var(--ink-2);border-bottom:1px solid var(--line);padding-bottom:1px}
+.watch-h{display:flex;align-items:baseline;gap:10px;margin:10px 0 2px;font-size:11px;letter-spacing:.14em;font-weight:600}
+.watch-h span{font-weight:400;letter-spacing:.02em;color:var(--ink-3)}
+.w{display:grid;grid-template-columns:54px 1fr auto;gap:12px;align-items:baseline;padding:6px 0;border-bottom:1px solid var(--line);font-size:12px}
+.w .s{font-size:11px;color:var(--ink-3);letter-spacing:.06em}
+.w .d{font-size:11px;color:var(--ink-3)}
+
+/* ---------- 右：想了解 / 简报 / 悄悄话 ---------- */
+.blk{margin-bottom:20px}
+.blk:last-child{margin-bottom:0}
+.rec{margin-bottom:14px}
+.rec:last-child{margin-bottom:0}
+.rec h3{font-size:13px;font-weight:600;line-height:1.45}
+.rec h3 a{border-bottom:1px solid var(--line-2);padding-bottom:1px}
+.rec h3 a:hover{border-bottom-color:var(--ink)}
+.rec p{margin-top:5px;font-size:12px;line-height:1.5;color:var(--ink-2)}
+.rec .rwhy{margin-top:4px;font-size:11px;color:var(--ink-3)}
+.brief li{display:grid;grid-template-columns:22px 1fr;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
+.brief .bi{font-size:11px;color:var(--ink-3);padding-top:3px}
+.brief p{font-size:12px;line-height:1.5;color:var(--ink-2)}
+.brief b{font-weight:600;color:var(--ink);margin-right:6px;letter-spacing:.04em}
+.more{font-size:11px;color:var(--ink-3);margin-top:10px}
+.ws p{font-size:12.5px;line-height:1.55}
+.ws .ws-act{display:flex;align-items:center;gap:8px;margin-top:9px}
+.btn{border:1px solid var(--ink);padding:4px 11px;font-size:11.5px;cursor:pointer;letter-spacing:.02em}
+.btn:hover{background:var(--ink);color:#fff}
+.btn.ghost{border-color:var(--line-2);color:var(--ink-2)}
+.btn.ghost:hover{border-color:var(--ink);background:none;color:var(--ink)}
+details{display:inline-block}
+summary{font-size:11px;color:var(--ink-3);cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:" +"}
+details[open] summary::after{content:" –"}
+details p{font-size:11px;line-height:1.55;color:var(--ink-3);margin-top:5px;max-width:280px}
+
+/* ---------- 页脚 ---------- */
+.foot{height:44px;border-top:1px solid var(--line);display:flex;align-items:center}
+.foot .row{align-items:center;width:100%}
+.f1{grid-column:1/5;font-size:11px;color:var(--ink-3);letter-spacing:.02em}
+.f2{grid-column:5/9;font-size:11px;color:var(--ink-3);letter-spacing:.02em}
+.f3{grid-column:9/13;justify-self:end;font-size:11px;color:var(--ink-2)}
+.f3 a{border-bottom:1px solid var(--line-2);padding-bottom:1px}
+.f3 a:hover{border-bottom-color:var(--ink);color:var(--ink)}
+
+/* ---------- 键盘焦点：只描 1px，不加圆角与阴影 ---------- */
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+input:focus-visible{outline:1px solid var(--red);outline-offset:2px}
+.tab:focus-visible{outline-offset:5px}
+
+/* ---------- 窄窗回退：不横向溢出，纵向可读 ---------- */
+@media (max-width:1239px){
+  body{overflow-y:auto}
+  .page{height:auto;min-height:100%}
+  .n{font-size:88px}
+  .clock .n{font-size:64px}
+  .clock{text-align:left}
+  .clock .nl{justify-content:flex-start}
+  .nums .row{align-items:start}
+  .facts{grid-column:7/13;margin-top:16px}
+  .clock{grid-column:9/13;justify-self:end}
+  main{display:block;padding-bottom:24px}
+  .log,
+  .need,
+  .side{margin:0;border-left:0;border-top:1px solid var(--line);padding:16px 0 10px}
+  .log{min-height:0}
+  .say{margin-top:24px}
+  .bar{height:auto}
+  .bar .row{display:flex;flex-wrap:wrap;gap:8px 20px;padding-top:12px;padding-bottom:2px}
+  .bar-l,.tabs,.bar-acts{padding-bottom:8px}
+  .bar-acts{gap:12px}
+  .foot{height:auto;padding:12px 0}
+  .foot .row{display:flex;flex-wrap:wrap;gap:8px 24px}
+  .f1,.f3{grid-column:auto}
+  .f3{justify-self:start}
+}
+
+/* ── 评审后一轮：大字的注解、留意行、序号 ─────────────────────────── */
+.nl{font-size:13.5px;color:var(--ink-2);margin-top:10px}
+.nl b{color:var(--ink);font-weight:600;letter-spacing:.02em}
+.facts div{font-size:12px;padding:5px 0}
+.facts .k{color:var(--ink-2)}
+.w{font-size:12px}
+.w .s{font-size:12px;color:var(--ink-2)}
+.w .d{font-size:12px;color:var(--ink-2)}
+.ev{font-size:12px;color:var(--ink-2)}
+.idx{font-size:12px;color:var(--ink-2);text-align:right;padding-right:4px}
+.rec .bi{font-size:12px;color:var(--ink-2)}
+.brief .bi{font-size:12px;color:var(--ink-2)}
+.watch-h{font-size:11.5px}
+.more{font-size:11.5px;color:var(--ink-2)}
+.axis-cap{font-size:11.5px}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- 页眉 -->
+  <header class="rail">
+    <div class="row">
+      <div class="mark">diva<span class="sq"></span></div>
+      <div class="where">日常</div>
+      <div class="when">2026 年 11 月 25 日 · 星期三 · 23:18</div>
+      <div class="conn"><span class="led"></span>在线</div>
+      <div class="rail-r"><span>上次梳理 11-25 21:14</span><a href="#config">个人助手 →</a></div>
+    </div>
+  </header>
+
+  <!-- 数字带 -->
+  <section class="nums">
+    <div class="row">
+      <div class="lead">
+        <div class="n">03</div>
+        <div class="nl"><b>要人接</b><span>三条都带依据和下一步；其余 3 条明天再看也不晚。</span></div>
+      </div>
+      <dl class="facts">
+        <div><dt>留意</dt><dd>03</dd></div>
+        <div><dt>今天到期</dt><dd>01</dd></div>
+        <div><dt>源没读到</dt><dd>00</dd></div>
+      </dl>
+      <div class="clock">
+        <div class="n">00:42</div>
+        <div class="nl"><b>到今天结束</b><span>23:18 → 00:00</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 24 小时细轴 -->
+  <section class="axis" aria-label="今天二十四小时">
+    <div class="row">
+      <div class="axis-hours">
+        <span style="left:0">00</span>
+        <span style="left:25%">06</span>
+        <span style="left:50%">12</span>
+        <span style="left:75%">18</span>
+      </div>
+      <div class="axis-track">
+        <span class="hr maj" style="left:0"></span>
+        <span class="hr" style="left:4.1667%"></span>
+        <span class="hr" style="left:8.3333%"></span>
+        <span class="hr" style="left:12.5%"></span>
+        <span class="hr" style="left:16.6667%"></span>
+        <span class="hr" style="left:20.8333%"></span>
+        <span class="hr maj" style="left:25%"></span>
+        <span class="hr" style="left:29.1667%"></span>
+        <span class="hr" style="left:33.3333%"></span>
+        <span class="hr" style="left:37.5%"></span>
+        <span class="hr" style="left:41.6667%"></span>
+        <span class="hr" style="left:45.8333%"></span>
+        <span class="hr maj" style="left:50%"></span>
+        <span class="hr" style="left:54.1667%"></span>
+        <span class="hr" style="left:58.3333%"></span>
+        <span class="hr" style="left:62.5%"></span>
+        <span class="hr" style="left:66.6667%"></span>
+        <span class="hr" style="left:70.8333%"></span>
+        <span class="hr maj" style="left:75%"></span>
+        <span class="hr" style="left:79.1667%"></span>
+        <span class="hr" style="left:83.3333%"></span>
+        <span class="hr" style="left:87.5%"></span>
+        <span class="hr" style="left:91.6667%"></span>
+        <span class="hr" style="left:95.8333%"></span>
+        <span class="evt" style="left:39.583%;width:2.083%" title="09:30 站会"></span>
+        <span class="evt" style="left:66.667%;width:3.125%" title="16:00 周会"></span>
+        <span class="tick" style="left:88.472%" title="21:14 梳理"></span>
+        <span class="tick" style="left:91.667%" title="22:00 定时扫描"></span>
+        <span class="now" style="left:97.083%" title="现在 23:18"></span>
+      </div>
+      <div class="axis-cap">
+        <span>09:30 站会 · 16:00 周会 45 分钟 · 21:14 梳理 · 22:00 定时扫描</span>
+        <span class="nowlab">现在 23:18</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 页签条 -->
+  <div class="bar">
+    <div class="row">
+      <div class="bar-l"><b>记录</b><span>7 条</span><a href="#new">新建聊天</a></div>
+      <nav class="tabs" aria-label="日常的四个页签">
+        <button class="tab on" type="button" aria-current="page">Today</button>
+        <button class="tab" type="button">工作</button>
+        <button class="tab" type="button">任务</button>
+        <button class="tab" type="button">悄悄话<span class="cnt">1</span></button>
+      </nav>
+      <div class="bar-acts">
+        <span class="k">梳理于 21:14 · 六路都读到了</span>
+        <a href="#sweep">梳理一次</a>
+        <a href="#brief">生成简报</a>
+        <a href="#reload">刷新</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 主体 -->
+  <main>
+    <section class="log">
+      <div class="log-more"><a href="#earlier">展开更早的 12 条</a></div>
+      <ol class="loglist">
+        <li class="her"><span class="t">21:14</span><span class="who">D</span>
+          <p>今天三件要人接。第一件最急：周五前要答复的那封。</p></li>
+        <li class="me"><span class="t">21:16</span><span class="who">我</span>
+          <p>哪件</p></li>
+        <li class="her"><span class="t">21:16</span><span class="who">D</span>
+          <p>合作邮件。他们要一个排期数字，过了周五就按他们的表排。</p></li>
+        <li class="me"><span class="t">21:19</span><span class="who">我</span>
+          <p>先放着</p></li>
+        <li class="her"><span class="t">21:22</span><span class="who">D</span>
+          <p>好。明天 9 点再提一次。</p></li>
+        <li class="her"><span class="t">21:24</span><span class="who">D</span>
+          <p>还有一件我放进悄悄话了：你连续三晚 23:00 后在改同一份文档。</p></li>
+        <li class="me"><span class="t">21:25</span><span class="who">我</span>
+          <p>看到了，先不动。</p></li>
+      </ol>
+      <form class="say">
+        <input type="text" placeholder="和她说点什么…" aria-label="和她说点什么">
+        <button class="send" type="button" aria-label="发送">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="square">
+            <path d="M2 7h8.5"></path><path d="M7.5 3.5 11 7l-3.5 3.5"></path>
+          </svg>
+        </button>
+        <div class="say-meta"><span>接的是主会话 · 在线</span><span>悄悄话 1 条等你决定</span></div>
+      </form>
+    </section>
+    <section class="need">
+      <h2 class="sl">需要注意<span>3 要人 · 3 留意</span></h2>
+      <ol class="items">
+        <li class="it">
+          <span class="idx">01</span>
+          <span class="sev hot">要人</span>
+          <div>
+            <h3>合作邮件要一个排期数字，过了周五就按他们的表排</h3>
+            <p class="why">对方在等一个数。拖到周五再改，成本落在你这边。</p>
+            <p class="ev"><span class="src">Gmail</span> ·「11 月联名排期 · 第二轮」· 收到 11-24 18:02 · 到期 11-27（周五）</p>
+            <p class="nx"><span class="k">下一步</span><a href="#mail">打开邮件</a><span class="sayword">说一句「回他们的数字」</span></p>
+          </div>
+        </li>
+        <li class="it">
+          <span class="idx">02</span>
+          <span class="sev hot">要人</span>
+          <div>
+            <h3>16:00 的会开完了，结论和负责人都是空的</h3>
+            <p class="why">45 分钟，六个人，一条结论也没落下来。明天不会再有人记得。</p>
+            <p class="ev"><span class="src">Google Calendar</span> ·「DSH 插件周会」16:00–16:45 · 今天</p>
+            <p class="nx"><span class="k">下一步</span><a href="#cal">打开日历</a><span class="sayword">说一句「会后结论」</span></p>
+          </div>
+        </li>
+        <li class="it">
+          <span class="idx">03</span>
+          <span class="sev hot">要人</span>
+          <div>
+            <h3>TODOLIST 今天到期的一条还开着</h3>
+            <p class="why">今天到期，状态还是「进行中」。过了今晚它就算逾期。</p>
+            <p class="ev"><span class="src">TODOLIST</span> · #128「把日常页的栅格落成 12 栏」· 到期 11-25</p>
+            <p class="nx"><span class="k">下一步</span><a href="#task">打开条目</a><span class="sayword">说一句「这条今天完成」</span></p>
+          </div>
+        </li>
+      </ol>
+      <div class="watch-h">留意<span>3 条 · 明天再看也不会晚</span></div>
+      <div class="watch">
+        <div class="w"><span class="s">提案</span><span class="t">「本地模型显存预算」还差第 4 节</span><span class="d">11-30 评审</span></div>
+        <div class="w"><span class="s">工单</span><span class="t">#412 截图工具字体回退到宋体</span><span class="d">待排期</span></div>
+        <div class="w"><span class="s">定时</span><span class="t">扫描跑完，六路源都读到了</span><span class="d">22:00</span></div>
+      </div>
+    </section>
+    <aside class="side">
+      <section class="blk">
+        <h2 class="sl">想了解<span>2 条</span></h2>
+        <article class="rec">
+          <h3><a href="#read">本地模型跑在 8GB 显存上：四条边</a></h3>
+          <p>权重、KV 缓存、批大小、上下文。少算一条就得重来。</p>
+          <p class="rwhy">为什么推给你：你昨天在工作里搜过显存上限。</p>
+        </article>
+        <article class="rec">
+          <h3><a href="#read">插件的 dispose 到底什么时候被调用</a></h3>
+          <p>卸载、重载、宿主退出，三条路径的清理顺序不一样。</p>
+          <p class="rwhy">为什么推给你：你这周第三次打开插件目录。</p>
+        </article>
+      </section>
+      <section class="blk">
+        <h2 class="sl">她的简报<span>11 月 25 日 · 3 / 11 节</span></h2>
+        <ol class="brief">
+          <li><span class="bi">·</span><p><b>邮件</b>第二轮的数字没回，周五是硬线。</p></li>
+          <li><span class="bi">·</span><p><b>会后</b>45 分钟没有结论，负责人空着。</p></li>
+          <li><span class="bi">·</span><p><b>节奏</b>连续三晚 23:00 后还在改同一份文档。</p></li>
+        </ol>
+        <p class="more">更早 · 11-24（2 节）· 11-23（1 节）</p>
+      </section>
+      <section class="blk">
+        <h2 class="sl">悄悄话<span>1 条</span></h2>
+        <div class="ws">
+          <p>你连续三晚 23:00 后在改同一份文档。要不要把它放到明天的第一件？</p>
+          <div class="ws-act">
+            <button class="btn" type="button">接受</button>
+            <button class="btn ghost" type="button">忽略</button>
+            <details>
+              <summary>依据</summary>
+              <p>三次保存 23:04 / 23:41 / 00:12，同一个文件。</p>
+            </details>
+          </div>
+        </div>
+      </section>
+    </aside>
+  </main>
+
+  <!-- 页脚 -->
+  <footer class="foot">
+    <div class="row">
+      <div class="f1">六路源都读到了 · Gmail / 日历 / TODOLIST / 工单 / 提案 / 定时</div>
+      <div class="f3"><a href="#config">个人助手与六段配置 →</a></div>
+    </div>
+  </footer>
+
+</div>
+</body>
+</html>

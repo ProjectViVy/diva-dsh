@@ -57,6 +57,12 @@ Evolution 与 Superagent 发生职责重叠时，以 Superagent 主链为准。E
 
 架构不要求把所有数据合并进一个数据库。需要统一的是身份键、版本、所有权、写路径、回执和查询投影，而不是物理存储格式。
 
+### 2.7 个人助手的五项功能（2026-11-24）
+
+每日简报、用户交办、持续了解用户、最新消息、未交办的发现构成个人助手的功能清单。每次运行分别记录触发原因和信息取得方式。定时轮询邮箱属于主动获取，收到外部消息投递属于被动接收；后续提醒由控制链单独决策。
+
+Superagent 拥有交办及单次执行关联，适配器保管来源游标，ActMem 与 MemPalace 各自保管记忆和索引，dsh-daily 负责编排扫描与推荐编辑并按日投影。长期目标排期、外部消息源及推荐编辑为目标设计；现有六路内部扫描和配置面是实施基线。任务状态与异常待洞察，成果与过程追溯待设计。详见[功能与架构设计](personal-assistant-design.md)和[用户决策与 UA 证据](research/openduet-personal-assistant.md)。
+
 ## 3. 架构范围与非目标
 
 ### 3.1 范围内
@@ -232,6 +238,7 @@ DSH 负责真实模型与工具执行，资产服务负责各自数据提交。S
 - 用户直接对话。
 - GitHub、Feishu、QQ、B站事件。
 - Schedule、Wake 和延迟依赖完成。
+- 本机受信输入（`sourceId:'local'`）：个人助手派工与日程提醒。
 - 主动行为候选。
 - EvolutionRequest。
 - ActMem 整理、归档和 MemPalace 索引维护请求。
@@ -255,6 +262,23 @@ InputEnvelope 至少包含 `subject_id`、`source_id`、`external_event_id`、�
 - 同一资产所有者的写入通过串行队列或 CAS 保证版本一致。
 - 运行中的 Assignment 使用固定 ContextSnapshot。
 - Superagent 的恢复语义以持久记录为准，不以模型声称或进程内状态为准。
+
+### 8.5 派工投递单路径（2026-11-25 E7 验收）
+
+个人助手的派工（到期安排、接受建议等）只走一条入站通道：**本机受信输入** `POST /orchestrator/api/inputs`（请求头 `x-orchestrator-request: 1`）。请求体固定为 `sourceId:'local'`（该来源 `trusted:true`）、`layer:'person'`、`human:true`、`dedupeKey` 取派工对象的稳定键（安排是槽位 `<id>@<version>#<slotISO>`，建议是 `whisper_<id>@<version>`）、`externalEventId` 同 `dedupeKey`、`provenance.actor:'assistant'`，载荷是一段 instruction 文本。`triggerId` 由宿主按去重键派生，跨重启稳定；重复提交由宿主判 `duplicate`，助手侧不另记派工账；`ticketId` 由 Superagent 的准入产生，`trace` 允许暂时缺失。
+
+不得用 `context.receive` 直发：它把 Trigger 送进 `source:'assistant'`，Policy 的 `machineGate` 因该来源未登记、actor 不是 bot 判 `not_human`，结果为 `ignore`，**不会产生工单**（2026-11-25 E7 隔离真宿主证据：trigger 1 条、decision `kind:'ignore'`、`reason:[{code:'not_human'}]`、ticket 0 条）。`receive` 只保留为旧装配与单测的兜底（HTTP 客户端未装配或通道不可用时才退回）；真宿主里该来源仍会被判 `not_human`，所以兜底不能当作派工成功。
+
+需要改的行（E7 结论要求的改动落点；2026-11-25 工作树已改，审阅按行核对）：
+
+| 位置 | 内容 | 状态 |
+| --- | --- | --- |
+| `plugins/dsh-assistant/dispatch/inputs.js:19,111-123` | 主通道常量与请求体：`sourceId:'local'`、`layer:'person'`、`human:true`、`dedupeKey`/`externalEventId` | 已改（E7） |
+| `plugins/dsh-assistant/index.js:184-185` | 装配处注明派工的唯一入站通道与 `subjectId` 要求 | 已改（E7） |
+| `plugins/dsh-assistant/whisper/index.js:188-222` | 主路径 `submit`；`receive` 只在 HTTP 客户端缺失时兜底 | 已改（E7） |
+| `plugins/dsh-assistant/whisper/whispers.js:340-394` | 接受建议的派工与失败分类；`receive` 只在通道不可用时兜底 | 已改（E7） |
+| `docs/personal-assistant-contract.md:21-37` | 冻结契约 §1 的请求体与「为什么不用 receive」冻结理由 | 已冻结 |
+| `docs/architecture.md` §8.2 | 输入来源清单补「本机受信输入」一条 | 本次补 |
 
 ## 9. ActMem：活跃记忆系统
 

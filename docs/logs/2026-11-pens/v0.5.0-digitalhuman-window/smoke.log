@@ -1,0 +1,8 @@
+[smoke] boot 2026-11-21T17:59:04.027Z
+[smoke] ready fired
+[smoke] panel found
+[smoke] panel title=PENS url=
+[smoke] panel tiles=["notes","calendar","photos","clock","digitalhuman","files","reminders","focus","calculator","draw","reading","contacts","settings","calendar","notes"]
+[smoke] clicked digitalhuman
+[smoke] stage title=数字人 url=http://127.0.0.1:21702/
+[smoke] report={"ok":true,"panelTiles":["notes","calendar","photos","clock","digitalhuman","files","reminders","focus","calculator","draw","reading","contacts","settings","calendar","notes"],"placeholderTextPresent":false,"panelShot":489245,"stageTitle":"数字人","stageUrl":"http://127.0.0.1:21702/","stageIsSeparateWindow":true,"stageRequire":"undefined","stageProcess":"undefined","stageCanvases":"[{\"w\":964,\"h\":721}]","stageShot":60112,"stageCanvasesAfter":"[{\"w\":964,\"h\":721}]","runList":"数字人\n停止","fpsPanelVisible":61,"panelVisibleWhileMeasuring":false,"fpsPanelHidden":61,"windowsAfterStop":1,"stageWindowAfterStop":false}

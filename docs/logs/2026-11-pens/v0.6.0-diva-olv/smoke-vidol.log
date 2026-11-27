@@ -1,0 +1,8 @@
+[smoke-vidol] boot 2026-11-22T02:44:15.711Z
+[smoke-vidol] panel title=DIVA-OLV
+[smoke-vidol] tiles=["notes","calendar","photos","clock","digitalhuman","vidol","files","reminders","focus","calculator","draw","reading","contacts","settings","calendar","notes"]
+[smoke-vidol] clicked vidol
+[smoke-vidol] window title=DivaVidol boot=22s
+[smoke-vidol] body=LobeVidol Ctrl F 莉莉娅 默认助手 哈喽，亲爱的主人！我是你的私人助理 莉莉娅，愉快地为你服务！有什么我可以帮你的吗？ 聊天列表 哈喽，亲爱的主人！我是你的私人助理 莉莉娅，愉快地为你服务！有什么我可以帮你的吗？ 请谨记：智能体所说的一切都是由 AI 生成的 发送 / 换行
+[smoke-vidol] url=http://127.0.0.1:57619/chat size=null
+[smoke-vidol] report={"ok":true,"panelTitle":"DIVA-OLV","panelTiles":["notes","calendar","photos","clock","digitalhuman","vidol","files","reminders","focus","calculator","draw","reading","contacts","settings","calendar","notes"],"bootSeconds":22,"title":"DivaVidol","isSeparateWindow":true,"require":"undefined","process":"undefined","bodySample":"LobeVidol Ctrl F 莉莉娅 默认助手 哈喽，亲爱的主人！我是你的私人助理 莉莉娅，愉快地为你服务！有什么我可以帮你的吗？ 聊天列表 哈喽，亲爱的主人！我是你的私人助理 莉莉娅，愉快地为你服务！有什么我可以帮你的吗？ 请谨记：智能体所说的一切都是由 AI 生成的 发送 / 换行","url":"http://127.0.0.1:57619/chat","size":null,"shot":44414,"runList":"DivaVidol\n停止","windowsAfterStop":1,"vidolWindowAfterStop":false}

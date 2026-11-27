@@ -1,0 +1,8 @@
+[smoke] boot 2026-11-22T01:50:17.311Z
+[smoke] ready fired
+[smoke] panel found
+[smoke] panel title=DIVA-OLV url=
+[smoke] panel tiles=["notes","calendar","photos","clock","digitalhuman","vidol","files","reminders","focus","calculator","draw","reading","contacts","settings","calendar","notes"]
+[smoke] clicked digitalhuman
+[smoke] stage title=数字人 url=http://127.0.0.1:10566/
+[smoke] report={"ok":true,"panelTiles":["notes","calendar","photos","clock","digitalhuman","vidol","files","reminders","focus","calculator","draw","reading","contacts","settings","calendar","notes"],"placeholderTextPresent":false,"panelShot":490490,"stageTitle":"数字人","stageUrl":"http://127.0.0.1:10566/","stageIsSeparateWindow":true,"stageRequire":"undefined","stageProcess":"undefined","stageCanvases":"[{\"w\":964,\"h\":721}]","stageShot":58590,"stageCanvasesAfter":"[{\"w\":964,\"h\":721}]","runList":"数字人\n停止","fpsPanelVisible":61,"panelVisibleWhileMeasuring":false,"fpsPanelHidden":61,"windowsAfterStop":1,"stageWindowAfterStop":false}

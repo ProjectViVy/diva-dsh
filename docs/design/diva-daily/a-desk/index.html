@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>diva. 日常 · 工作台</title>
+<style>
+/* ─────────────────────────────────────────────────────────────
+   A · 工作台 — 三层明度、发丝线、一张卡装一段列表、无影。
+   唯一装饰：输入条背后那一片点阵（全页仅此一处）。
+   唯一颜色：朱 #c05238，只出现在她「指着」的地方——
+   字标后面那一点、要人的方块、悄悄话的计数。
+   ───────────────────────────────────────────────────────────── */
+:root{--ink:#1a1917; --ink2:#5e5b55; --ink3:#847e75; --rule:#e7e4de; --rule2:#f0eee9; --rule-in:#d9d5cd; --paper:#fff; --panel:#f6f4f0; --panel2:#fbfaf7; --fill:#f3f1ec; --accent:#c05238; --wash:#fbece7; --ok:#3f7d5a; --ok-bg:#edf5f0; --warn:#8a6318; --warn-bg:#fbf3e4; --r:8px; --r-c:6px; --r-i:10px; --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif; --serif:Georgia,"Times New Roman","Songti SC","Noto Serif SC",serif; --mono:ui-monospace,"Cascadia Mono",Consolas,"SF Mono",Menlo,monospace;}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0; overflow:hidden; background:var(--panel); color:var(--ink); font:13.5px/1.6 var(--sans); -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;}
+button,input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--ink); outline-offset:1px; border-radius:3px}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+.i{width:16px;height:16px;flex:none;display:block}
+::selection{background:var(--wash)}
+
+/* ── 桌面骨架 ─────────────────────────────────────────────── */
+.desk{height:100vh; display:grid; grid-template-columns:400px minmax(0,1fr);}
+
+/* ── 左：她说话的地方（常驻） ──────────────────────────────── */
+.chat{min-width:0; min-height:0; display:flex; flex-direction:column; background:var(--paper); border-right:1px solid var(--rule);}
+.chat-head{flex:none; height:56px; padding:0 14px 0 20px; display:flex; align-items:center; gap:16px; border-bottom:1px solid var(--rule2);}
+.wordmark{font-family:var(--serif); font-size:22px; font-weight:400; line-height:1; letter-spacing:-.04em; color:var(--ink); white-space:nowrap;}
+.wordmark b{font-weight:400}
+.wordmark i{font-style:normal; color:var(--accent)}
+.state{display:inline-flex; align-items:center; gap:5px; flex:none; margin-left:auto; padding-right:6px; font-size:11.5px; color:var(--ink2); letter-spacing:.02em;}
+.state::before{content:""; width:5px; height:5px; border-radius:50%; background:var(--ok); box-shadow:0 0 0 2.5px rgb(63 125 90 / .12);}
+.state[data-state="busy"]{color:var(--accent)}
+.state[data-state="busy"]::before{background:var(--accent); box-shadow:0 0 0 2.5px var(--wash)}
+.state[data-state="off"]{color:var(--warn)}
+.state[data-state="off"]::before{background:var(--warn); box-shadow:0 0 0 2.5px var(--warn-bg)}
+.thread{flex:1; min-height:0; overflow-y:auto; overflow-x:hidden; padding:12px 20px 10px; overscroll-behavior:contain; display:flex; flex-direction:column;}
+.thread>*:first-child{margin-top:auto}
+.thread::-webkit-scrollbar,.pane::-webkit-scrollbar{width:10px}
+.thread::-webkit-scrollbar-thumb,.pane::-webkit-scrollbar-thumb{background:var(--rule-in); border:3px solid transparent; background-clip:padding-box; border-radius:99px;}
+.thread::-webkit-scrollbar-track,.pane::-webkit-scrollbar-track{background:transparent}
+.fold{display:flex; align-items:center; gap:6px; width:100%; margin:0 0 12px; padding:5px 0 7px; border:0; background:transparent; cursor:pointer; font-size:11.5px; color:var(--ink3); text-align:left;}
+.fold:hover{color:var(--ink2)}
+.stamp{display:flex; align-items:center; gap:10px; margin:4px 0 10px; font-size:11.5px; color:var(--ink3); font-variant-numeric:tabular-nums;}
+.stamp::after{content:""; flex:1; height:1px; background:var(--rule2)}
+.msg{display:flex; margin:0 0 9px}
+.msg--me{justify-content:flex-end}
+.bub{max-width:96%; min-width:0; padding:8px 12px; background:var(--paper); border:1px solid var(--rule); border-radius:var(--r) var(--r) var(--r) 3px; font-size:13px; line-height:1.65; color:var(--ink);}
+.bub p{margin:0; text-wrap:pretty}
+.bub p+p{margin-top:6px}
+.msg--me .bub{max-width:84%; background:var(--fill); border-color:#ece8e1; color:#211f1c; border-radius:var(--r) var(--r) 3px var(--r);}
+.bub--wide{width:100%; max-width:100%; padding:0; border:0; background:transparent}
+.bub--wide>p{padding:0 2px}
+.ui-card{margin-top:8px; background:var(--paper); border:1px solid var(--rule); border-radius:var(--r); overflow:hidden;}
+.ui-card-h{display:flex; align-items:center; gap:6px; padding:6px 10px; background:var(--panel2); border-bottom:1px solid var(--rule2); font-size:11.5px; color:var(--ink3); letter-spacing:.03em;}
+.uit{width:100%; border-collapse:collapse; font-size:12px}
+.uit th{padding:5px 10px; text-align:left; font-weight:500; font-size:11.5px; color:var(--ink3); letter-spacing:.03em; background:var(--paper);}
+.uit td{padding:6px 10px; color:var(--ink)}
+.uit tr+tr td{border-top:1px solid var(--rule2)}
+.uit td:last-child,.uit th:last-child{text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums}
+.uit .mut{color:var(--ink2)}
+.uit tfoot td{border-top:1px solid var(--rule2); background:var(--panel2); font-size:11.5px; color:var(--ink3); padding:6px 10px;}
+.composer{flex:none; position:relative; padding:10px 20px 14px; border-top:1px solid var(--rule2); background:var(--paper);}
+/* 唯一装饰：点阵只在这里，随焦点变亮一点。 */
+.composer::before{content:""; position:absolute; inset:0; pointer-events:none; background-image:radial-gradient(circle at 1.2px 1.2px, var(--accent) 1.2px, transparent 1.5px); background-size:12px 12px; opacity:.15; -webkit-mask-image:linear-gradient(to top,#000 0%,transparent 76%); mask-image:linear-gradient(to top,#000 0%,transparent 76%); transition:opacity 200ms ease;}
+.composer[data-focus="on"]::before{opacity:.24}
+.pill{position:relative; display:flex; align-items:flex-end; gap:6px; padding:6px 6px 6px 12px; background:var(--paper); border:1px solid var(--rule); border-radius:var(--r-i);}
+.pill:focus-within{border-color:var(--accent); box-shadow:0 0 0 3px var(--wash)}
+.pill textarea{flex:1; min-width:0; height:28px; max-height:88px; resize:none; border:0; background:transparent; padding:4px 0; font-size:13px; line-height:20px; outline:none;}
+.pill textarea::placeholder{color:var(--ink3)}
+.send{flex:none; width:30px; height:30px; border:0; border-radius:var(--r-c); background:var(--ink); color:#fff; display:grid; place-items:center; cursor:pointer;}
+.send:hover{background:#33302c}
+.send:active{transform:translateY(1px)}
+
+/* ── 右：她的台账 ─────────────────────────────────────────── */
+.ledger{min-width:0; min-height:0; display:flex; flex-direction:column; background:var(--panel)}
+.tabs{flex:none; height:44px; display:flex; align-items:stretch; padding:0 12px 0 18px; border-bottom:1px solid var(--rule);}
+.tab{position:relative; display:inline-flex; align-items:center; gap:6px; padding:0 11px; border:0; border-bottom:2px solid transparent; margin-bottom:-1px; background:transparent; cursor:pointer; font-size:13px; color:var(--ink2); white-space:nowrap;}
+.tab:hover{color:var(--ink)}
+.tab[aria-selected="true"]{color:var(--ink); font-weight:600; border-bottom-color:var(--ink)}
+.tab .en{font-family:var(--serif); font-size:13.5px; letter-spacing:-.01em}
+.tab .cnt{min-width:17px; height:16px; padding:0 4px; border-radius:3px; display:inline-grid; place-items:center; background:var(--wash); color:var(--accent); font-size:11.5px; font-weight:600; line-height:1; font-variant-numeric:tabular-nums;}
+.tabs-end{margin-left:auto; display:flex; align-items:center; gap:8px}
+.tabs-sep{width:1px; height:15px; background:var(--rule)}
+.btn{display:inline-flex; align-items:center; gap:5px; cursor:pointer; padding:5px 9px; border:1px solid transparent; border-radius:var(--r-c); background:transparent; font-size:12px; color:var(--ink2); white-space:nowrap;}
+.btn:hover{background:var(--fill); color:var(--ink)}
+.btn:active{transform:translateY(1px)}
+.btn--line{border-color:var(--rule); background:var(--paper); color:var(--ink2)}
+.btn--line:hover{background:var(--panel2); border-color:var(--rule-in); color:var(--ink)}
+.btn--xs{padding:3px 7px; font-size:11.5px; gap:4px}
+.btn--xs .i{width:13px;height:13px}
+.btn--quiet{padding:3px 6px; font-size:11.5px; color:var(--ink3)}
+.stages{flex:1; min-height:0; display:flex}
+.stage{flex:1; min-width:0; min-height:0; display:none; flex-direction:column}
+.stage[data-on]{display:flex}
+.stage-bar{flex:none; height:44px; display:flex; align-items:center; gap:9px; padding:0 16px 0 18px; border-bottom:1px solid var(--rule); background:var(--panel2);}
+.stage-label{font-size:11.5px; color:var(--ink3); letter-spacing:.02em; white-space:nowrap}
+.stage-label b{font-weight:500; color:var(--ink2)}
+.grow{flex:1}
+.ran{font-size:11.5px; color:var(--ink3); font-variant-numeric:tabular-nums; white-space:nowrap}
+.stage-body{flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.pane{min-width:0; min-height:0; overflow-y:auto; overflow-x:hidden; padding:16px 18px 22px; background:var(--panel2); overscroll-behavior:contain;}
+.pane--read{background:var(--panel); border-left:1px solid var(--rule); padding-top:16px}
+.sec{display:flex; align-items:center; gap:8px; margin:0 0 10px}
+.sec h2{margin:0; font-size:14px; font-weight:600; letter-spacing:.005em; color:var(--ink)}
+.sec .n{font-size:12px; color:var(--ink2); font-variant-numeric:tabular-nums; white-space:nowrap}
+.sec .meta{font-size:11.5px; color:var(--ink3); letter-spacing:.02em; white-space:nowrap}
+.sec .r{margin-left:auto; display:inline-flex; align-items:center; gap:6px}
+/* 三个区块头只有一套语法：区块名 + 计数 + 同一位置的折叠；左线跟正文一条 */
+.sec .tog{margin-left:auto; flex:none; width:22px; height:22px; border:0; border-radius:4px; background:transparent; color:var(--ink3); cursor:pointer; display:grid; place-items:center;}
+.sec .tog:hover{background:var(--fill); color:var(--ink)}
+.sec .tog .i{width:13px; height:13px; transform:rotate(-90deg); transition:transform 140ms ease}
+.sec .tog[aria-expanded="true"] .i{transform:none}
+.pane--icon .sec{padding-left:57px; padding-right:15px}
+.pane--table .sec{padding-left:13px; padding-right:15px}
+.pane--wh .sec{padding-left:15px; padding-right:15px}
+.pane--read .sec{padding-left:15px; padding-right:15px}
+.pane--read .hist{padding-left:15px}
+.card{background:var(--paper); border:1px solid var(--rule); border-radius:var(--r); overflow:hidden}
+.card+.card,.card+.rowline{margin-top:14px}
+.card-sub{display:flex; align-items:center; gap:7px; padding:6px 14px; background:var(--panel); border-top:1px solid var(--rule2); border-bottom:1px solid var(--rule2); font-size:11.5px; color:var(--ink3); letter-spacing:.03em;}
+.card-sub:first-child{border-top:0}
+
+/* 一条要注意的事：图标砖 + 标题 + 原因 + 依据行 */
+.row{position:relative; display:grid; grid-template-columns:32px minmax(0,1fr) 96px; gap:10px; padding:11px 14px 12px}
+.row--lead{padding-top:16px; padding-bottom:15px}
+.row--lead .row-title{font-size:15.5px; line-height:1.38; letter-spacing:.002em}
+.row+.row::before{content:""; position:absolute; top:0; left:14px; right:14px; height:1px; background:var(--rule2);}
+.ico{width:32px; height:32px; border-radius:6px; display:grid; place-items:center; color:var(--ink2); background:var(--paper); box-shadow:inset 0 0 0 1px var(--rule);}
+.row-main{min-width:0}
+.row-top{display:flex; align-items:baseline; gap:7px; min-width:0}
+.sev{flex:none; display:inline-flex; align-items:center; gap:5px; font-size:12px; letter-spacing:.05em; color:var(--ink2);}
+.sev::before{content:""; width:6px; height:6px; border-radius:1px; flex:none}
+.sev--need{color:var(--accent)}
+.sev--need::before{background:var(--accent)}
+.sev--watch::before{box-shadow:inset 0 0 0 1px var(--ink3)}
+.sev--later{color:var(--ink3)}
+.sev--later::before{background:var(--rule-in)}
+.row-title{margin:0; font-size:13px; font-weight:600; line-height:1.45; letter-spacing:.005em; overflow-wrap:anywhere}
+.row-why{margin:3px 0 0; font-size:12px; line-height:1.55; color:var(--ink2)}
+.row-meta{display:flex; flex-wrap:wrap; gap:0 6px; margin-top:5px; font-size:11.5px; color:var(--ink3); font-variant-numeric:tabular-nums;}
+.row-meta em{font-style:normal; color:var(--ink3)}
+/* 右端只认一条锚：到期。动作在同一列下面，右缘对齐 */
+.row-end{display:flex; flex-direction:column; align-items:flex-end; gap:8px}
+.row-end .btn{min-width:96px; justify-content:center}
+.row-due{font-size:12.5px; color:var(--ink2); font-variant-numeric:tabular-nums; white-space:nowrap; line-height:1.4}
+.row-due em{font-style:normal; font-size:11.5px; color:var(--ink3); margin-right:3px}
+/* 一条不需要详情的：一行装完 */
+.crow{position:relative; display:grid; grid-template-columns:16px minmax(0,1fr) auto; align-items:center; gap:9px; padding:7px 14px}
+.crow+.crow::before{content:""; position:absolute; top:0; left:14px; right:14px; height:1px; background:var(--rule2)}
+.crow .i{color:var(--ink3)}
+.crow h4{margin:0; font-size:12.5px; font-weight:400; color:var(--ink); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.crow .m{font-size:12px; color:var(--ink3); white-space:nowrap; font-variant-numeric:tabular-nums}
+.crow .m--due{font-size:12.5px; color:var(--ink2)}
+/* 一张卡里只留一条左线：行、单行、小节标题都落在正文那条x上 */
+.pane--icon .crow{grid-template-columns:32px minmax(0,1fr) auto; gap:10px}
+.pane--icon .crow .i{justify-self:center}
+.pane--icon .card-sub{padding-left:56px}
+.pane--icon .note{padding-left:57px}
+.pane--table .note{padding-left:13px}
+.pane--wh .note{padding-left:15px}
+.note{display:flex; gap:7px; margin:12px 0 0; font-size:12px; line-height:1.55; color:var(--warn);}
+.note .i{width:13px; height:13px; margin-top:2px; color:var(--warn)}
+.note--quiet{color:var(--ink3)}
+.note--quiet .i{color:var(--ink3)}
+
+/* 想了解 */
+.insight{position:relative; padding:10px 14px 11px}
+.insight+.insight::before{content:""; position:absolute; top:0; left:14px; right:14px; height:1px; background:var(--rule2)}
+.insight a{font-size:13px; font-weight:600; color:var(--ink); text-decoration:none; display:block; line-height:1.45}
+.insight a:hover{text-decoration:underline; text-underline-offset:3px; text-decoration-thickness:1px}
+.insight p{margin:2px 0 0; font-size:12px; line-height:1.55; color:var(--ink2)}
+.insight .why{display:flex; gap:5px; margin-top:5px; font-size:12px; color:var(--ink3)}
+.insight .why b{font-weight:400; color:var(--ink2)}
+.brief-h{display:flex; align-items:baseline; gap:8px; padding:9px 14px; border-bottom:1px solid var(--rule2)}
+.brief-h .d{font-size:12px; font-weight:600; letter-spacing:.01em}
+.brief-h .w{font-size:11.5px; color:var(--ink3); font-variant-numeric:tabular-nums}
+.brief-h .k{margin-left:auto; font-size:11.5px; color:var(--ink3); letter-spacing:.02em;}
+.brief-b{padding:11px 14px 13px}
+.brief-b h3{margin:0 0 5px; font-size:12.5px; font-weight:600; line-height:1.5}
+.brief-b p{margin:0; font-size:12px; line-height:1.6; color:var(--ink2)}
+.tl{list-style:none; margin:9px 0 0; padding:0 0 0 10px; border-left:1px solid var(--rule)}
+.tl li{position:relative; padding:0 0 7px 12px; font-size:11.5px; line-height:1.5; color:var(--ink2)}
+.tl li:last-child{padding-bottom:0}
+.tl li::before{content:""; position:absolute; left:-2.5px; top:5px; width:4px; height:4px; border-radius:1px; background:var(--rule-in);}
+.tl time{font-variant-numeric:tabular-nums; color:var(--ink3); margin-right:6px}
+.tl b{font-weight:500; color:var(--ink)}
+.hist{display:flex; align-items:center; gap:6px; width:100%; margin-top:8px; padding:6px 0; border:0; background:transparent; font-size:11.5px; color:var(--ink3); cursor:pointer; text-align:left;}
+.hist:hover{color:var(--ink2)}
+.six{margin:10px 0 0; padding-top:8px; border-top:1px solid var(--rule2); font-size:12px; line-height:1.6; color:var(--ink3); font-variant-numeric:tabular-nums}
+.hist:hover{color:var(--ink2)}
+
+/* 工作 / 任务：行 */
+.grow-row{position:relative; display:grid; grid-template-columns:32px minmax(0,1fr); gap:10px; padding:11px 14px 12px}
+.grow-row+.grow-row::before{content:""; position:absolute; top:0; left:14px; right:14px; height:1px; background:var(--rule2)}
+.grow-row:hover{background:var(--panel2); cursor:pointer}
+.grow-row h3{margin:0; font-size:13px; font-weight:600; line-height:1.45}
+.grow-row .sub{display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-top:5px; font-size:12px; color:var(--ink3); font-variant-numeric:tabular-nums;}
+.st{display:inline-flex; align-items:center; gap:4px; padding:0 6px; height:18px; border-radius:3px; border:1px solid var(--rule); background:var(--panel2); font-size:11.5px; letter-spacing:.02em; color:var(--ink2); white-space:nowrap;}
+.st--run{border-color:#cfe0d5; background:var(--ok-bg); color:#2f6e4f}
+.st--done{color:var(--ink3); background:var(--panel); border-color:var(--rule2)}
+.tbl{width:100%; border-collapse:collapse; font-size:12px}
+.tbl th{padding:7px 12px; text-align:left; font-size:11.5px; font-weight:500; color:var(--ink3); letter-spacing:.03em; background:var(--panel2); border-bottom:1px solid var(--rule2); white-space:nowrap;}
+.tbl td{padding:8px 12px; border-top:1px solid var(--rule2); vertical-align:middle}
+.tbl tr:hover td{background:var(--panel2)}
+.tbl td:first-child{font-weight:500}
+.tbl .num{font-variant-numeric:tabular-nums; color:var(--ink2); white-space:nowrap}
+.tbl .dim{color:var(--ink3); white-space:nowrap}
+.tbl td:nth-child(3),.tbl th:nth-child(3){text-align:right}
+.tbl .sel td{background:var(--panel)}
+.tbl .sel td:first-child{box-shadow:inset 2px 0 0 var(--ink)}
+
+/* 详情 */
+.det-h{display:flex; align-items:center; gap:8px; margin:0 0 12px}
+.det-h .back{display:inline-flex; align-items:center; gap:4px; padding:2px 6px 2px 4px; border:0; border-radius:4px; background:transparent; cursor:pointer; font-size:11.5px; color:var(--ink3);}
+.det-h .back:hover{background:var(--fill); color:var(--ink)}
+.det-h .back .i{width:13px;height:13px}
+.det-h .k{margin-left:auto; font-size:11.5px; color:var(--ink3); font-family:var(--mono)}
+.det h2{margin:0 0 6px; font-size:16px; font-weight:600; line-height:1.4; letter-spacing:.005em}
+.det .meta{display:flex; flex-wrap:wrap; gap:5px 10px; font-size:12px; color:var(--ink3); font-variant-numeric:tabular-nums}
+.det h3{margin:16px 0 7px; font-size:11.5px; font-weight:500; color:var(--ink3); letter-spacing:.06em; text-transform:uppercase;}
+.conds{list-style:none; margin:0; padding:0}
+.conds li{display:flex; gap:8px; padding:5px 0; font-size:12px; line-height:1.5; border-bottom:1px solid var(--rule2)}
+.conds li:last-child{border-bottom:0}
+.conds .box{flex:none; width:13px; height:13px; margin-top:2px; border-radius:3px; box-shadow:inset 0 0 0 1px var(--rule-in); display:grid; place-items:center; color:var(--paper);}
+.conds .box[data-on]{background:var(--ink); box-shadow:none}
+.conds .box .i{width:10px; height:10px}
+.conds li[data-on] .t{color:var(--ink2)}
+.kv{display:grid; grid-template-columns:56px minmax(0,1fr); gap:5px 10px; font-size:12px; line-height:1.6}
+.kv dt{color:var(--ink3); font-size:11.5px; padding-top:1px}
+.kv dd{margin:0; color:var(--ink2); overflow-wrap:anywhere}
+.kv dd b{font-weight:500; color:var(--ink)}
+.quote{margin:8px 0 0; padding:8px 11px; background:var(--paper); border:1px solid var(--rule); border-left:2px solid var(--rule-in); border-radius:0 var(--r-c) var(--r-c) 0; font-size:11.5px; line-height:1.6; color:var(--ink2);}
+.quote time{display:block; margin-top:4px; font-size:11.5px; color:var(--ink3); font-variant-numeric:tabular-nums}
+
+/* 悄悄话 */
+.wh{position:relative; padding:12px 14px 13px}
+.wh+.wh::before{content:""; position:absolute; top:0; left:14px; right:14px; height:1px; background:var(--rule2)}
+.wh-top{display:flex; align-items:center; gap:7px; font-size:11.5px; color:var(--ink3); letter-spacing:.04em}
+.wh-top .type{color:var(--ink2)}
+.wh-top time{margin-left:auto; font-variant-numeric:tabular-nums}
+.wh h3{margin:3px 0 0; font-size:13px; font-weight:600; line-height:1.45}
+.wh p{margin:3px 0 0; font-size:12px; line-height:1.6; color:var(--ink2)}
+.wh-act{display:flex; align-items:center; gap:6px; margin-top:8px}
+.wh-act .ev{display:inline-flex; align-items:center; gap:4px; border:0; background:transparent; padding:3px 5px 3px 0; cursor:pointer; font-size:11.5px; color:var(--ink3);}
+.wh-act .ev:hover{color:var(--ink)}
+.wh-act .ev .i{width:12px; height:12px}
+.wh-act .gap{flex:1}
+.wh[data-decision="accept"]{background:var(--paper)}
+.wh-result{display:flex; align-items:center; gap:5px; margin-top:7px; font-size:11.5px; color:var(--ok);}
+.wh-result[data-tone="mute"]{color:var(--ink3)}
+.rule-list{list-style:none; margin:0; padding:0; counter-reset:r}
+.rule-list li{position:relative; padding:6px 0 6px 22px; font-size:11.5px; line-height:1.6; color:var(--ink2); border-bottom:1px solid var(--rule2); counter-increment:r;}
+.rule-list li:last-child{border-bottom:0}
+.rule-list li::before{content:counter(r); position:absolute; left:0; top:6px; width:16px; height:16px; border-radius:3px; background:var(--panel2); box-shadow:inset 0 0 0 1px var(--rule); font-size:11.5px; line-height:16px; text-align:center; color:var(--ink3); font-variant-numeric:tabular-nums;}
+.rule-list li{padding-left:24px}
+.ev-item{display:flex; gap:9px; padding:8px 0; border-bottom:1px solid var(--rule2); font-size:11.5px}
+.ev-item:last-child{border-bottom:0}
+.ev-item .k{flex:none; width:74px; color:var(--ink3); font-size:11.5px; padding-top:1px}
+.ev-item .v{min-width:0; color:var(--ink2); line-height:1.6}
+.ev-item .v b{font-weight:500; color:var(--ink)}
+.ev-item .v .mono{font-family:var(--mono); font-size:11.5px; color:var(--ink3)}
+.ev-list{margin-top:8px; padding-top:2px; border-top:1px solid var(--rule2)}
+.ev-list .ev-item{padding:7px 0}
+.ev[aria-expanded="true"] .i{transform:rotate(180deg)}
+.ev .i{transition:transform 140ms ease}
+.wh-act .btn:disabled{opacity:.4; cursor:default}
+.wh-act .btn:disabled:hover{background:transparent; color:var(--ink2)}
+.sixcard{padding:11px 14px 12px}
+.sixgrid{display:grid; grid-template-columns:repeat(3,1fr); gap:5px 12px}
+.sixgrid span{display:flex; align-items:baseline; justify-content:space-between; gap:6px; font-size:12px; color:var(--ink2); padding-bottom:4px; border-bottom:1px solid var(--rule2)}
+.sixgrid b{font-weight:600; font-variant-numeric:tabular-nums}
+.sixnote{margin:8px 0 0; font-size:11.5px; color:var(--ink3)}
+.sixnote em{font-style:normal; color:var(--warn)}
+.dim{font-size:11.5px; color:var(--ink3); letter-spacing:.02em}
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-mail" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 6.5h17v11h-17z"/><path d="M3.9 7.2 12 13l8.1-5.8"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h16v13H4z"/><path d="M4 10.6h16"/><path d="M8.4 4.2v4"/><path d="M15.6 4.2v4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.2l1.7 1.7L9 5.6"/><path d="M4 15.4l1.7 1.7L9 13.8"/><path d="M12 7.2h8"/><path d="M12 15.4h8"/></symbol>
+  <symbol id="i-ticket" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7.5h16v3.1a1.9 1.9 0 0 0 0 3.8v3.1H4v-3.1a1.9 1.9 0 0 0 0-3.8z"/><path d="M14.6 7.5v2.2"/><path d="M14.6 13v2.2"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 4h8l3.5 3.5V20h-11.5z"/><path d="M14.5 4v3.5H18"/><path d="M9 12.2h6"/><path d="M9 15.6h6"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7.8"/><path d="M12 8.2V12l2.8 1.7"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.2h16"/><path d="M4 15.8h16"/><circle cx="9.2" cy="8.2" r="2.1"/><circle cx="15" cy="15.8" r="2.1"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5.4v13.2"/><path d="M5.4 12h13.2"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12h14"/><path d="M12.6 6.4 18.7 12l-6.1 5.6"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5.4"/><path d="M11 5.6 5 12l6 6.4"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.6 20 19.4H4z"/><path d="M12 9.6v4.2"/><path d="M12 16.6v.4"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 9.2 12 14.8l5.6-5.6"/></symbol>
+  <symbol id="i-chev-r" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9.2 6.4 14.8 12l-5.6 5.6"/></symbol>
+  <symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4.2l1.9 4.9 4.9 1.9-4.9 1.9L12 17.8l-1.9-4.9L5.2 11l4.9-1.9z"/><path d="M18.4 16.6l.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7z"/></symbol>
+  <symbol id="i-goal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7.8"/><circle cx="12" cy="12" r="3.1"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19.2 12a7.2 7.2 0 1 1-2.4-5.4"/><path d="M19.4 4.6v4.6h-4.6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 6.4 17.6 17.6"/><path d="M17.6 6.4 6.4 17.6"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10.4 5.8H5.6v12.6h12.6V14"/><path d="M13.6 5.6h5v5"/><path d="M18.6 5.6 10.8 13.4"/></symbol>
+  <symbol id="i-cmd" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4.4" y="4.4" width="15.2" height="15.2" rx="2.4"/><path d="M9 9.4h6"/><path d="M9 14.6h4"/></symbol>
+</svg>
+
+<div class="desk">
+  <!-- ── 左：她在的地方 ───────────────────────────────────── -->
+  <section class="chat" aria-label="和 Diva 说话">
+    <header class="chat-head">
+      <span class="wordmark"><b>diva</b><i>.</i></span>
+      <span class="state" id="state">在线</span>
+      <button class="btn btn--quiet" type="button" title="新建聊天：上面的收起来，会话还是同一条">
+        <svg class="i" style="width:13px;height:13px"><use href="#i-plus"/></svg>新建聊天
+      </button>
+    </header>
+    <div class="thread" id="thread">
+      <button class="fold" type="button">
+        <svg class="i" style="width:12px;height:12px"><use href="#i-chev"/></svg>展开更早的 12 条
+      </button>
+
+      <div class="stamp"><span>20:56</span></div>
+      <div class="msg msg--me">
+        <div class="bub"><p>今晚 23:40 那次梳理别跑，时区还没修。</p></div>
+      </div>
+      <div class="msg">
+        <div class="bub"><p>跑不了。定时这一路 21:14 那次就没读到，原因在本机的时区服务，不在你。修完再开，开了也是空跑。</p></div>
+      </div>
+
+      <div class="stamp"><span>21:02</span></div>
+      <div class="msg msg--me">
+        <div class="bub"><p>16:00 那个会只有口头结论，纪要没人写。</p></div>
+      </div>
+      <div class="msg">
+        <div class="bub"><p>纪要这件事我放进悄悄话了。要开一张工单才算数，你决定。我不替你写，写完也不知道该发给谁。</p></div>
+      </div>
+
+      <div class="stamp"><span>21:08</span></div>
+      <div class="msg msg--me">
+        <div class="bub"><p>Verge 那封先别动，答复口径等法务。</p></div>
+      </div>
+      <div class="msg">
+        <div class="bub"><p>那就只剩两天。11-27 到期，你说过法务今天下班前给口径，我在收件箱里没找到新的。</p></div>
+      </div>
+      <div class="msg msg--me">
+        <div class="bub"><p>梳理一次。今晚我只接真要人接的。</p></div>
+      </div>
+
+      <div class="stamp"><span>21:14</span></div>
+      <div class="msg">
+        <div class="bub bub--wide">
+          <p>三点要看。两条卡在 Verge 同一封邮件上，一条是今天到期的 TODOLIST。其余四条我压到「有空再看」。</p>
+          <div class="ui-card">
+            <div class="ui-card-h">今晚剩下 · 21:14</div>
+            <table class="uit">
+              <thead><tr><th>事</th><th>卡在</th><th>到期</th></tr></thead>
+              <tbody>
+                <tr><td>Verge 转发答复</td><td class="mut">法务口径</td><td>11-27</td></tr>
+                <tr><td>评测会纪要</td><td class="mut">谁写</td><td>今天</td></tr>
+              </tbody>
+              <tfoot><tr><td colspan="3">这两件今晚不落定，明天 09:30 之后都要重讲一遍。</td></tr></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="composer" id="composer">
+      <div class="pill">
+        <textarea id="say" rows="1" placeholder="和她说点什么…" aria-label="和她说点什么"></textarea>
+        <button class="send" type="button" aria-label="发送">
+          <svg class="i" style="width:15px;height:15px"><use href="#i-send"/></svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── 右：她的台账 ─────────────────────────────────────── -->
+  <section class="ledger" aria-label="她替你看着的东西">
+    <div class="tabs" role="tablist" aria-label="台账四页">
+      <button class="tab" type="button" role="tab" aria-selected="true" data-tab="today"><span class="en">Today</span></button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="work">工作</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="task">任务</button>
+      <button class="tab" type="button" role="tab" aria-selected="false" data-tab="whisper">悄悄话<span class="cnt">3</span></button>
+      <div class="tabs-end">
+        <span class="tabs-sep"></span>
+        <button class="btn btn--quiet" type="button" title="去「个人助手」配置：六段配置、状态、立刻扫一次">
+          <svg class="i" style="width:14px;height:14px"><use href="#i-gear"/></svg>个人助手
+        </button>
+      </div>
+    </div>
+    <div class="stages">
+    <!-- ── Today ─────────────────────────────────────────────── -->
+    <section class="stage" data-stage="today" data-on>
+      <div class="stage-bar">
+        <span class="stage-label">11 月 25 日 · 5 路读到 <b>25 条</b></span>
+        <span class="grow"></span>
+        <span class="ran">上次梳理 11-25 21:14</span>
+        <button class="btn btn--line btn--xs" type="button">
+          <svg class="i"><use href="#i-spark"/></svg>梳理一次
+        </button>
+        <button class="btn btn--line btn--xs" type="button">
+          <svg class="i"><use href="#i-doc"/></svg>生成简报
+        </button>
+        <button class="btn btn--quiet btn--xs" type="button" title="重读六路">
+          <svg class="i"><use href="#i-refresh"/></svg>刷新
+        </button>
+      </div>
+      <div class="stage-body">
+        <div class="pane pane--icon">
+          <div class="sec">
+            <h2>需要注意</h2><span class="n">3 条</span><span class="meta">2 要人 · 1 留意</span>
+            <button class="tog" type="button" aria-expanded="true" aria-controls="sec-need" aria-label="收起或展开 需要注意"><svg class="i"><use href="#i-chev"/></svg></button>
+          </div>
+          <div class="card" id="sec-need">
+            <div class="row row--lead">
+              <span class="ico"><svg class="i"><use href="#i-mail"/></svg></span>
+              <div class="row-main">
+                <div class="row-top">
+                  <span class="sev sev--need">要人</span>
+                  <h3 class="row-title">Verge 的转发授权，周五前要答复</h3>
+                </div>
+                <p class="row-why">对方等的是口径不是排期；法务说今天下班前给，收件箱里没有新的。</p>
+                <div class="row-meta"><span>Gmail</span><em>·</em><span>11-25 15:40</span></div>
+              </div>
+              <div class="row-end">
+                <span class="row-due"><em>到期</em>11-27</span>
+                <button class="btn btn--line btn--xs" type="button"><svg class="i"><use href="#i-ext"/></svg>打开邮件</button>
+              </div>
+            </div>
+
+            <div class="row">
+              <span class="ico"><svg class="i"><use href="#i-cal"/></svg></span>
+              <div class="row-main">
+                <div class="row-top">
+                  <span class="sev sev--need">要人</span>
+                  <h3 class="row-title">16:00 的评测会，纪要不在这里</h3>
+                </div>
+                <p class="row-why">会后只有口头结论，TODOLIST 里没有一条对应的事；明天再问就没人记得。</p>
+                <div class="row-meta"><span>Google Calendar</span><em>·</em><span>11-25 16:00–17:00</span></div>
+              </div>
+              <div class="row-end">
+                <span class="row-due"><em>到期</em>今天</span>
+                <button class="btn btn--line btn--xs" type="button"><svg class="i"><use href="#i-ext"/></svg>打开日历</button>
+              </div>
+            </div>
+
+            <div class="row">
+              <span class="ico"><svg class="i"><use href="#i-check"/></svg></span>
+              <div class="row-main">
+                <div class="row-top">
+                  <span class="sev sev--watch">留意</span>
+                  <h3 class="row-title">daily 的三层纸色还挂在两处硬编码</h3>
+                </div>
+                <p class="row-why">今天到期，改了一半；另一处写在卡的 inset 里，换主题时会露出来。</p>
+                <div class="row-meta"><span>TODOLIST</span><em>·</em><span>11-25 09:12 建</span></div>
+              </div>
+              <div class="row-end">
+                <span class="row-due"><em>到期</em>今天</span>
+                <button class="btn btn--line btn--xs" type="button"><svg class="i"><use href="#i-ticket"/></svg>开一张工单</button>
+              </div>
+            </div>
+
+            <div class="card-sub">有空再看 · 4 条</div>
+
+            <div class="crow">
+              <svg class="i"><use href="#i-ticket"/></svg>
+              <h4>T-2417 日报 worker 在 dotenv 之后才读时区</h4>
+              <span class="m">工单 · 11-25</span>
+            </div>
+            <div class="crow">
+              <svg class="i"><use href="#i-doc"/></svg>
+              <h4>接单面板的 A/B 两版，等你挑一版</h4>
+              <span class="m">提案 · 11-24</span>
+            </div>
+            <div class="crow">
+              <svg class="i"><use href="#i-mail"/></svg>
+              <h4>OpenBot 那篇 follow-up 的回复</h4>
+              <span class="m">Gmail · 11-24</span>
+            </div>
+            <div class="crow">
+              <svg class="i"><use href="#i-clock"/></svg>
+              <h4>今晚 23:40 的那次梳理</h4>
+              <span class="m">定时 · 11-25</span>
+            </div>
+          </div>
+
+          <div class="sec" style="margin-top:18px">
+            <h2>接下来 48 小时</h2><span class="n">3 条</span>
+            <button class="tog" type="button" aria-expanded="true" aria-controls="sec-next" aria-label="收起或展开 接下来 48 小时"><svg class="i"><use href="#i-chev"/></svg></button>
+          </div>
+          <div class="card" id="sec-next">
+            <div class="card-sub">日历 · 只读忙闲</div>
+            <div class="crow">
+              <svg class="i"><use href="#i-cal"/></svg>
+              <h4>评审会，90 分钟</h4>
+              <span class="m m--due">明天 09:30</span>
+            </div>
+            <div class="crow">
+              <svg class="i"><use href="#i-cal"/></svg>
+              <h4>和法务对口径，30 分钟</h4>
+              <span class="m m--due">明天 13:00</span>
+            </div>
+            <div class="crow">
+              <svg class="i"><use href="#i-clock"/></svg>
+              <h4>交付截止</h4>
+              <span class="m m--due">11-27 18:00</span>
+            </div>
+          </div>
+          <p class="note">
+            <svg class="i"><use href="#i-warn"/></svg>
+            <span>有 1 个源没读到：定时（本机时区服务没起来）。这一页是 5 路凑出来的。</span>
+          </p>
+        </div>
+
+        <div class="pane pane--read">
+          <div class="sec">
+            <h2>想了解</h2><span class="n">3 条</span><span class="meta">21:14 生成</span>
+            <button class="tog" type="button" aria-expanded="true" aria-controls="sec-learn" aria-label="收起或展开 想了解"><svg class="i"><use href="#i-chev"/></svg></button>
+          </div>
+          <div class="card" id="sec-learn">
+            <div class="insight">
+              <a href="#">ds4 的 4-bit 量化在 3090 上掉多少</a>
+              <p>评测里 4-bit 掉 6 个点，长上下文那一档掉得更多；显存从 21G 降到 11G。</p>
+              <div class="why">为什么推给你：<b>你上周问过 3090 够不够跑长上下文。</b></div>
+            </div>
+            <div class="insight">
+              <a href="#">插件热重载为什么只在 dev 里生效</a>
+              <p>Vite 只在 dev 重建 client bundle；生产包要重打一次才换得掉，跟热重载没关系。</p>
+              <div class="why">为什么推给你：<b>TODOLIST 里「改插件不用重启」还挂着。</b></div>
+            </div>
+            <div class="insight">
+              <a href="#">speculative decoding 的接受率怎么标</a>
+              <p>接受率不是模型属性，取决于草稿模型和目标模型的分布差；测的时候温度要固定。</p>
+              <div class="why">为什么推给你：<b>和「降首字延迟」是同一个问题。</b></div>
+            </div>
+          </div>
+
+          <div class="sec" style="margin-top:18px">
+            <h2>她的简报</h2><span class="n">今天 1 张</span>
+            <button class="tog" type="button" aria-expanded="true" aria-controls="sec-brief" aria-label="收起或展开 她的简报"><svg class="i"><use href="#i-chev"/></svg></button>
+          </div>
+          <div class="card" id="sec-brief">
+            <div class="brief-h">
+              <span class="d">11 月 25 日</span>
+              <span class="w">周三 · 21:14</span>
+              <span class="k">她写的 · 11 节</span>
+            </div>
+            <div class="brief-b">
+              <h3>今天三件事，两件压在同一封邮件上</h3>
+              <p>法务那句口径没到，Verge 那封就只能等。会开完了，纪要还只在群里。这两件都不会自己变。</p>
+              <ul class="tl">
+                <li><time>15:40</time><b>邮件到。</b>对方要的是转发授权，不是排期。</li>
+                <li><time>17:00</time><b>会散。</b>结论口头过了一遍，没有落成一条待办。</li>
+                <li><time>21:14</time><b>梳理。</b>两条撞在同一个截止日上，一起抬到「要人」。</li>
+              </ul>
+            </div>
+          </div>
+          <button class="hist" type="button">
+            <svg class="i" style="width:12px;height:12px"><use href="#i-chev"/></svg>更早的简报 · 39 天
+          </button>
+
+          <div class="sec" style="margin-top:14px">
+            <h2>六路</h2><span class="n">21:14 读</span><span class="grow"></span><span class="dim">只读</span>
+          </div>
+          <div class="card sixcard">
+            <div class="sixgrid">
+              <span>Gmail<b>12</b></span>
+              <span>Calendar<b>3</b></span>
+              <span>TODOLIST<b>7</b></span>
+              <span>工单<b>2</b></span>
+              <span>提案<b>1</b></span>
+              <span>定时<b>—</b></span>
+            </div>
+            <p class="sixnote">读取 21:14 · Calendar 只读忙闲 · <em>定时没读到：本机时区服务没起</em></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 工作 ──────────────────────────────────────────────── -->
+    <section class="stage" data-stage="work">
+      <div class="stage-bar">
+        <span class="stage-label">工作 · <b>2 个目标 · 2 张工单</b></span>
+        <span class="grow"></span>
+        <span class="ran">执行 1 次在跑</span>
+        <button class="btn btn--line btn--xs" type="button">只看在跑</button>
+        <button class="btn btn--line btn--xs" type="button"><svg class="i"><use href="#i-refresh"/></svg>刷新</button>
+      </div>
+      <div class="stage-body">
+        <div class="pane pane--icon">
+          <div class="sec"><h2>目标</h2><span class="n">2 个</span>
+            <span class="r"><span class="stage-label">按到期</span></span>
+          </div>
+          <div class="card">
+            <div class="grow-row">
+              <span class="ico"><svg class="i"><use href="#i-goal"/></svg></span>
+              <div>
+                <h3>把 daily 的三层纸色并成一套 token</h3>
+                <div class="sub">
+                  <span class="st st--run">进行中</span>
+                  <span>到期 11-28</span><span>·</span><span>归属 我</span>
+                  <span style="margin-left:auto">条件 3/5</span>
+                </div>
+                              </div>
+            </div>
+            <div class="grow-row">
+              <span class="ico"><svg class="i"><use href="#i-goal"/></svg></span>
+              <div>
+                <h3>本地模型评测补齐 30 条样本</h3>
+                <div class="sub">
+                  <span class="st st--run">执行中</span>
+                  <span>到期 12-02</span><span>·</span><span>归属 我</span>
+                  <span style="margin-left:auto">条件 1/4</span>
+                </div>
+                              </div>
+            </div>
+          </div>
+
+          <div class="sec" style="margin-top:18px"><h2>工单</h2><span class="n">2 张</span>
+            <span class="r"><span class="stage-label">她派、她做</span></span>
+          </div>
+          <div class="card">
+            <div class="grow-row">
+              <span class="ico"><svg class="i"><use href="#i-ticket"/></svg></span>
+              <div>
+                <h3>T-2417 日报 worker 改读时区</h3>
+                <div class="sub">
+                  <span class="st">等回执</span><span>派于 21:02</span><span>·</span><span>归属 她</span>
+                </div>
+              </div>
+            </div>
+            <div class="grow-row">
+              <span class="ico"><svg class="i"><use href="#i-ticket"/></svg></span>
+              <div>
+                <h3>T-2411 daily 三处占位空态收口</h3>
+                <div class="sub">
+                  <span class="st st--done">已完成</span><span>11-25 18:30</span><span>·</span><span>归属 她</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sec" style="margin-top:18px"><h2>执行 · 回执</h2>
+            <span class="r"><span class="stage-label">只读</span></span>
+          </div>
+          <div class="card">
+            <div class="crow">
+              <svg class="i"><use href="#i-clock"/></svg>
+              <h4>T-2417 第 2 次，21:20 起在跑</h4>
+              <span class="m">执行 · 19 分钟</span>
+            </div>
+            <div class="crow">
+              <svg class="i"><use href="#i-check"/></svg>
+              <h4>18:30 成功，T-2411 改了 3 个文件</h4>
+              <span class="m">回执 · 4 条</span>
+            </div>
+            <div class="crow">
+              <svg class="i"><use href="#i-warn"/></svg>
+              <h4>20:41 失败一次：截图脚本超时</h4>
+              <span class="m">执行 · G-8</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="pane pane--read">
+          <div class="det">
+            <div class="det-h">
+              <button class="btn back" type="button"><svg class="i"><use href="#i-back"/></svg>返回</button>
+              <span class="k">G-8</span>
+            </div>
+            <h2>把 daily 的三层纸色并成一套 token</h2>
+            <div class="meta">
+              <span class="st st--run">进行中</span><span>到期 11-28</span><span>·</span><span>归属 我</span><span>·</span><span>11-21 立</span>
+            </div>
+            <h3>成功条件 3/5</h3>
+            <ul class="conds">
+              <li data-on><span class="box" data-on><svg class="i"><use href="#i-check"/></svg></span><span class="t">纸色进 :root，页面里不再出现十六进制</span></li>
+              <li data-on><span class="box" data-on><svg class="i"><use href="#i-check"/></svg></span><span class="t">面板块只有一层灰，卡只有一层白</span></li>
+              <li data-on><span class="box" data-on><svg class="i"><use href="#i-check"/></svg></span><span class="t">对话正文在白底上过 4.5:1</span></li>
+              <li><span class="box"></span><span class="t">读盘中、空态、源告警用同一层纸</span></li>
+              <li><span class="box"></span><span class="t">1440 与 1280 两档截图对得上</span></li>
+            </ul>
+            <h3>关联</h3>
+            <dl class="kv">
+              <dt>任务</dt><dd><b>3 条</b>，其中 2 条今天到期</dd>
+              <dt>工单</dt><dd>T-2409 已完成；T-2417 在跑</dd>
+              <dt>最近</dt><dd>20:41 失败一次：截图脚本超时，她重排到 21:20</dd>
+              <dt>根据</dt><dd>TODOLIST 09:12 那条，加上你在 11-20 说的「页面上别再有第三种灰」。</dd>
+            </dl>
+            <div class="quote">「页面上别再有第三种灰。」<time>你 · 11-20 22:47</time></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 任务 ──────────────────────────────────────────────── -->
+    <section class="stage" data-stage="task">
+      <div class="stage-bar">
+        <span class="stage-label">任务 · <b>5 条在列</b></span>
+        <span class="grow"></span>
+        <span class="ran">2 条今天到期</span>
+        <button class="btn btn--line btn--xs" type="button">按到期</button>
+        <button class="btn btn--line btn--xs" type="button">只看我</button>
+        <button class="btn btn--line btn--xs" type="button"><svg class="i"><use href="#i-refresh"/></svg>刷新</button>
+      </div>
+      <div class="stage-body">
+        <div class="pane pane--table">
+          <div class="sec"><h2>任务</h2><span class="n">5 条</span>
+            <span class="r"><span class="stage-label">标题 · 状态 · 到期 · 归属</span></span>
+          </div>
+          <div class="card">
+            <table class="tbl">
+              <thead>
+                <tr><th>标题</th><th>状态</th><th>到期</th><th>归属</th></tr>
+              </thead>
+              <tbody>
+                <tr class="sel"><td>给 Verge 的转发答复</td><td><span class="st">待办</span></td><td class="num">11-27</td><td class="dim">我</td></tr>
+                <tr><td>补 16:00 评测会纪要</td><td><span class="st">待办</span></td><td class="num">今天</td><td class="dim">我</td></tr>
+                <tr><td>把三层纸色并成一套 token</td><td><span class="st">进行中</span></td><td class="num">今天</td><td class="dim">我</td></tr>
+                <tr><td>日报 worker 改读时区</td><td><span class="st">进行中</span></td><td class="num">11-26</td><td class="dim">她</td></tr>
+                <tr><td>daily 三处占位空态收口</td><td><span class="st st--done">完成</span></td><td class="num">11-25</td><td class="dim">她</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="note note--quiet">
+            <svg class="i"><use href="#i-check"/></svg>
+            <span>她做的两条都带工单号，点开能回到那张工单的执行与回执。</span>
+          </p>
+        </div>
+
+        <div class="pane pane--read">
+          <div class="det">
+            <div class="det-h">
+              <button class="btn back" type="button"><svg class="i"><use href="#i-back"/></svg>返回</button>
+              <span class="k">任务</span>
+            </div>
+            <h2>给 Verge 的转发答复</h2>
+            <div class="meta"><span class="st">待办</span><span>到期 11-27</span><span>·</span><span>归属 我</span><span>·</span><span>11-25 21:08 建</span></div>
+            <h3>从哪来</h3>
+            <div class="quote">「Verge 那封先别动，答复口径等法务。」<time>你 · 21:08</time></div>
+            <h3>卡在哪</h3>
+            <dl class="kv">
+              <dt>等</dt><dd>法务的口径。她说今天下班前给，Gmail 15:40 之后没有新邮件。</dd>
+              <dt>截止</dt><dd><b>11-27</b>。她 21:09 把这条从 11-28 改了过来，原来的日期算错了。</dd>
+              <dt>关联</dt><dd>没有关联目标。要的话可以从这条立一个。</dd>
+              <dt>依据</dt><dd>Gmail · 11-25 15:40 · 对方原话是 by Friday</dd>
+            </dl>
+            <h3>她做过的</h3>
+            <ul class="conds">
+              <li data-on><span class="box" data-on><svg class="i"><use href="#i-check"/></svg></span><span class="t">把到期从 11-28 改成 11-27</span></li>
+              <li data-on><span class="box" data-on><svg class="i"><use href="#i-check"/></svg></span><span class="t">21:12 在悄悄话里认了这次读错</span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── 悄悄话 ─────────────────────────────────────────────── -->
+    <section class="stage" data-stage="whisper">
+      <div class="stage-bar">
+        <span class="stage-label">悄悄话 · <b>3 条等你决定</b></span>
+        <span class="grow"></span>
+        <span class="ran">永久忽略的 2 条不再提</span>
+        <button class="btn btn--line btn--xs" type="button"><svg class="i"><use href="#i-refresh"/></svg>刷新</button>
+      </div>
+      <div class="stage-body">
+        <div class="pane pane--wh">
+          <div class="sec"><h2>她注意到的</h2><span class="n">3 条</span>
+            <span class="r"><span class="stage-label">接受会派工单</span></span>
+          </div>
+          <div class="card">
+            <div class="wh" data-wh>
+              <div class="wh-top"><span class="type">修正</span><span>·</span><span>我判断错的地方</span><time>21:12</time></div>
+              <h3>我把答复截止读成了 11-28</h3>
+              <p>实际是 11-27。15:40 那封写的是 by Friday，我按本地时间往回算错了一天。台账已经改了，这条留个记录。</p>
+              <div class="wh-act">
+                <button class="ev" type="button" data-ev>依据 2 条<svg class="i"><use href="#i-chev"/></svg></button>
+                <span class="gap"></span>
+                <button class="btn btn--line btn--xs" type="button" data-do="accept">接受</button>
+                <button class="btn btn--xs" type="button" data-do="ignore">忽略</button>
+              </div>
+              <div class="ev-list" hidden>
+                <div class="ev-item"><span class="k">Gmail</span><span class="v"><b>11-25 15:40</b> · 正文第 2 段「by Friday, before the review」</span></div>
+                <div class="ev-item"><span class="k">TODOLIST</span><span class="v">原到期 <b>11-28</b>，21:09 改成 11-27</span></div>
+              </div>
+              <div class="wh-result" hidden></div>
+            </div>
+
+            <div class="wh" data-wh>
+              <div class="wh-top"><span class="type">观察</span><span>·</span><span>重复的动作</span><time>21:09</time></div>
+              <h3>你连续三天在 23:00 后改同一份文档</h3>
+              <p>都是 daily 的 index.html。不是要你早睡——这三天的改动里有两处互相抵消，明晚还会再改一遍。</p>
+              <div class="wh-act">
+                <button class="ev" type="button" data-ev>依据 3 条<svg class="i"><use href="#i-chev"/></svg></button>
+                <span class="gap"></span>
+                <button class="btn btn--line btn--xs" type="button" data-do="accept">接受</button>
+                <button class="btn btn--xs" type="button" data-do="ignore">忽略</button>
+              </div>
+              <div class="ev-list" hidden>
+                <div class="ev-item"><span class="k">11-23</span><span class="v">23:41 改回 <span class="mono">--paper</span> 的明度</span></div>
+                <div class="ev-item"><span class="k">11-24</span><span class="v">23:58 又把同一处的边改成 20%</span></div>
+                <div class="ev-item"><span class="k">11-25</span><span class="v">23:12 前又改了一次，方向回到 11-23</span></div>
+              </div>
+              <div class="wh-result" hidden></div>
+            </div>
+
+            <div class="wh" data-wh>
+              <div class="wh-top"><span class="type">建议</span><span>·</span><span>同义的两条</span><time>20:58</time></div>
+              <h3>TODOLIST 里两条其实是一条</h3>
+              <p>「三层纸色并成 token」和「收敛卡片明度」说的是同一件事。想合成一条，合并后到期还是今天。</p>
+              <div class="wh-act">
+                <button class="ev" type="button" data-ev>依据 2 条<svg class="i"><use href="#i-chev"/></svg></button>
+                <span class="gap"></span>
+                <button class="btn btn--line btn--xs" type="button" data-do="accept">接受</button>
+                <button class="btn btn--xs" type="button" data-do="ignore">忽略</button>
+              </div>
+              <div class="ev-list" hidden>
+                <div class="ev-item"><span class="k">TODOLIST</span><span class="v">09:12「三层纸色并成 token」</span></div>
+                <div class="ev-item"><span class="k">TODOLIST</span><span class="v">18:04「收敛卡片明度，别再出现第四种灰」</span></div>
+              </div>
+              <div class="wh-result" hidden></div>
+            </div>
+          </div>
+          <p class="note note--quiet">
+            <svg class="i"><use href="#i-spark"/></svg>
+            <span>她只在这三种地方写悄悄话：重复的动作、错过的截止、她判断错的地方。</span>
+          </p>
+        </div>
+
+        <div class="pane pane--read">
+          <div class="sec"><h2>依据</h2><span class="n">3 条</span>
+            <span class="r"><span class="stage-label">从 Gmail 与 TODOLIST</span></span>
+          </div>
+          <div class="card" style="padding:0 4px">
+            <div class="ev-item" style="padding:10px 10px"><span class="k">Gmail</span><span class="v"><b>11-25 15:40</b> · 第 2 段「by Friday, before the review」<br><span class="mono">msg 18f2c</span></span></div>
+            <div class="ev-item" style="padding:10px 10px"><span class="k">TODOLIST</span><span class="v">原到期 11-28，21:09 改成 11-27</span></div>
+            <div class="ev-item" style="padding:10px 10px"><span class="k">会话</span><span class="v">21:08 你说「答复口径等法务」，她没有第二封邮件可读</span></div>
+          </div>
+
+          <div class="sec" style="margin-top:18px"><h2>她按什么写</h2>
+            <span class="r"><span class="stage-label">三条规则</span></span>
+          </div>
+          <div class="card" style="padding:2px 14px">
+            <ol class="rule-list">
+              <li>只在你可能改主意的地方写。已经定死的事不写。</li>
+              <li>每条必须带依据；没有依据就不写。</li>
+              <li>你不决定，就一直留在这里。永久忽略之后不再提。</li>
+            </ol>
+          </div>
+
+          <div class="sec" style="margin-top:18px"><h2>最近处理</h2>
+            <span class="r"><span class="stage-label">2 条</span></span>
+          </div>
+          <div class="card">
+            <div class="crow">
+              <svg class="i"><use href="#i-check"/></svg>
+              <h4>接受：给日报加一条时区自检</h4>
+              <span class="m">11-25 18:30</span>
+            </div>
+            <div class="crow">
+              <svg class="i"><use href="#i-close"/></svg>
+              <h4>永久忽略：把简报改成每周一次</h4>
+              <span class="m">11-24 09:12</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    </div>
+  </section>
+</div>
+<script>
+/* 页签 = 镜头：只换台账里的内容，不换骨架。 */
+const tabs = [...document.querySelectorAll('.tab')];
+const stages = [...document.querySelectorAll('.stage')];
+function lens(id) {
+  for (const t of tabs) t.setAttribute('aria-selected', String(t.dataset.tab === id));
+  for (const s of stages) s.toggleAttribute('data-on', s.dataset.stage === id);
+}
+for (const t of tabs) t.addEventListener('click', () => lens(t.dataset.tab));
+
+/* 区块头同一条语法：折叠/展开，箭头在同一个位置。 */
+for (const t of document.querySelectorAll('.sec .tog')) {
+  const card = document.getElementById(t.getAttribute('aria-controls'));
+  if (!card) continue;
+  t.addEventListener('click', () => {
+    const open = t.getAttribute('aria-expanded') === 'true';
+    t.setAttribute('aria-expanded', String(!open));
+    card.hidden = open;
+  });
+}
+
+/* 输入条聚焦时点阵亮一点——全页唯一的动效。 */
+const composer = document.getElementById('composer');
+const say = document.getElementById('say');
+say.addEventListener('focus', () => { composer.dataset.focus = 'on'; });
+say.addEventListener('blur', () => { composer.dataset.focus = 'off'; });
+
+/* 悄悄话：依据就地展开；接受/忽略当场给结果，页签计数跟着减。 */
+const badge = document.querySelector('.tab[data-tab="whisper"] .cnt');
+for (const wh of document.querySelectorAll('[data-wh]')) {
+  const ev = wh.querySelector('[data-ev]');
+  const list = wh.querySelector('.ev-list');
+  const out = wh.querySelector('.wh-result');
+  ev.addEventListener('click', () => {
+    list.hidden = !list.hidden;
+    ev.setAttribute('aria-expanded', String(!list.hidden));
+  });
+  for (const b of wh.querySelectorAll('[data-do]')) {
+    b.addEventListener('click', () => {
+      const accept = b.dataset.do === 'accept';
+      wh.dataset.decision = b.dataset.do;
+      for (const x of wh.querySelectorAll('[data-do]')) x.disabled = true;
+      out.hidden = false;
+      out.dataset.tone = accept ? '' : 'mute';
+      out.textContent = accept ? '已接受，派了工单 T-2419。' : '已忽略这一条。再点一次才是永久忽略。';
+      const left = document.querySelectorAll('[data-wh]:not([data-decision])').length;
+      badge.textContent = String(left);
+      badge.style.display = left === 0 ? 'none' : '';
+    });
+  }
+}
+
+/* 会话停在最新一条。 */
+const thread = document.getElementById('thread');
+thread.scrollTop = thread.scrollHeight;
+</script>
+</body>
+</html>

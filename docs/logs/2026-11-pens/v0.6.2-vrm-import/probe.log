@@ -1,0 +1,9 @@
+STEP default-character "local-mwrcxdtr-7us7ra"
+STEP local-vrm-before 2
+STEP drawer-open {"importButton":true}
+STEP file-chosen "C:\\Users\\Administrator\\Desktop\\diva-dsh\\.workspace\\pens\\apps\\diva-vidol\\public\\assets\\agents\\vidol-agent-klee\\model.vrm"
+STEP local-vrm-count-after-import 3
+STEP drawer-shows-local true
+STEP viewer-loaded "local-mwrczubn-o9z8q7"
+STEP reload-still-local "local-mwrczubn-o9z8q7"
+STEP done true

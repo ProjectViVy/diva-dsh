@@ -1,0 +1,30 @@
+[
+  {
+    "file": "stitch.png",
+    "width": 528,
+    "height": 380,
+    "columns": 1,
+    "items": [
+      {
+        "naturalWidth": 1440,
+        "naturalHeight": 900,
+        "scale": 0.333,
+        "renderScale": 0.333,
+        "sourceCrop": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 899.9999999999999
+        },
+        "width": 480,
+        "height": 300,
+        "labelHeight": 32,
+        "x": 24,
+        "y": 24,
+        "label": "1440 → 480",
+        "labelY": 332
+      }
+    ],
+    "issues": []
+  }
+]

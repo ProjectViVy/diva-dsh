@@ -1,0 +1,1 @@
+修改 scripts/dev.mjs，新增 scripts/lib/dev-processes.mjs 和 tests/dev-processes.test.mjs，无依赖变化。Windows 上用 CIM 识别进程归属，再按 PID 停进程树。

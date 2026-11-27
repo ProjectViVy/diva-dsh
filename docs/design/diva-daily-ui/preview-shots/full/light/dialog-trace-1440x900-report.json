@@ -1,0 +1,29 @@
+[
+  {
+    "file": "page.png",
+    "state": null,
+    "size": "1440x900",
+    "zoom": 1,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": [
+      {
+        "rule": "smallText",
+        "label": "文字小于 11px",
+        "count": 1,
+        "examples": [
+          "kbd.kbd-hint「⌘K」（10.5px）"
+        ]
+      },
+      {
+        "rule": "contrastLow",
+        "label": "文字对比度不达标（正文低于 3:1，大字低于 2.5:1）",
+        "count": 2,
+        "examples": [
+          "span.dl-trace-ref-label「她提过「验证先别写」」（2.92:1）",
+          "span.dl-trace-ref-label「来源：口头」（2.92:1）"
+        ]
+      }
+    ]
+  }
+]

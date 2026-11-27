@@ -1,0 +1,1 @@
+Get-NetTCPConnection 确认127.0.0.1:7892监听，所属hongmoCore.exe。curl显式指定该HTTP代理访问https://www.google.com/generate_204，返回HTTP204。配置后proxy status确认configured=http://127.0.0.1:7892、needs_restart=false、launched=null。未启动DIVA，未声称验证了宿主模型请求。

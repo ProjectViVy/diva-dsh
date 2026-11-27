@@ -1,0 +1,2 @@
+node --check scripts/dev.mjs、node --test tests/dev-processes.test.mjs 和 git diff --check 通过。真实连续启动两次，第二次停止 PID 33888，新启动器 PID 35112，新宿主 PID 5200，欢迎画面显示 http://127.0.0.1:3082，HTTP 返回认证入口 401。首次实测发现 Windows taskkill 返回后端口短暂保留，已加入释放等待并重新验证。未做全量回归及非 Windows 前台替换验证。
+欢迎画面顺序修复：同时读取宿主与监听器 stdout/stderr，等待实际面板地址和 Vite 首轮 built in 标志，日志空闲 1 秒后显示一次。隔离逻辑检查覆盖地址先到、插件 Rebuilt 不触发、尾日志推迟、重复回调只显示一次。真实重启日志 .artifacts/dev-welcome-last.out.log 第 1603 行 built in 3439ms，第 1611 行欢迎画面，第 1612 行实际地址。后续源码更新和运行日志仍持续输出。

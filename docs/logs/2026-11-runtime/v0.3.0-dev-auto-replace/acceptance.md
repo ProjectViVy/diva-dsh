@@ -1,0 +1,1 @@
+重复执行 just dev 或 just dev --skip-build，旧宿主与其开发监听树退出，新宿主启动并输出欢迎画面。其他仓库和其他 profile 的进程保持运行。
