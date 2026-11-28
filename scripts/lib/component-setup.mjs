@@ -130,6 +130,11 @@ export function componentPackages(root) {
     ['dsh-skin-manager', join(root, 'plugins', 'dsh-skin-manager')],
     ['dsh-vivy-tone', join(root, 'plugins', 'dsh-vivy-tone')],
     ['dsh-daily', join(root, 'plugins', 'dsh-daily')],
+    ['dsh-widgets', join(root, 'plugins', 'dsh-widgets')],
+    /* 2026-11-27 上游新增的两个插件（diva/main）：个人助手与「技能与连接器」。
+       它们此前只装在部署副本里，主仓没有——「唯一真相」的要求就是把这些接线搬回来。 */
+    ['dsh-connectors', join(root, 'plugins', 'dsh-connectors')],
+    ['dsh-assistant', join(root, 'plugins', 'dsh-assistant')],
     ['dsh-ui-scope', join(root, 'plugins', 'dsh-ui-scope')],
     ['dsh-superagent-reset', join(root, 'plugins', 'dsh-superagent-reset')],
   ]

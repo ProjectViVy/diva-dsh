@@ -20,12 +20,23 @@ function patchedManifest() {
   }
   return manifest
 }
+/* 校验「生成补丁仍然是按当前源文件做的」。
+ *
+ * 早先这里对 `source`（即 nextLoad 交回来的内容）算哈希。在 `SURFCORE_COMPONENT_SPLIT=1`
+ * 的进程里，nextLoad 对**已经注册过生成的路径**回来的就是生成后的内容，不是源文件——
+ * 于是「源文件哈希」永远对不上，报的还是一个看不懂的 SURFCORE_PATCH_DRIFT
+ * （found 值实际是生成文件的哈希）。清单里存的是 sourceSha256，所以校验必须读**磁盘上的源文件**，
+ * 这才是「源有没有被改过」这个问题的正确答案；生成文件的内容对不对由 outputSha256 管。 */
 function assertFreshPatch(relativeFile, source) {
   const built = patchedManifest()
   if (!built) throw new Error(`SURFCORE_PATCH_DRIFT: ${relativeFile} has generated patches but no patched-manifest.json. Run npm run setup:components.`)
   const entry = built.files?.find(item => item.path === relativeFile.replaceAll('\\', '/'))
   if (!entry) throw new Error(`SURFCORE_PATCH_DRIFT: ${relativeFile} is not listed in patched-manifest.json. Run npm run setup:components.`)
-  const actual = createHash('sha256').update(source).digest('hex')
+  const onDisk = `${join(sourceRoot, entry.path)}`
+  let origin
+  try { origin = readFileSync(onDisk, 'utf8') }
+  catch { origin = source }
+  const actual = createHash('sha256').update(origin).digest('hex')
   if (actual !== entry.sourceSha256) {
     throw new Error(`SURFCORE_PATCH_DRIFT: ${relativeFile} changed after the component patches were built (expected ${entry.sourceSha256}, found ${actual}). Run npm run setup:components.`)
   }

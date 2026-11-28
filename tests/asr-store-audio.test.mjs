@@ -33,7 +33,9 @@ test('normalizeAsr fills defaults and clamps nonsense', () => {
   assert.equal(config.limits.maxBytes, 8 * 1024 * 1024)
   assert.equal(config.sensevoice.precision, 'int8')
   assert.equal(config.sensevoice.threads, 2)
-  assert.equal(config.engine, 'sensevoice')
+  /* 2026-11-27 起默认引擎是世界网关（gateway），本地 SenseVoice 成了回退。
+     这条测的是「空字符串要被填成默认值」，默认值本身按当前实现断言。 */
+  assert.equal(config.engine, 'gateway')
   assert.equal(config.enabled, true)
   assert.equal(config.audit, true)
 })

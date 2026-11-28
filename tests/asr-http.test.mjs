@@ -175,12 +175,14 @@ test('the internal handler answers the component surface', async t => {
   assert.equal(health.ok, true)
   assert.equal(health.ready, true)
   const catalog = await handle({ method: 'GET', path: '/catalog', query: new URLSearchParams(), body: {} })
-  assert.equal(catalog.engine, 'sensevoice')
+  assert.equal(catalog.engine, 'gateway')
   const rules = await handle({ method: 'POST', path: '/rules', query: new URLSearchParams(), body: { ui: { language: 'zh' } } })
   assert.equal(rules.ui.language, 'zh')
   const progress = await handle({ method: 'GET', path: '/progress', query: new URLSearchParams(), body: {} })
   assert.equal(progress.ok, true)
   const status = await handle({ method: 'GET', path: '/status', query: new URLSearchParams(), body: {} })
+  /* catalog.engine 是**配置里的默认引擎**（gateway），status.engine 是**实际用到的**
+     引擎——这个 fixture 只注册了本地桩，所以 status 报 sensevoice。两者不是同一个口径。 */
   assert.equal(status.engine, 'sensevoice')
 
   const file = join(dir, 'internal.wav')

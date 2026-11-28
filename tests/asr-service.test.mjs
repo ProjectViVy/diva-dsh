@@ -56,14 +56,14 @@ test('catalog and rules describe what the panel needs', t => {
   const { service } = make(t)
   const catalog = service.catalog()
   assert.equal(catalog.ok, true)
-  assert.equal(catalog.engine, 'sensevoice')
+  assert.equal(catalog.engine, 'gateway')
   assert.equal(catalog.engines[0].id, 'sensevoice')
   assert.equal(catalog.engines[0].ready, true)
   assert.equal(catalog.limits.maxSeconds, 120)
   assert.equal(catalog.language, 'auto')
   const rules = service.rules()
   assert.equal(rules.enabled, true)
-  assert.equal(rules.engine, 'sensevoice')
+  assert.equal(rules.engine, 'gateway')
   assert.equal(typeof rules.routes.stateDir, 'string')
 })
 
@@ -73,7 +73,7 @@ test('saveRules persists and rejects an engine that does not exist', t => {
   assert.equal(saved.limits.maxSeconds, 45)
   assert.equal(configStore.get().ui.language, 'zh')
   assert.throws(() => service.saveRules({ engine: 'whisper' }), UnknownEngineError)
-  assert.equal(configStore.get().engine, 'sensevoice')
+  assert.equal(configStore.get().engine, 'gateway')
 })
 
 test('transcribe returns text, records an audit row and reuses the cache', async t => {
@@ -186,12 +186,14 @@ test('prepare is idempotent from the caller view and reports progress state', as
 })
 
 test('self-check reports each stage and refuses to claim success without a model', async t => {
-  const ready = make(t)
+  /* 显式把引擎设成这个 fixture 注册的本地桩：默认引擎已改成 gateway，
+     而这里没有网关，config 段会因「解析不到 gateway」先红，测不到 model 段。 */
+  const ready = make(t, { config: { engine: 'sensevoice' } })
   const ok = await ready.service.selfCheck()
   assert.equal(ok.ok, true)
   assert.deepEqual(ok.stages.map(stage => stage.id), ['config', 'state-dir', 'model', 'worker', 'inference'])
 
-  const missing = make(t, { engine: fakeEngine({ ready: false }) })
+  const missing = make(t, { engine: fakeEngine({ ready: false }), config: { engine: 'sensevoice' } })
   const bad = await missing.service.selfCheck()
   assert.equal(bad.ok, false)
   const model = bad.stages.find(stage => stage.id === 'model')
@@ -204,6 +206,9 @@ test('status exposes budget, cache size and the newest audit rows', async t => {
   const { service } = make(t)
   await service.transcribe({ audio: silentWave(0.3).toString('base64') })
   const status = service.status()
+  /* 这个 fixture 只注册了本地桩引擎、没有网关，所以 transcribe 走的是本地回退，
+     status.engine 报的是**实际用到的**引擎（sensevoice），不是配置里的默认值。
+     这正是「默认 gateway、网关不可用就回退」这条设计的可观测面。 */
   assert.equal(status.engine, 'sensevoice')
   assert.equal(status.cache.entries, 1)
   assert.equal(status.budget.inHour, 1)

@@ -79,3 +79,12 @@
 [submodule "plugins/dsh-ui-scope"]
 	path = plugins/dsh-ui-scope
 	url = https://github.com/vivy-dsh/dsh-ui-scope.git
+[submodule "plugins/dsh-widgets"]
+	path = plugins/dsh-widgets
+	url = https://github.com/vivy-dsh/dsh-widgets.git
+[submodule "plugins/dsh-assistant"]
+	path = plugins/dsh-assistant
+	url = https://github.com/vivy-dsh/dsh-assistant.git
+[submodule "plugins/dsh-connectors"]
+	path = plugins/dsh-connectors
+	url = https://github.com/vivy-dsh/dsh-connectors.git

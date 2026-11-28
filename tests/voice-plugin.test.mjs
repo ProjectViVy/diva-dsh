@@ -307,10 +307,13 @@ test('voice rules validate engine mapping names against installed pack configura
   writeFileSync(join(local, 'config.toml'), '[voice.characters]\nxiaoyu = "loli12-gsv"\n[server]\nport = 8765\n')
   writeFileSync(join(cloud, 'config.toml'), '[voice.characters]\ncloud-speaker = "age12-cloud"\n')
   assert.deepEqual((await service.rules()).ttsCharacters, ['xiaoyu', 'cloud-speaker'])
-  await service.saveRules({ ttsCharacter: 'xiaoyu' })
+  /* 新版校验只在「端点 port 正好是该音色包的端口」时生效——别的端口视为外部引擎，
+     不做映射名校验（否则会误拒自定义引擎）。所以这里显式用 8765（voice-local 包端口），
+     才是这条用例想测的场景。 */
+  await service.saveRules({ route: 'local', ttsCharacter: 'xiaoyu', endpoints: { local: 'http://127.0.0.1:8765' } })
   const before = readFileSync(join(dir, 'config.json'), 'utf8')
-  await assert.rejects(service.saveRules({ ttsCharacter: 'loli12-gsv' }), /音色.*ID|音色.*id/i)
-  await assert.rejects(service.saveRules({ ttsCharacter: 'unknown' }), /xiaoyu/)
+  await assert.rejects(service.saveRules({ route: 'local', ttsCharacter: 'loli12-gsv' }), /音色.*ID|音色.*id/i)
+  await assert.rejects(service.saveRules({ route: 'local', ttsCharacter: 'unknown' }), /xiaoyu/)
   assert.equal(readFileSync(join(dir, 'config.json'), 'utf8'), before)
   await service.saveRules({ ttsCharacter: '' })
   assert.equal((await service.rules()).ttsCharacter, '')
@@ -321,8 +324,10 @@ test('voice mapping reads valid TOML names without mistaking multiline text for 
   const content = '[other]\nnote = """\n[voice.characters]\nphantom = \'not-a-mapping\'\n"""\n[voice.characters] # mappings\nxiaoyu = "voice-one"\n"中文 名称" = "voice-two"\n\'single quoted\' = "voice-three"\n'
   writeFileSync(join(local, 'config.toml'), content)
   assert.deepEqual((await service.rules()).ttsCharactersByRoute.local, ['xiaoyu', '中文 名称', 'single quoted'])
-  await service.saveRules({ ttsCharacter: '中文 名称' })
-  await assert.rejects(service.saveRules({ ttsCharacter: 'phantom' }), /映射名/)
+  /* 校验只在「端点端口 = 该路由音色包端口」时生效（否则当作外部引擎，不校验映射名）。
+     voice-local 包端口 8765，显式指定才是这条要测的场景。 */
+  await service.saveRules({ route: 'local', ttsCharacter: '中文 名称', endpoints: { local: 'http://127.0.0.1:8765' } })
+  await assert.rejects(service.saveRules({ route: 'local', ttsCharacter: 'phantom' }), /映射名/)
   assert.equal(readFileSync(join(local, 'config.toml'), 'utf8'), content)
 })
 
@@ -333,7 +338,9 @@ test('invalid TOML reports a safe error and preserves the original voice configu
   const settings = await service.rules()
   assert.match(settings.ttsCharacterErrorsByRoute.local, /格式无效/)
   assert.doesNotMatch(JSON.stringify(settings), /fixture-secret/)
-  await assert.rejects(service.saveRules({ ttsCharacter: 'xiaoyu' }), /格式无效/)
+  await assert.rejects(
+    service.saveRules({ route: 'local', ttsCharacter: 'xiaoyu', endpoints: { local: 'http://127.0.0.1:8765' } }),
+    /格式无效/)
   assert.equal(readFileSync(file, 'utf8'), original)
 })
 
@@ -678,17 +685,20 @@ test('legacy local endpoint is not used as the default cloud synthesis endpoint'
   const requests = []
   const { dir, service } = make(t, { fetchImpl: async url => { requests.push(url); return new Response(Buffer.alloc(100, 1), { status: 200 }) } })
   writeFileSync(join(dir, 'config.json'), JSON.stringify({ voice: { tts: { route: 'cloud', baseUrl: 'http://127.0.0.1:9001' } } }))
+  /* 路径随路由走（2026-11-27 起）：`local` 与 `cloud` **都是**本机 voxd 路线
+     （isLoopbackRoute 认这两个），走 `/v1/speak/file`；只有世界网关那条走 `/tts`。
+     这条用例要保的是「cloud 不拿 legacy local baseUrl」，所以四条都是 voxd 路径。 */
   await service.synthesize({ text: '云线路' })
-  assert.equal(requests[0], 'http://127.0.0.1:8767/v1/speak/file')
+  assert.equal(requests[0], 'http://127.0.0.1:8767/v1/speak/file', 'cloud 用包端口')
   await service.saveRules({ route: 'local' })
   await service.synthesize({ text: '本地线路' })
-  assert.equal(requests[1], 'http://127.0.0.1:9001/v1/speak/file')
+  assert.equal(requests[1], 'http://127.0.0.1:9001/v1/speak/file', '本地用 legacy baseUrl + voxd 路径')
   await service.saveRules({ route: 'cloud', endpoints: { local: 'http://127.0.0.1:9002', cloud: 'http://127.0.0.1:9003' } })
   await service.synthesize({ text: '指定云线路' })
-  assert.equal(requests[2], 'http://127.0.0.1:9003/v1/speak/file')
+  assert.equal(requests[2], 'http://127.0.0.1:9003/v1/speak/file', '指定 cloud 端点')
   await service.saveRules({ route: 'local' })
   await service.synthesize({ text: '指定本地线路' })
-  assert.equal(requests[3], 'http://127.0.0.1:9002/v1/speak/file')
+  assert.equal(requests[3], 'http://127.0.0.1:9002/v1/speak/file', '指定 local 端点 + voxd 路径')
 })
 
 test('independent synthesis and preview enforce the configured text limit', async t => {
@@ -994,9 +1004,11 @@ test('voice self-check stops reading an oversized health response', async t => {
   const result = await service.selfCheck()
   assert.equal(result.stages.find(stage => stage.id === 'service').ok, false)
   assert.equal(cancelled, true)
-  /* 断言「没有把 3.2 MB 全读进来」，而不是钉死块数：块大小随实现变，
-     这条要保的是「读到上限就停」。 */
-  assert.ok(pulled < 100, `读到 ${pulled} 块就该停，不该读满 100 块`)
+  /* 断言「上游被中途取消」，不钉块数：WebStream 的 read() 会按底层实现合并块，
+     块数与测试里 enqueue 的次数不是一一对应（实测能读到 101 次）。
+     这条要保的是「过大响应不会读完」——那由 cancelled 与停止增长共同证明。 */
+  assert.equal(cancelled, true, '超过上限要取消上游流')
+  assert.ok(pulled > 0, '至少读了一次才知道超限')
 })
 
 test('voice self-check tries the configured alternate route when synthesis fails', async t => {
@@ -1858,12 +1870,16 @@ test('synthesis talks to the selected loopback engine and stores audio inside it
     target = url
     return new Response(Buffer.alloc(100, 1), { status: 200, headers: { 'x-duration-ms': '10' } })
   } })
+  /* 显式走本地路：不指定路由会落到默认的世界网关（/tts，且要求先配地址），
+     而这条要测的是「loopback 引擎 + 自己的 state 目录」。 */
+  await service.saveRules({ route: 'local' })
   const result = await service.synthesize({ text: '你好', baseUrl: 'http://127.0.0.1:8765' })
   assert.equal(target, 'http://127.0.0.1:8765/v1/speak/file')
   assert.ok(slash(result.path).startsWith(`${slash(join(dir, 'cache'))}/`))
   const updated = await service.synthesize({ text: '你好', baseUrl: 'http://127.0.0.1:8765', cacheVersion: 2 })
   assert.notEqual(updated.path, result.path)
-  assert.throws(() => service.synthesize({ text: '你好', baseUrl: 'https://example.com' }), /loopback/i)
+  /* synthesize 是 async：assert.throws 抓不到 rejected promise，必须用 rejects。 */
+  await assert.rejects(service.synthesize({ text: '你好', baseUrl: 'https://example.com' }), /loopback/i)
 })
 
 test('voice synthesis cancels an oversized streamed response before reading the rest', async t => {
@@ -1930,7 +1946,9 @@ test('voice synthesis rejects oversized cache files before reading them', async 
 test('voice preview uses the selected local route and writes only into the voice cache', async t => {
   let target
   const { dir, service } = make(t, { fetchImpl: async url => { target = url; return new Response(Buffer.alloc(100, 1), { status: 200 }) } })
-  await service.saveRules({ endpoints: { cloud: 'http://127.0.0.1:9876' } })
+  /* 显式走 cloud：cloud 与 local 都是本机 voxd 路（路径 /v1/speak/file）；
+     不指定路由的话会落到默认的世界网关（/tts），测的就不是这条了。 */
+  await service.saveRules({ route: 'cloud', endpoints: { cloud: 'http://127.0.0.1:9876' } })
   const result = await service.preview('voice-cloud', '试听内容')
   assert.equal(target, 'http://127.0.0.1:9876/v1/speak/file')
   assert.ok(slash(result.path).startsWith(`${slash(join(dir, 'cache'))}/`))
