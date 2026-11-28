@@ -49,9 +49,32 @@
   「个人助手 / 技能与连接器 / 上下文洞察」，**没有小组件**，无控制台错误、无横向溢出。
   3082 全程未动（前后都 401），验证后实例已停、临时截图已删。
 
-## 五、留给下一步的事
+## 五、3082 切换与真机验收（2026-11-29 05:3x）
 
-1. 3082 仍在跑旧代码，需要 `npm run stop && npm start` 才会看到侧栏变化；
+主人第一次 `npm run restart` **没有真正切换**：PID 28081 的 `lsof -d cwd` 仍指向
+`.artifacts/upstream-checkout`，26 个打开的文件全在副本里。原因正是 `DV-SETUP-002`——
+`stop` 只按控制记录杀进程，那个实例不是它启的所以没杀掉，`start` 见端口有人应答就直接复用。
+
+**教训：`npm run status` 报的 `cwd` 是脚本里的常量 `ROOT`，不是进程真实位置，不能用它判断跑的是哪份代码。**
+要判断必须看 `lsof -p <pid> -a -d cwd`。
+
+主人在终端手动交接杀进程后（新 PID 29346），实测：
+
+| 项 | 结果 |
+| --- | --- |
+| 进程 cwd | `/…/dsh-superagent-template`（主仓） |
+| 引用副本的文件 | **0**（切之前是 26） |
+| 引用主仓的文件 | 27 |
+| 用的 DSH_HOME | 主仓 `.artifacts/dsh-home` |
+| profile bundles | **27**，`dsh-widgets` 不在，assistant/connectors 在 |
+| `manually_stopped` | false（此前一直是 true 的残留） |
+
+真机截图（`evidence/`）：展开态侧栏 `VIVY工具` 下只剩「个人助手 / 技能与连接器 / 上下文洞察」；
+收起态点工具文件夹弹出的卡里同样**没有小组件**。两张都无控制台错误、无横向溢出。
+
+## 六、留给下一步的事
+
+1. 3082 已切到主仓，侧栏变化已确认；
 2. 小组件的能力**没有丢**，它要作为 PENS 的一个「面」重新进来——
    参考 `docs/research/pen-two-channel-standard.md` 里已记的渠道分界与
    「声明了给不了的 surfaces 就拒绝装载而非降级」那条；

@@ -61,8 +61,8 @@ if (!existsSync(DSH_JS) || !existsSync(join(DSH_DIR, 'pnpm-lock.yaml'))) {
   throw new Error(`${DSH_DIR} is not a complete DeepSeek Harness source checkout.`)
 }
 const dshVersion = read(join(DSH_DIR, 'package.json')).version
-if (dshVersion !== '0.2.2-rc.3') {
-  throw new Error(`The source checkout is DSH ${dshVersion}; this template expects 0.2.2-rc.3. It was left unchanged.`)
+if (dshVersion !== '0.2.2-rc.5') {
+  throw new Error(`The source checkout is DSH ${dshVersion}; this template expects 0.2.2-rc.5. It was left unchanged.`)
 }
 console.log(`dsh         ${dshVersion} (source: ${DSH_DIR})`)
 
