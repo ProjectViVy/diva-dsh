@@ -8,14 +8,15 @@
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
-- [ ] **DV-SYNC-001 把 main 做成唯一真相：部署副本（upstream-checkout）与主仓的双向分叉收敛** `sev-P1`
-  状态: doing（主体已完成并已提交 `e220668`；**剩 21 个测试失败待清，其中 15 个是本轮换引擎引入的**）｜ owner: lead ｜ 开始: 2026-11-29 00:2x ｜ Scope: plugins/{asr,capability-hub,dsh-daily,dsh-laputa,dsh-vivy-studio,voice}、tests/{daily-client,asr-mount,voice-plugin}.test.mjs、TODOLIST.md、docs/logs/2026-11-daily/v0.14.0-main-unify/
+- [ ] **DV-SYNC-001 把 main 做成唯一真相：部署副本与主仓的双向分叉收敛** `sev-P1`
+  状态: done（2026-11-29 03:5x；**测试 1634/1625/0 失败/9 跳过全绿；主仓已独立起实例验证 28 bundle 全加载**）｜ owner: lead ｜ 开始: 2026-11-29 00:2x ｜ 完成: 2026-11-29 03:5x ｜ Scope: plugins/{asr,capability-hub,dsh-daily,dsh-laputa,dsh-vivy-studio,voice,dsh-assistant,dsh-connectors}、scripts/{lib/component-setup.mjs,surfcore-loader.mjs}、tests/{daily-client,asr-*,voice-plugin}.test.mjs、.gitmodules、TODOLIST.md、docs/logs/2026-11-daily/v0.14.0-main-unify/
   目标：主人 2026-11-28 22:59「所有东西必须全部同步至主 main，不能有任何分散的地方，上游有更新要拉回来」。
-  根因：3082 实际从 `.artifacts/upstream-checkout/` 启动（进程 cwd 与日志路径都指向它），那是另一个检出；它与主仓**双向**分叉——main 独有 10 个提交，diva/main 独有 8 个，子模块层面也各半边。
-  已做：① `dsh-vivy-studio` 工作树 609 行提交后与 origin/main 合并，`TOOL` 白名单按**并集**解决（两边各加过面板，任一侧覆盖都会掉一个），31/31 测试过；② 六个子模块快进到各自 origin/main（asr 世界网关、capability-hub transcribe、daily 新 UI + assistant loop、laputa onboarding、voice 世界网关 TTS、vivy-studio）；③ `dsh-daily` 采用远端 14 文件新版，本地 43 行改动备份后**确认无需移植**（唯一有价值的「删空任务页」已被新版换成真数据页；「修双层聚焦环」新版已用 `.composer-box:focus-within` + `textarea:focus{outline:none}` 解决）；④ `tests/daily-client.test.mjs` 按新版重写，**60/60 全过**（起点 23/59），过程中修掉三个测试基础设施真缺陷（hook 槽位共享、children 不在 props 上、settle 只等一个 tick）与一个 flatten 的祖先丢失 bug；⑤ asr/voice 的本地未提交功能按主人决定**只保远端**，已完整备份到 `.artifacts/backups/asr-voice-local-20261129/`。
-  验证：全量 `node --test tests/*.test.mjs` = 1635 项 1605 过 **21 失败** 9 跳过（本轮开始时 1673/1655/9 失败，且当时含 9 个既有 SurfCore 失败）。
-  未完成：① `voice-plugin` 剩 6 条（默认引擎换成世界网关后的行为差异）；② `stage-say` 4 条、asr 2 条；③ 既有 SurfCore/Bilibili 9 条（`DV-SETUP-003`，探针已定位「多层钩子改写同一文件」）。
-  下一步：清完这 21 条 → 让 3082 改从主仓启动（`npm run setup` + `npm run stop && npm start`）→ 重启后过人眼验收。详见 `docs/logs/2026-11-daily/v0.14.0-main-unify/summary.md`。
+  根因：3082 实际从 `.artifacts/upstream-checkout/` 启动（进程 cwd 与日志都指向它），那是另一个检出；它与主仓**双向**分叉——main 独有 10 个提交，diva/main 独有 8 个，子模块层面也各半边。
+  已做：① `dsh-vivy-studio` 609 行工作树改动提交后与 origin/main 合并，`TOOL` 白名单按**并集**解决（两边各加过面板，任一侧覆盖都会掉一个）；② 六个子模块快进到各自 origin/main；③ `dsh-daily` 采用远端 14 文件新版，本地 43 行备份后确认无需移植（「删空任务页」已被新版换成真数据页；「双层聚焦环」新版自己解决了）；④ `tests/daily-client.test.mjs` 按新版重写 **60/60**（起点 23/59），过程中修掉三个测试基础设施缺陷（hook 槽位共享、children 不在 props 上、settle 只等一 tick）与一个 flatten 祖先丢失 bug；⑤ asr/voice 本地未提交功能按主人决定**只保远端**，完整备份在 `.artifacts/backups/asr-voice-local-20261129/`；⑥ **`dsh-assistant`/`dsh-connectors` 搬回主仓**（.gitmodules + componentPackages + profile，26→28 bundle，gitlink 与上游逐字节一致）；⑦ **`SURFCORE_PATCH_DRIFT` 真因修复**：`assertFreshPatch` 拿的是 nextLoad 交回的**生成后内容**而非磁盘源文件，改读磁盘后 `surfcore-runtime-transform` 76/76。
+  验证：干净环境全量 1634 项 **1625 过 0 失败** 9 跳过；主仓独立实例（端口 3096、独立 DSH_HOME）28 bundle 全加载、`skipping profile bundle` 为 0，侧栏 `VIVY工具` 下实际出现「个人助手」「技能与连接器」；3082 全程未动。
+  注意：那 4 个 Bilibili 用例在本会话里会失败，原因是**本会话自身**的 `NODE_OPTIONS`/`SURFCORE_*` 指向部署副本（子进程通过 --import 继承了副本 loader）；干净环境全过，不是仓库缺陷。
+  下一步：主人执行 `npm run stop && npm start`（让 3082 改从主仓启动），Ctrl+F5 后按三张 acceptance.md 过人眼项。
+  日志：docs/logs/2026-11-daily/v0.14.0-main-unify/summary.md、docs/logs/2026-11-diva-skin/acceptance-3097-20261128.md
 
 - [ ] **DV-UI-026 侧边栏收起态：心核/工具改成「文件夹」，点开在右侧出卡** `sev-P1`
   状态: waiting-user（代码、单测、隔离实例 3099 真 Chrome 121 断言全过；**宿主注入的 CSS/脚本改了，要重启 3082 一次**）｜ owner: lead ｜ 开始: 2026-11-20 07:0x ｜ 完成: 2026-11-20 08:4x ｜ Scope: plugins/dsh-vivy-studio/{sidebar-core.js,theme.css,verify-skin.mjs}、tests/{vivy-skin-css,vivy-sidebar-core}.test.mjs、TODOLIST.md、docs/logs/2026-11-diva-skin/v0.0.2-rail-folders/
