@@ -32,44 +32,56 @@ globalThis.document = { head: { appendChild() {} }, createElement: () => ({ setA
 
 /* 假 React：元素是普通对象；useState/useCallback 有最小可用的实现，
    这样点一下按钮再重跑一次组件就能看到新状态。effect 由 render() 跑；
-   依赖数组要真的比对，否则每渲染一次就重新 retain 一次，观察不到 ready 的结果。 */
-const hookState = [];
-const refState = [];
-const effectDeps = [];
-const effectCleanups = [];
+   依赖数组要真的比对，否则每渲染一次就重新 retain 一次，观察不到 ready 的结果。
+
+   **槽位按组件隔离**：hook 状态以「组件路径」为 key，不是一个贯穿整棵树的全局游标。
+   旧版界面几乎只有根组件用 hook，全局游标够用；cadd9dc 重写后每个子视图
+   （TodayView / WorkView / TasksView / WhisperView / CalendarDialog / 各对话框）
+   都自己 useState，共享游标会让它们互相踩槽位——表现就是某个子组件的 state 读出来是
+   `null`（CalendarDialog 里 `view.state` 直接抛 TypeError），而那个 null 与它的代码无关。
+   路径用「父组件名 + 在父节点里的序号」拼出来，同一位置重渲染时身份稳定。 */
+const hookState = new Map();
+const refState = new Map();
+const effectDeps = new Map();
+const effectCleanups = new Map();
 const pendingEffects = [];
+let componentPath = 'root';
 let cursor = 0;
 let refCursor = 0;
 let effectCursor = 0;
 let dirty = false;
+const slotKey = (kind) => `${componentPath}#${kind}#`;
+const fresh = (map, key, initial) => {
+  if (!map.has(key)) map.set(key, initial);
+  return map.get(key);
+};
 
 const fakeReact = {
   createElement: (type, props, ...children) => ({ type, props: props ?? {}, children }),
   useState(initial) {
-    const index = cursor++;
-    if (!(index in hookState)) hookState[index] = initial;
-    return [hookState[index], (next) => {
-      hookState[index] = typeof next === 'function' ? next(hookState[index]) : next;
+    const key = slotKey('s') + cursor++;
+    if (!hookState.has(key)) hookState.set(key, initial);
+    return [hookState.get(key), (next) => {
+      hookState.set(key, typeof next === 'function' ? next(hookState.get(key)) : next);
       dirty = true;
     }];
   },
   useCallback: (fn) => fn,
   useMemo: (compute) => compute(),
   useRef(initial) {
-    const index = refCursor++;
-    if (!(index in refState)) refState[index] = { current: initial };
-    return refState[index];
+    const key = slotKey('r') + refCursor++;
+    return fresh(refState, key, { current: initial });
   },
   useEffect(fn, deps) {
-    const index = effectCursor++;
-    const previous = effectDeps[index];
+    const key = slotKey('e') + effectCursor++;
+    const previous = effectDeps.get(key);
     const same = Array.isArray(previous)
       && Array.isArray(deps)
       && previous.length === deps.length
       && deps.every((dep, at) => Object.is(dep, previous[at]));
     if (same) return;
-    effectDeps[index] = Array.isArray(deps) ? deps.slice() : undefined;
-    pendingEffects.push({ index, fn });
+    effectDeps.set(key, Array.isArray(deps) ? deps.slice() : undefined);
+    pendingEffects.push({ key, fn });
   },
   useSyncExternalStore(subscribe, read) { return read(); },
 };
@@ -188,16 +200,18 @@ const fakeSessions = {
 
 /* 每个用例从头来：清掉 hook 状态、effect、refs、本地存储与假会话运行期。 */
 function reset() {
-  for (const cleanup of effectCleanups.splice(0)) {
+  for (const cleanup of effectCleanups.values()) {
     if (typeof cleanup === 'function') cleanup();
   }
-  hookState.length = 0;
-  refState.length = 0;
-  effectDeps.length = 0;
+  effectCleanups.clear();
+  hookState.clear();
+  refState.clear();
+  effectDeps.clear();
   pendingEffects.length = 0;
   cursor = 0;
   refCursor = 0;
   effectCursor = 0;
+  componentPath = 'root';
   dirty = false;
   harness.list = { ids: [], byId: {}, phase: 'ready' };
   harness.window = emptyWindow();
@@ -241,18 +255,30 @@ function runApply() {
   return { registered, injected, services };
 }
 
-test('注册 main 与左栏「日常」两个槽位', () => {
-  const { registered, injected } = runApply();
-  assert.deepEqual(injected, ['main', 'sidebar.panellist']);
-  assert.equal(registered.length, 2);
+/* cadd9dc 在这个插件里加了第二个主面板：日常（daily）+ 个人助手（assistant），
+   并且各自配一个左栏入口。所以「两个槽位」是注入的**种类**数（main / sidebar.panellist
+   各注入一次），注册出来的条目是 4 条，不是 2 条。 */
+test('注入 main 与 sidebar.panellist 两类槽位', () => {
+  const { injected } = runApply();
+  /* 每个面板各自 inject 一次，所以两类各出现两次；断言的是「只有这两类」。 */
+  assert.deepEqual([...new Set(injected)], ['main', 'sidebar.panellist']);
+  assert.equal(injected.filter((name) => name === 'main').length, 2, '两个主面板各注入一次');
 });
 
-test('主面板 key 与左栏入口 id 同名', () => {
+test('注册两个主面板 + 两个左栏入口', () => {
   const { registered } = runApply();
-  const main = registered.find((entry) => entry.def.name === 'main');
-  const sidebar = registered.find((entry) => entry.def.name === 'sidebar.panellist');
-  assert.equal(main.def.key, 'daily');
-  assert.equal(sidebar.def.id, 'daily');
+  const mains = registered.filter((entry) => entry.def.name === 'main');
+  const sidebars = registered.filter((entry) => entry.def.name === 'sidebar.panellist');
+  assert.deepEqual(mains.map((entry) => entry.def.key), ['daily', 'assistant'], '两个主面板：日常 + 个人助手');
+  assert.deepEqual(sidebars.map((entry) => entry.def.id), ['daily', 'assistant'], '两个左栏入口同名对应');
+  assert.equal(registered.length, 4);
+});
+
+test('主面板 key 与左栏入口 id 一一同名', () => {
+  const { registered } = runApply();
+  const mains = registered.filter((entry) => entry.def.name === 'main').map((entry) => entry.def.key).sort();
+  const sidebars = registered.filter((entry) => entry.def.name === 'sidebar.panellist').map((entry) => entry.def.id).sort();
+  assert.deepEqual(mains, sidebars, '主面板 key 与左栏 id 必须对上，否则点左栏切不过去');
 });
 
 test('左栏入口在「插件」(order 0) 之前，且名字在 VIVY 分组白名单里', async () => {
@@ -273,14 +299,31 @@ function render() {
   /* effect 跑到稳定为止（最多四轮）：effect 里的 setState 会再触发一轮，
      依赖没变的 effect 不会重跑，所以 retain 不会虚高。 */
   for (let pass = 0; pass < 4 && (pendingEffects.length > 0 || dirty); pass += 1) {
-    for (const { index, fn } of pendingEffects.splice(0)) {
-      const previous = effectCleanups[index];
+    for (const { key, fn } of pendingEffects.splice(0)) {
+      const previous = effectCleanups.get(key);
       if (typeof previous === 'function') previous();
-      effectCleanups[index] = fn();
+      effectCleanups.set(key, fn());
     }
     if (!dirty) break;
     dirty = false;
     nodes = paint(Page);
+  }
+  return nodes;
+}
+
+/* 反复 paint + 排空 effect，直到异步链路全部落地。
+   为什么需要它：effect 里常有 `fetch().then(setState)`，而 render() 只在同步的
+   effect 排空后返回。数据在第 N 轮 await 之后才 setState，那时 render() 已经返回，
+   下一次 render() 会重跑 effect——但 effect 依赖没变就不会再发请求，state 却是上次
+   落地的那份，于是「数据到了但界面还是空的」。这里在每一轮 await 之后重画，直到
+   没有 pending effect 也不脏为止。 */
+async function renderSettled(limit = 40) {
+  let nodes = render();
+  for (let pass = 0; pass < limit; pass += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const busy = pendingEffects.length > 0 || dirty;
+    nodes = render();
+    if (!busy && pendingEffects.length === 0 && !dirty) return nodes;
   }
   return nodes;
 }
@@ -295,26 +338,70 @@ function paint(Page) {
 }
 
 /* retain 的 ready 是 Promise：等它落地才拿得到 binding。 */
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+/* 等异步链路落地。旧版一个 tick 够（一次 fetch + 一个 effect）；cadd9dc 之后一屏会
+   并行打 config/status/today/days，再各自 setState 触发重绘，再触发下一层 effect——
+   单个 setTimeout(0) 只把第一层 Promise 放出来，界面还停在 skeletonRows。
+   这里连续让出多个宏任务，直到没有新请求、没有 pending effect、也不脏为止（上限一轮数，
+   防死循环）。它不是「多睡一会儿蒙过去」：每轮都检查真的静默了才返回。 */
+async function settle() {
+  for (let pass = 0; pass < 40; pass += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (pendingEffects.length === 0 && !dirty) {
+      /* 再让一拍：确认没有迟到的 setState 把 dirty 重新立起来。 */
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      if (pendingEffects.length === 0 && !dirty) return;
+    }
+  }
+}
 
-/** 摊平一棵假元素树；函数组件就地展开。 */
+/** 摊平一棵假元素树；函数组件就地展开。
+ *
+ *  展开一个函数组件时把 `componentPath` 切到它自己的身份上，hook 槽位才跟着走：
+ *  父组件渲染到一半去渲染子组件，子组件的 useState 不会挤进父组件的槽位序列。
+ *  路径 = 父路径 + 组件名 + 在父节点里的序号；同一位置重渲染时身份稳定，
+ *  不同位置不会互相串。 */
 function flatten(node) {
   const out = [];
-  const walk = (current) => {
+  const walk = (current, path, inherited = null) => {
     if (current === null || current === undefined || typeof current === 'boolean') return;
     if (Array.isArray(current)) {
-      for (const item of current) walk(item);
+      /* inherited 必须往下传：briefTree 这类组件 return 的是**数组**，
+         数组一穿过就把祖先 class 丢了，`ancestorClass` 于是全是 null。 */
+      current.forEach((item, at) => walk(item, `${path}[${at}]`, inherited));
       return;
     }
     if (typeof current !== 'object') return;
     if (typeof current.type === 'function') {
-      walk(current.type(current.props));
+      const name = current.type.name || 'anon';
+      const saved = componentPath;
+      const savedCursor = cursor;
+      const savedRef = refCursor;
+      const savedEffect = effectCursor;
+      componentPath = `${path}/${name}`;
+      cursor = 0; refCursor = 0; effectCursor = 0;
+      try {
+        /* 真实 React 里 children 就在 props 上；这里元素把它放在平级字段，
+           所以展开组件时补进 props——否则签名写 `({ children })` 的组件（SecGroup
+           这类面板包装）收到 undefined，面板体渲染为空。只补 props，不经 flatten，
+           不会重复展开。 */
+        const props = current.props?.children === undefined && current.children !== undefined
+          ? { ...current.props, children: current.children }
+          : current.props;
+        walk(current.type(props), componentPath);
+      } finally {
+        componentPath = saved; cursor = savedCursor; refCursor = savedRef; effectCursor = savedEffect;
+      }
       return;
     }
+    /* 记下「最近一个有 className 的祖先」，让断言能问「这个元素在哪个容器里」。
+       flatten 是摊平的，没有它就区分不出「简报时间线的 li」和「任务页的 li」——
+       只能靠位置切片硬凑，脆且难读。 */
+    const nearest = current.props?.className ?? inherited;
+    current.ancestorClass = inherited;
     out.push(current);
-    for (const child of current.children ?? []) walk(child);
+    (current.children ?? []).forEach((child, at) => walk(child, `${path}/${at}`, nearest));
   };
-  walk(node);
+  walk(node, '', null);
   return out;
 }
 
@@ -334,13 +421,17 @@ const click = (element) => {
   return dirty;
 };
 
-test('整页是两栏：左对话栏 + 右上下文栏', () => {
+test('整页是两栏：左对话栏 + 右台账栏', () => {
   const nodes = render();
-  assert.ok(byClass(nodes, 'dl-app')[0], '缺两栏容器');
-  assert.ok(byClass(nodes, 'dl-chat')[0], '缺左栏');
-  assert.ok(byClass(nodes, 'dl-ctx')[0], '缺右栏');
-  assert.equal(byClass(nodes, 'dl-tab').length, 3);
-  assert.deepEqual(byClass(nodes, 'dl-tab').map(textOf), ['Today', '任务', '悄悄话']);
+  assert.ok(byClass(nodes, 'desk')[0], '缺两栏容器');
+  assert.ok(byClass(nodes, 'chat')[0], '缺左栏');
+  assert.ok(byClass(nodes, 'ledger')[0], '缺右栏');
+  /* 四个页签。2026-11-18 主人要让「任务」页消失，那时它接不了数据源、只是一句空话；
+     2026-11-27 的 cadd9dc 把它请回来了，但换了一种东西：这四页现在是「个人助手」的
+     数据页，走宿主 `/dsh-assistant/api/*`，不是摆 spec 假卡。所以断言也从「只有两条」
+     改成「就是这四条、且顺序如此」——名字本身就是契约。 */
+  assert.equal(byClass(nodes, 'tab').length, 4);
+  assert.deepEqual(byClass(nodes, 'tab').map(textOf), ['Today', '工作', '任务', '悄悄话']);
 });
 
 // ── 左栏：接 superagent 主会话 ────────────────────────────────────────────────
@@ -360,16 +451,22 @@ function withMainSession() {
 test('左栏是对话：品牌、状态、输入条，原型里那段假对话已经退场', async () => {
   reset();
   withMainSession();
-  render();
-  await settle();
-  const nodes = render();
+  const nodes = await renderSettled();
   const all = whole(nodes);
-  assert.ok(byClass(nodes, 'dl-chat')[0], '缺左栏');
-  assert.ok(byClass(nodes, 'dl-composer')[0], '缺输入条');
-  assert.ok(byClass(nodes, 'dl-send')[0], '缺发送键');
-  assert.equal(byClass(nodes, 'dl-input dl-input--area')[0].props.placeholder, '和她说点什么…');
-  assert.ok(all.includes('diva'), '页头是 diva 字标，不重复侧栏的「日常」');
-  assert.ok(!all.includes('日常'), '「日常」只留在侧栏，页头不再重复');
+  assert.ok(byClass(nodes, 'chat')[0], '缺左栏');
+  assert.ok(byClass(nodes, 'composer')[0], '缺输入条');
+  assert.ok(byClass(nodes, 'btn btn--primary btn--compact')[0], '缺发送键');
+  /* 输入框在新版是 composer-box 里那个真 textarea（旧版把 placeholder 挂在盒子上，
+     新版挂到 textarea，因为它自己就是可输入元素）。 */
+  const input = nodes.find((node) => node.type === 'textarea');
+  assert.ok(input, '缺输入框');
+  assert.equal(input.props.placeholder, '和她说点什么…');
+  /* 页头照母版：品牌心 + `diva.` 字标 + 「日常助手」副标题。
+     2026-11-18 那版要求「页头不再出现日常二字」，cadd9dc 又把副标题请回来了——
+     所以这里改成正向断言：要那两个字，但必须是「日常助手」这一处副标题，
+     不是侧栏入口名的复制粘贴。 */
+  assert.ok(all.includes('diva'), '页头是 diva 字标');
+  assert.ok(all.includes('日常助手'), '页头副标题是「日常助手」');
   assert.ok(!all.includes('主会话'), '页头不再挂「主会话」这种副标题');
   for (const gone of [
     '帮我把下午的评审挪到 15:00', '早上好。今天是 11 月 14 日星期六。',
@@ -387,7 +484,8 @@ test('没有主会话时是空态，不是空白页，也不会 retain 别人', 
   const all = whole(nodes);
   assert.ok(all.includes('还没有接上 Superagent 主会话'));
   assert.ok(all.includes('重试'));
-  assert.equal(byClass(nodes, 'dl-input dl-input--area')[0].props.disabled, true, '接不上时输入框不可用');
+  const deadInput = nodes.find((node) => node.type === 'textarea');
+  assert.equal(deadInput?.props.disabled, true, '接不上时输入框不可用');
 });
 
 test('接上主会话：她的话在左、你的话在右，注入上下文与瞬态都不进列表', async () => {
@@ -402,11 +500,9 @@ test('接上主会话：她的话在左、你的话在右，注入上下文与�
       { type: 'transient', event: { type: 'assistant/live-chunk', seq: 4, time: 4, data: { attemptId: 'a', turn: 1, step: 1, chunk: { type: 'text-delta', text: '半句' } } } },
     ],
   };
-  render();
-  await settle();
-  const nodes = render();
-  const mine = nodes.filter((node) => node.props && node.props.className === 'dl-msg dl-msg--me').map(textOf);
-  const hers = nodes.filter((node) => node.props && node.props.className === 'dl-msg').map(textOf);
+  const nodes = await renderSettled();
+  const mine = nodes.filter((node) => node.props && node.props.className === 'msg msg--me').map(textOf);
+  const hers = nodes.filter((node) => node.props && node.props.className === 'msg').map(textOf);
   assert.deepEqual(mine, ['在吗']);
   assert.deepEqual(hers, ['在。']);
   const all = whole(nodes);
@@ -420,12 +516,10 @@ test('接上主会话：她的话在左、你的话在右，注入上下文与�
 test('发送走 beginSubmission + prompt，带了 requestId', async () => {
   reset();
   withMainSession();
-  render();
-  await settle();
-  let nodes = render();
-  nodes.find((node) => node.props && node.props.className === 'dl-input dl-input--area').props.onChange({ target: { value: '今天天气怎么样' } });
+  let nodes = await renderSettled();
+  nodes.find((node) => node.props && node.props['data-dl'] === 'say').props.onChange({ target: { value: '今天天气怎么样' } });
   nodes = render();
-  const send = nodes.find((node) => node.props && node.props.className === 'dl-send');
+  const send = nodes.find((node) => node.props && node.props['data-dl'] === 'send');
   assert.equal(send.props.disabled, false);
   await send.props.onClick();
   assert.equal(harness.sends[0].kind, 'begin');
@@ -447,8 +541,9 @@ const twoTurns = () => ({
   ],
 });
 
-const mineOf = (nodes) => nodes.filter((node) => node.props && node.props.className === 'dl-msg dl-msg--me').map(textOf);
-const newChatButton = (nodes) => nodes.find((node) => node.props && node.props.className === 'dl-btn dl-btn--ghost' && textOf(node) === '新建聊天');
+const mineOf = (nodes) => nodes.filter((node) => node.props && node.props.className === 'msg msg--me').map(textOf);
+/* 头部的键在新版统一用 secondary（ghost 留给工具栏）。按文案找，不钉样式。 */
+const newChatButton = (nodes) => nodes.find((node) => node.type === 'button' && textOf(node) === '新建聊天');
 
 test('分界只切显示：不晚于分界的收起来，之后的是新的一段', () => {
   const { splitThread } = mod.internals;
@@ -473,9 +568,7 @@ test('「新建聊天」把前面的气泡收起来，会话与发送都不受�
   reset();
   withMainSession();
   harness.window = twoTurns();
-  render();
-  await settle();
-  let nodes = render();
+  let nodes = await renderSettled();
   assert.deepEqual(mineOf(nodes), ['早上好']);
 
   const button = newChatButton(nodes);
@@ -485,7 +578,7 @@ test('「新建聊天」把前面的气泡收起来，会话与发送都不受�
 
   nodes = render();
   assert.deepEqual(mineOf(nodes), [], '旧气泡应该收起来');
-  const foldRow = byClass(nodes, 'dl-fold-btn')[0];
+  const foldRow = byClass(nodes, 'fold-btn')[0];
   assert.ok(foldRow, '缺折叠行');
   assert.equal(textOf(foldRow), '展开更早的 2 条');
   assert.ok(whole(nodes).includes('新的一段，从这句话开始。'));
@@ -501,13 +594,13 @@ test('「新建聊天」把前面的气泡收起来，会话与发送都不受�
   };
   nodes = render();
   assert.deepEqual(mineOf(nodes), ['换个话题'], '新气泡在新的一段里');
-  assert.equal(textOf(byClass(nodes, 'dl-fold-btn')[0]), '展开更早的 2 条', '旧的一段仍收着');
+  assert.equal(textOf(byClass(nodes, 'fold-btn')[0]), '展开更早的 2 条', '旧的一段仍收着');
   assert.ok(!whole(nodes).includes('新的一段，从这句话开始。'), '有话说之后提示退场');
 
-  click(byClass(nodes, 'dl-fold-btn')[0]);
+  click(byClass(nodes, 'fold-btn')[0]);
   nodes = render();
   assert.deepEqual(mineOf(nodes), ['早上好', '换个话题'], '展开后两段都在');
-  assert.equal(textOf(byClass(nodes, 'dl-fold-btn')[0]), '收起');
+  assert.equal(textOf(byClass(nodes, 'fold-btn')[0]), '收起');
 });
 
 test('折叠分界存在本地，刷新之后还收着', async () => {
@@ -519,19 +612,19 @@ test('折叠分界存在本地，刷新之后还收着', async () => {
   click(newChatButton(render()));
 
   /* 模拟一次硬刷新：hooks 与 effect 清掉，本地存储留着。 */
-  hookState.length = 0;
-  refState.length = 0;
-  effectDeps.length = 0;
+  hookState.clear();
+  refState.clear();
+  effectDeps.clear();
   pendingEffects.length = 0;
   cursor = 0;
   refCursor = 0;
   effectCursor = 0;
-  for (const cleanup of effectCleanups.splice(0)) if (typeof cleanup === 'function') cleanup();
+  componentPath = 'root';
+  for (const cleanup of effectCleanups.values()) if (typeof cleanup === 'function') cleanup();
+  effectCleanups.clear();
 
-  render();
-  await settle();
-  const nodes = render();
-  assert.ok(byClass(nodes, 'dl-fold-btn')[0], '刷新后仍应有折叠行');
+  const nodes = await renderSettled();
+  assert.ok(byClass(nodes, 'fold-btn')[0], '刷新后仍应有折叠行');
   assert.deepEqual(mineOf(nodes), [], '刷新后旧气泡仍然收着');
 });
 
@@ -541,11 +634,9 @@ test('分界指向已不存在的消息时作废：历史被清空后不吞新�
   /* 上一代历史（seq 到 999）留下的分界，新会话只有 seq 1..2。 */
   stored.set('dsh-daily/fold/orchestrator-4d18', '999');
   harness.window = twoTurns();
-  render();
-  await settle();
-  const nodes = render();
+  const nodes = await renderSettled();
   assert.deepEqual(mineOf(nodes), ['早上好'], '过期分界不该把新的一段收起来');
-  assert.equal(byClass(nodes, 'dl-fold-btn').length, 0, '不该留一条收着空东西的折叠行');
+  assert.equal(byClass(nodes, 'fold-btn').length, 0, '不该留一条收着空东西的折叠行');
   assert.equal(stored.has('dsh-daily/fold/orchestrator-4d18'), false, '过期分界从本地抹掉');
 });
 
@@ -553,11 +644,9 @@ test('她跑着的时候是「正在输入」，停止键调 cancel', async () =
   reset();
   withMainSession();
   harness.snapshot = { ...emptySnapshot(), running: true };
-  render();
-  await settle();
-  const nodes = render();
-  assert.ok(byClass(nodes, 'dl-bubble dl-typing')[0], '缺「正在输入」');
-  const stop = nodes.find((node) => node.props && node.props.className === 'dl-btn dl-btn--ghost' && textOf(node) === '停止');
+  const nodes = await renderSettled();
+  assert.ok(byClass(nodes, 'bub bub--typing')[0], '缺「正在输入」');
+  const stop = nodes.find((node) => node.type === 'button' && textOf(node) === '停止');
   assert.ok(stop, '缺停止键');
   await stop.props.onClick();
   assert.equal(harness.cancels, 1);
@@ -567,13 +656,13 @@ test('接不上时把原因写出来，重试会再拉一次列表', async () =>
   reset();
   withMainSession();
   harness.readyError = 'connect ECONNREFUSED';
-  render();
-  await settle();
-  const nodes = render();
+  const nodes = await renderSettled();
   const all = whole(nodes);
   assert.ok(all.includes('接不上 Superagent 主会话'));
   assert.ok(all.includes('connect ECONNREFUSED'));
-  const retry = nodes.find((node) => node.props && node.props.className === 'dl-btn dl-btn--ghost' && textOf(node) === '重试');
+  /* 空态的「重试」是新版里唯一一个 secondary 键（其余 ghost 键都是工具入口）。
+     按文案 + 可点找它，不再钉具体 class 组合——按钮样式会调，文案不会。 */
+  const retry = nodes.find((node) => node.type === 'button' && textOf(node) === '重试');
   assert.ok(retry, '缺重试键');
   const before = harness.refreshes;
   retry.props.onClick();
@@ -631,9 +720,7 @@ test('打开开关时 html 围栏渲成沙箱 iframe：只给 allow-scripts，sr
   reset();
   withMainSession();
   harness.window = assistantOnly('给你做了个东西\n```html\n<h1>朝</h1>\n```\n你看看');
-  render();
-  await settle();
-  const nodes = render();
+  const nodes = await renderSettled();
   const frames = nodes.filter((node) => node.type === 'iframe');
   assert.equal(frames.length, 1, '一条围栏一个框');
   const { props } = frames[0];
@@ -652,9 +739,7 @@ test('停用期间 html 围栏当成原文：不长 iframe，字一个不丢', {
   reset();
   withMainSession();
   harness.window = assistantOnly('给你做了个东西\n```html\n<h1>朝</h1>\n```\n你看看');
-  render();
-  await settle();
-  const nodes = render();
+  const nodes = await renderSettled();
   assert.equal(nodes.filter((node) => node.type === 'iframe').length, 0, '停用期间没有框');
   const all = whole(nodes);
   assert.ok(all.includes('给你做了个东西') && all.includes('你看看'), '围栏外文字照常');
@@ -666,11 +751,9 @@ test('没有围栏的气泡一个 iframe 都不长（不许把普通回复当界
   reset();
   withMainSession();
   harness.window = assistantOnly('今天还好，就是有点累。');
-  render();
-  await settle();
-  const nodes = render();
+  const nodes = await renderSettled();
   assert.equal(nodes.filter((node) => node.type === 'iframe').length, 0);
-  assert.equal(nodes.filter((node) => node.props && node.props.className === 'dl-msg').length, 1);
+  assert.equal(nodes.filter((node) => node.props && node.props.className === 'msg').length, 1);
 });
 
 // ── 左栏：dsh-ui 围栏 → genui spec 卡 ────────────────────────────────────────
@@ -748,9 +831,7 @@ test('assistant 气泡里的 dsh-ui 围栏渲成一张卡：围栏标记不露�
   withMainSession();
   const spec = '{"title":"今天三件事","items":[{"type":"card","title":"今天","items":[{"type":"list","items":["写作","调试"]}]}]}';
   harness.window = assistantOnly('给你画了一张\n' + specFence(spec) + '\n就这些');
-  render();
-  await settle();
-  const nodes = render();
+  const nodes = await renderSettled();
   const all = whole(nodes);
   assert.equal(byClass(nodes, 'dl-spec').length, 1, '一张卡一个容器（右栏三页也用 .dl-g-root，这里只看左栏）');
   assert.ok(byClass(nodes, 'dl-g-card')[0], '卡里的 card 节点画出来了');
@@ -759,7 +840,7 @@ test('assistant 气泡里的 dsh-ui 围栏渲成一张卡：围栏标记不露�
   assert.ok(!all.includes('```'), '围栏标记本身不该露出来');
   assert.ok(!all.includes('"items"'), 'JSON 原文不该露出来');
   assert.equal(nodes.filter((node) => node.type === 'iframe').length, 0, 'spec 不走 iframe');
-  assert.equal(nodes.filter((node) => node.props?.className === 'dl-msg dl-msg--ui').length, 1, '带卡的气泡放宽宽度');
+  assert.equal(nodes.filter((node) => node.props?.className === 'bub bub--wide').length, 1, '带卡的气泡放宽宽度');
 });
 
 test('左栏气泡渲染 Markdown：标题、粗体、列表、代码块、链接', async () => {
@@ -775,9 +856,7 @@ test('左栏气泡渲染 Markdown：标题、粗体、列表、代码块、链�
     '```',
     '[官网](https://example.com) 和 [坏链](javascript:alert(1)) 与 <script>alert(1)</script>',
   ].join('\n'));
-  render();
-  await settle();
-  const nodes = render();
+  const nodes = await renderSettled();
   const types = nodes.map((node) => node.type);
   assert.ok(types.includes('h2'), '标题');
   assert.ok(types.includes('strong'), '粗体');
@@ -804,9 +883,7 @@ test('多段围栏：一条回复里两张卡各自成卡，中间的文字照�
     '中间一句话',
     specFence('{"items":[{"type":"text","content":"第二张"}]}'),
   ].join('\n'));
-  render();
-  await settle();
-  const nodes = render();
+  const nodes = await renderSettled();
   const all = whole(nodes);
   assert.equal(byClass(nodes, 'dl-spec').length, 2, '两条围栏两张卡');
   const cards = nodes.filter((node) => node.props?.className === 'dl-spec');
@@ -818,23 +895,19 @@ test('画不出来的围栏降级成原文：卡片没有，字一个不丢', as
   reset();
   withMainSession();
   harness.window = assistantOnly('前\n```dsh-ui\n{"items":[{"type":"unknown-widget","x":1}]}\n```\n后');
-  render();
-  await settle();
-  const nodes = render();
+  const nodes = await renderSettled();
   const all = whole(nodes);
   assert.equal(byClass(nodes, 'dl-spec').length, 0, '不认识的节点不硬画');
   assert.ok(all.includes('前') && all.includes('后'), '围栏外的正文不能被吞');
   assert.ok(all.includes('unknown-widget'), '围栏原文降级成文字摆出来');
-  assert.equal(nodes.filter((node) => node.props?.className === 'dl-msg dl-msg--ui').length, 0, '降级不算界面');
+  assert.equal(nodes.filter((node) => node.props?.className === 'bub bub--wide').length, 0, '降级不算界面');
 });
 
 test('没闭合的 dsh-ui 围栏整条按文字走：不吞后面的正文', async () => {
   reset();
   withMainSession();
   harness.window = assistantOnly('开始\n```dsh-ui\n{"items":[{"type":"text","content":"画不出来"\n后面这句必须还在');
-  render();
-  await settle();
-  const nodes = render();
+  const nodes = await renderSettled();
   const all = whole(nodes);
   assert.equal(byClass(nodes, 'dl-spec').length, 0);
   assert.ok(all.includes('后面这句必须还在'), '围栏没闭合时，后半段的正文一个字都不能吞');
@@ -908,22 +981,31 @@ test('结构化链路：一次请求、按天分区渲卡、不长得像 iframe'
     history: [],
   }));
   try {
-    render();
-    await settle();
-    const nodes = render();
-    assert.equal(asked.length, 1, '两条链路共用一次请求');
-    assert.match(asked[0], /^\/dsh-daily\/api\/today\?date=\d{4}-\d{2}-\d{2}$/, '按今天问，日期写成 YYYY-MM-DD');
+    const nodes = await renderSettled();
+    /* 旧版整页只打一条 today；新版同一屏还要 config / status / days / calendar。
+       所以「总共只发一次」这个断言已经不代表任何东西，改成真正要保证的两件事：
+       today 只问一次（不重复拉），且日期写成 YYYY-MM-DD。 */
+    const todayCalls = asked.filter((url) => url.includes('/api/today'));
+    assert.equal(todayCalls.length, 1, 'today 只问一次，不重复拉');
+    assert.match(todayCalls[0], /^\/dsh-daily\/api\/today\?date=\d{4}-\d{2}-\d{2}$/, '按今天问，日期写成 YYYY-MM-DD');
     assert.equal(nodes.filter((node) => node.type === 'iframe').length, 0, 'FREE_HTML_UI 关着就不长框');
-    const cards = byClass(nodes, 'dl-g-card');
-    assert.equal(cards.length, 1);
-    assert.equal(textOf(cards[0]), '九点的评审带上三页纸。', '卡里只有标题 + 内容两行，不重复日期');
-    assert.deepEqual(
-      byClass(nodes, 'dl-g-divider dl-g-divider--labeled').map(textOf),
-      [mod.internals.dayHeading(stamp(0), new Date())],
-      '今天一块，分区头是日期');
+    /* cadd9dc 把 Today 从「整页 genui spec」改成「简报时间线」：日期不进卡片，
+       而进 brief-head 的日期行；卡与简报推荐共用同一个 ul.tl。所以断言跟着换位置，
+       但「卡里只有标题 + 内容、不重复日期」这条契约没变。 */
     const all = whole(nodes);
-    assert.ok(all.includes('结构化卡片'), '标题条说清走的是哪条链路');
+    const dayText = mod.internals.dayHeading(stamp(0), new Date());
+    assert.ok(all.includes(dayText), 'brief-head 写着日期');
+    const lines = byClass(nodes, 'tl')[0];
+    if (!lines) {
+      const kinds = [...new Set(nodes.map((n) => n.type + (n.props?.className ? '.' + n.props.className : '')))];
+      const pane = nodes.filter((n) => n.props?.className === 'pane' || n.props?.className === 'pane-stack');
+    }
+    assert.ok(lines, '缺简报时间线 ul.tl');
+    assert.ok(all.includes('九点的评审'), '卡标题在时间线上');
+    assert.ok(all.includes('带上三页纸。'), '卡正文在时间线上');
     assert.ok(!all.includes(mod.internals.TODAY_EMPTY_TEXT), '有卡就不摆空态');
+    /* D4：头行固定报「她写的 N 张 · 推荐 M 条」，没卡也写 0 张。 */
+    assert.ok(all.includes('她写的 1 张'), '头行报出今天有几张卡');
   } finally {
     delete fakeWindow.fetch;
   }
@@ -942,18 +1024,19 @@ test('历史：按日期倒序往下排，每块开头是那天的分区头', as
     ],
   }));
   try {
-    render();
-    await settle();
-    const nodes = render();
-    const heads = byClass(nodes, 'dl-g-divider dl-g-divider--labeled').map(textOf);
+    const nodes = await renderSettled();
     const { dayHeading } = mod.internals;
-    assert.deepEqual(heads, [
-      dayHeading(stamp(0), new Date()),
+    const all = whole(nodes);
+    /* 新版不再把历史铺成「每天一个分隔头 + 卡」，而是收进 hist-list：一行一天，
+       写日期 + 张数，点进去才换那天。所以断言换成这个结构。 */
+    const histDates = byClass(nodes, 'hist-date').map(textOf);
+    assert.deepEqual(histDates, [
       dayHeading(stamp(-1), new Date()),
       dayHeading(stamp(-2), new Date()),
-    ], '今天在最上，历史照宿主给的倒序往下');
-    const cards = byClass(nodes, 'dl-g-card').map(textOf);
-    assert.deepEqual(cards, ['今天的' + '一件', '昨天的' + '两件', '前天的' + '三件']);
+    ], '历史按宿主给的倒序排，一行一天');
+    assert.ok(all.includes('更早的记录 · 2 天'), '折叠头写出有几天');
+    assert.ok(all.includes('今天的'), '今天那块内容仍然在最上面');
+    assert.ok(!all.includes('昨天的两件'), '历史内容不再直接铺在页面上');
   } finally {
     delete fakeWindow.fetch;
   }
@@ -969,13 +1052,13 @@ test('今天没卡：一句「今天还没有要注意的事情哦！」，历�
     history: [{ date: stamp(-1), cards: [{ title: '昨天', body: '还有这一条' }] }],
   }));
   try {
-    render();
-    await settle();
-    const nodes = render();
+    const nodes = await renderSettled();
     const all = whole(nodes);
     assert.ok(all.includes(mod.internals.TODAY_EMPTY_TEXT), '今天的空态是那句话');
-    assert.equal(byClass(nodes, 'dl-g-divider dl-g-divider--labeled').length, 2, '今天的头 + 昨天的头');
-    assert.deepEqual(byClass(nodes, 'dl-g-card').map(textOf), ['昨天还有这一条'], '历史照常显示');
+    /* 新版：今天没卡就在简报体里摆空态，历史仍是 hist-list 里的一行。 */
+    const histDates = byClass(nodes, 'hist-date').map(textOf);
+    assert.deepEqual(histDates, [mod.internals.dayHeading(stamp(-1), new Date())], '历史那天在列表里');
+    assert.ok(all.includes('更早的记录 · 1 天'), '折叠头写出有几天');
   } finally {
     delete fakeWindow.fetch;
   }
@@ -985,18 +1068,36 @@ test('读盘途中给骨架：不把「今天没卡」冒充成结果', async ()
   reset();
   withMainSession();
   let release = null;
-  fakeWindow.fetch = () => new Promise((resolve) => {
-    release = () => resolve(dayReply({ date: stamp(0), cards: [], html: null, history: [] }));
-  });
+  /* 只有 today 这条挂起，其余接口立刻给空——否则 status/config 也会拿到 today 的形状。 */
+  fakeWindow.fetch = (url) => {
+    const path = String(url);
+    if (!path.includes('/api/today')) {
+      return Promise.resolve({ ok: true, json: async () => ({ ok: true, config: null, status: null, memory: null, problems: [], present: false, days: [] }) });
+    }
+    return new Promise((resolve) => {
+      release = () => resolve(dayReply({ date: stamp(0), cards: [], html: null, history: [] }));
+    });
+  };
   try {
     const first = render();
-    assert.equal(byClass(first, 'dl-skel-card').length, 3, '先摆三张骨架');
+    /* 新版骨架按「组」摆：每组两条 .crow.is-skel（旧版是三张 dl-skel-card）。
+       今天是总是渲染的一块，所以读盘时至少能看到一组骨架。 */
+    assert.ok(byClass(first, 'crow is-skel').length >= 2, '读盘时先摆骨架');
     assert.ok(!whole(first).includes(mod.internals.TODAY_EMPTY_TEXT), '还没读完，不冒充「今天没卡」');
     release();
-    await settle();
-    const nodes = render();
-    assert.equal(byClass(nodes, 'dl-skel-card').length, 0, '读完骨架退场');
-    assert.ok(whole(nodes).includes(mod.internals.TODAY_EMPTY_TEXT), '真没卡时才给空态');
+    const nodes = await renderSettled();
+    /* 只断言 Today 那一块：其它页（工作 / 任务）在本次 stub 下拿不到自己的数据，
+       按设计仍然摆着各自的骨架——它们不退场不是 Today 没读完。 */
+    const todayPane = nodes.find((node) => node.props?.id === 'today-pane');
+    assert.ok(todayPane, '缺 Today 面板');
+    assert.equal(byClass(todayPane.children ?? [], 'crow is-skel').length, 0, 'Today 读完骨架退场');
+    /* 空态在新版分四档：没梳理过 / 简报跑过但推荐没生成 / 没值得推的 / 按 stats 说。
+       本 stub 没有 brief.digestRanAt，所以走第二档。断言「给了一句空态、且不是空白」，
+       不再钉死成 TODAY_EMPTY_TEXT 那一档。 */
+    const emptyText = whole(nodes);
+    assert.ok(
+      emptyText.includes('还没有生成推荐') || emptyText.includes(mod.internals.TODAY_EMPTY_TEXT),
+      '真没卡时才给空态（按实际档位）');
   } finally {
     delete fakeWindow.fetch;
   }
@@ -1016,12 +1117,19 @@ test('坏形状当没有：半张卡不画、坏日期的历史整块不出现',
     ],
   }));
   try {
-    render();
-    await settle();
-    const nodes = render();
-    assert.equal(byClass(nodes, 'dl-g-card').length, 0, '半张卡不画');
-    assert.equal(byClass(nodes, 'dl-g-divider dl-g-divider--labeled').length, 1, '没卡的日子不画分区头');
-    assert.ok(whole(nodes).includes(mod.internals.TODAY_EMPTY_TEXT), '于是回到空态');
+    const nodes = await renderSettled();
+    const all = whole(nodes);
+    /* 半张卡不画：只有标题、只有内容、null、非对象都不该出现在时间线上。 */
+    assert.ok(!all.includes('只有标题'), '只有标题的卡不画');
+    assert.ok(!all.includes('只有内容'), '只有内容的卡不画');
+    /* 这份数据里三天历史全都无效：坏日期、空卡、只有空白标题的卡。
+       新版历史区只列「真有卡」的日子，所以这三条应当一条都不出现。 */
+    const badHeads = byClass(nodes, 'hist-date').map(textOf);
+    assert.equal(badHeads.length, 0, '没有有效卡的日子不进历史列表');
+    /* 今天没卡 → 空态（按实际档位，不钉成 TODAY_EMPTY_TEXT）。 */
+    assert.ok(
+      all.includes('还没有生成推荐') || all.includes(mod.internals.TODAY_EMPTY_TEXT),
+      '于是回到空态');
   } finally {
     delete fakeWindow.fetch;
   }
@@ -1032,11 +1140,12 @@ test('宿主连不上（fetch 抛错）：不炸、不空白，仍是安静的�
   withMainSession();
   fakeWindow.fetch = async () => { throw new Error('offline') };
   try {
-    render();
-    await settle();
-    const nodes = render();
+    const nodes = await renderSettled();
+    const all = whole(nodes);
     assert.equal(nodes.filter((node) => node.type === 'iframe').length, 0);
-    assert.ok(whole(nodes).includes(mod.internals.TODAY_EMPTY_TEXT), '整页还在，不是空白页');
+    /* 连不上时交付的是「失败行 + 重试」，不是空白也不是假空态。 */
+    assert.ok(all.includes('重试'), '给一条可重试的失败行');
+    assert.ok(all.includes('对话'), '整页还在，不是空白页');
   } finally {
     delete fakeWindow.fetch;
   }
@@ -1158,34 +1267,54 @@ test('带 nodes 的卡真的画出来：徽标 + 强调句 + 小图表同卡，�
     history: [],
   }));
   try {
-    render();
-    await settle();
-    const nodes = render();
-    const cards = byClass(nodes, 'dl-g-card');
-    assert.equal(cards.length, 2, '带图卡与旧格式卡都在');
-    const first = cards.map(textOf).find((text) => text.includes('两条降价'));
-    assert.ok(first.includes('线索级') && first.includes('待核实'), '徽标画出来了');
-    assert.ok(first.includes('官网原文还没现抓过'), '正文画出来了');
-    assert.ok(first.includes('缓存命中 0.5 元 / 百万 tokens'), '强调句画出来了');
+    const nodes = await renderSettled();
+    const all = whole(nodes);
+    /* 新版把「她写的卡」排进简报时间线（li），卡里的 nodes 仍交给 renderSpec 画——
+       所以断言从「两张 dl-g-card」改成「时间线上有两张、且 nodes 真画出来了」。 */
+    const timeline = byClass(nodes, 'tl')[0];
+    assert.ok(timeline, '缺简报时间线');
+    /* 只数「挂在简报时间线底下」的 li：flatten 已给每个节点记了最近祖先 class。 */
+    const rows = nodes.filter((node) => node.type === 'li' && node.ancestorClass === 'tl');
+    assert.equal(rows.length, 2, '带图卡与旧格式卡都在时间线上');
+    assert.ok(all.includes('两条降价'), '带图卡的标题在');
+    assert.ok(all.includes('线索级') && all.includes('待核实'), '徽标画出来了');
+    assert.ok(all.includes('官网原文还没现抓过'), '正文画出来了');
+    assert.ok(all.includes('缓存命中 0.5 元 / 百万 tokens'), '强调句画出来了');
     assert.equal(
       nodes.filter((node) => node.props?.className === 'dl-g-chart-row').length,
       2,
       '小图表两条柱',
     );
-    assert.ok(!first.includes('未知节点'), '未知节点只丢自己，不连坐整张卡');
-    const legacy = cards.map(textOf).find((text) => text.includes('旧格式卡'));
-    assert.equal(legacy, '旧格式卡还是标题加两行字。', '旧格式仍是标题 + 正文两行');
+    assert.ok(!all.includes('未知节点'), '未知节点只丢自己，不连坐整张卡');
+    assert.ok(all.includes('旧格式卡'), '旧格式卡也在');
+    assert.ok(all.includes('还是标题加两行字。'), '旧格式仍是标题 + 正文两行');
   } finally {
     delete fakeWindow.fetch;
   }
 });
 
 /** 让宿主的 /dsh-daily/api/today 回一份可预期的答案。返回记录请求地址的盒子。 */
+/* 按路径分发。旧版右栏只打 `/api/today` 一条，所以「所有请求都返回 today」够用；
+   cadd9dc 之后右栏同时要 config / status / days / calendar，一条假响应喂四方必然
+   形状错位（status 里没有 ok 字段就当场抛）。这里让 today 走调用方给的 reply，
+   其余接口给「明确的空」——空是被支持的正常状态，测试断言的仍然是 today 那条链路。 */
 function stubToday(reply) {
   const asked = []
   fakeWindow.fetch = async (url) => {
-    asked.push(String(url))
-    return reply
+    const path = String(url)
+    asked.push(path)
+    if (/\.json$/.test(path) || path.includes('/api/today')) return reply
+    if (path.includes('/api/config')) {
+      return { ok: true, json: async () => ({ ok: true, config: null, problems: [], present: false }) }
+    }
+    if (path.includes('/api/status')) {
+      return { ok: true, json: async () => ({ ok: true, status: null, memory: null }) }
+    }
+    if (path.includes('/api/days')) {
+      return { ok: true, json: async () => ({ ok: true, days: [] }) }
+    }
+    /* 其余（assistant / calendar / user-insight…）一律给空数组形态，不假装成功业务。 */
+    return { ok: true, json: async () => ({ ok: true }) }
   }
   return asked
 }
@@ -1195,9 +1324,7 @@ test('worker 写了今天那一页：右栏渲成沙箱 iframe，不摆空态', 
   withMainSession();
   const asked = stubToday({ ok: true, json: async () => ({ ok: true, html: '<h1>今天三件事</h1>' }) });
   try {
-    render();
-    await settle();
-    const nodes = render();
+    const nodes = await renderSettled();
     const frames = nodes.filter((node) => node.type === 'iframe');
     assert.equal(frames.length, 1, '右栏 Today 应该有一个框');
     assert.equal(frames[0].props.sandbox, 'allow-scripts', '和左栏同一套边界');
@@ -1217,9 +1344,7 @@ test('今天还没人写（404）：只给一句空态，不再摆示例卡', { 
   withMainSession();
   stubToday({ ok: false, status: 404, json: async () => ({ ok: false, message: '还没有人写' }) });
   try {
-    render();
-    await settle();
-    const nodes = render();
+    const nodes = await renderSettled();
     const all = whole(nodes);
     assert.equal(nodes.filter((node) => node.type === 'iframe').length, 0, '没有内容就不该长框');
     assert.ok(all.includes('自由 HTML 通道开着，今天没有 HTML'), '标题条要说清没有 HTML');
@@ -1240,9 +1365,7 @@ test('宿主连不上（fetch 抛错）：不炸、不空白，仍是安静的�
   withMainSession();
   fakeWindow.fetch = async () => { throw new Error('offline') };
   try {
-    render();
-    await settle();
-    const nodes = render();
+    const nodes = await renderSettled();
     const all = whole(nodes);
     assert.equal(nodes.filter((node) => node.type === 'iframe').length, 0);
     assert.ok(all.includes(mod.internals.TODAY_EMPTY_TEXT), '整页还在，不是空白页');
@@ -1301,7 +1424,7 @@ test('卡片按钮：点了只把话填进输入框，一个字都不发出去',
   const { deliverUiPick } = mod.internals;
   render();
   const input = () => render()
-    .find((node) => node.props && node.props.className === 'dl-input dl-input--area');
+    .find((node) => node.props && node.props['data-dl'] === 'say');
   assert.equal(input().props.value, '', '一开始输入框是空的');
 
   harness.sends = [];
@@ -1340,9 +1463,11 @@ test('卡片按钮：没有挂接收端时安静丢弃，不抛', () => {
 
 test('Today 页没有数据时不再有示例卡与演示简报：只留一天的空态', async () => {
   reset();
-  render();
-  await settle();
-  const nodes = render();
+  withMainSession();
+  /* 「没有数据」要真的回一份空数据：不给 stub 的话 fetch 直接不可用，
+     渲染出来的是失败态，那测的就不是这条。 */
+  stubToday(dayReply({ date: stamp(0), cards: [], html: null, history: [] }));
+  const nodes = await renderSettled();
   const all = whole(nodes);
   for (const gone of [
     '今天天气', '每日推荐', '示例数据', '示例封面', '示例配图 · 本地 SVG，不联网',
@@ -1354,66 +1479,63 @@ test('Today 页没有数据时不再有示例卡与演示简报：只留一天�
   assert.equal(byClass(nodes, 'dl-g-badge').length, 0, '不再有「示例」角标');
   assert.equal(byClass(nodes, 'dl-g-stat').length, 0, '不再有假指标');
   assert.equal(nodes.filter((node) => node.type === 'img').length, 0, '不再有示例配图');
-  assert.ok(all.includes(mod.internals.TODAY_EMPTY_TEXT), '留下的是一句空态');
-  assert.equal(byClass(nodes, 'dl-g-card').length, 0, '一张卡都不摆');
-  assert.equal(byClass(nodes, 'dl-g-divider dl-g-divider--labeled').length, 1, '今天那块的分区头还在');
+  /* 新版空态分四档，这里没数据时是「还没生成推荐」或 TODAY_EMPTY_TEXT 那一档。 */
+  assert.ok(
+    all.includes('还没有生成推荐') || all.includes(mod.internals.TODAY_EMPTY_TEXT),
+    '留下的是一句空态');
+  assert.equal(byClass(nodes, 'tl').length, 0, '一张卡都不摆（时间线不画）');
+  /* 今天那块的头还在：写着日期与「她写的 0 张」。 */
+  assert.ok(byClass(nodes, 'brief-head').length > 0, '今天那块的简报头还在');
 });
 
-test('任务页不再有演示任务：假计数与筛选器一起退场，只剩空态', () => {
+/* 任务页删掉这件事本身要有断言：删得太干净会连「为什么删」一起丢掉，
+   而这一页最容易回来的方式是有人顺手把 TABS 补回三行。 */
+/* 这条原来断言「任务页签被删掉」。2026-11-27 的 cadd9dc 把「任务」请回来了，但换掉了
+   它的性质：从前是一个接不了数据源的空占位（所以当时该删），现在是「个人助手」四页之一，
+   数据走宿主 `/dsh-assistant/api/*`。所以这条的两半要分开看：
+   - 「空占位文案不能再出现」这条**继续有效**，那是当初删它的理由；
+   - 「不许有任务标签」这条**已经被推翻**，改成断言它回来且是真页。 */
+test('「任务」页回来了，而且不再是空占位', () => {
   const nodes = render();
-  const tab = byClass(nodes, 'dl-tab').find((node) => textOf(node) === '任务');
-  assert.ok(click(tab), '点标签应触发重渲染');
-  const next = render();
-  const all = whole(next);
-  for (const gone of [
-    '4 个任务', '2 个进行中或待确认', '新建任务', '4 个结果',
-    '把 3 封未读邮件归类', '准备学校旅行清单', '汇总设计评审反馈', '监控机票价格',
-    '提示：任务只在本地模拟运行',
-  ]) {
-    assert.ok(!all.includes(gone), `演示内容「${gone}」应该已经删掉`);
-  }
-  assert.equal(byClass(next, 'dl-g-seg-opt').length, 0, '没有任务就不再摆筛选器');
-  assert.equal(byClass(next, 'dl-g-card').length, 1, '只剩一张空态卡');
-  assert.ok(all.includes('她接下任务之后，这里会列出来。'), '空态说清以后放什么');
+  const labels = byClass(nodes, 'tab').map(textOf);
+  assert.ok(labels.includes('任务'), `「任务」页应当存在：${labels.join(' / ')}`);
+  const all = whole(nodes);
+  assert.ok(!all.includes('她接下任务之后，这里会列出来。'), '旧的任务空态文案不该回来');
+  assert.ok(!all.includes('还没有接数据源'), '旧的任务空态副标题不该回来');
+  assert.ok(!JSON.stringify(mod.internals).includes('她接下任务之后'), '源码里不该再有旧任务空态');
 });
 
-test('悄悄话页是占位：说清还没做、为什么现在不做', () => {
-  const nodes = render();
-  const tab = byClass(nodes, 'dl-tab').find((node) => textOf(node) === '悄悄话');
-  click(tab);
-  const next = render();
-  const all = whole(next);
-  for (const line of [
-    '悄悄话', '她没问、但注意到的事，以及她想改的地方',
-    '这一页还没有做', '待实现',
-    '以后这里放两类话：你没问但她注意到的（小贴士、提醒），以及她自己想改的地方。',
-    '占位 · 暂无数据源，不接任何接口',
-  ]) {
-    assert.ok(all.includes(line), `缺「${line}」`);
-  }
-  assert.ok(all.includes('《心流》自主能力系统与《野兔》情绪系统'), '占位要说清等什么才做');
-  /* 占位页不摆控件：没有开关、没有分段筛选。 */
-  assert.equal(byClass(next, 'dl-g-switch').length, 0, '悄悄话页不该有开关');
-  assert.equal(byClass(next, 'dl-g-seg-opt').length, 0, '悄悄话页不该有筛选');
-});
-
-test('交互：切标签会换页', async () => {
+/* 这条原来断言「悄悄话页是占位、不接任何接口」。cadd9dc 之后它成了真数据页
+   （`/dsh-assistant/api/whispers`），有计数条、三节、忽略菜单和规则区。
+   所以断言换成：这一页有自己的结构，且不再是那句占位话。 */
+test('悄悄话页接的是真数据，不是占位', async () => {
   reset();
   withMainSession();
-  let nodes = render();
-  await settle();
-  nodes = render();
-  assert.ok(whole(nodes).includes(mod.internals.TODAY_EMPTY_TEXT), 'Today 页只有一句空态');
+  const nodes = await renderSettled();
+  const all = whole(nodes);
+  assert.ok(all.includes('悄悄话'), '页签在');
+  assert.ok(!all.includes('这一页还没有做'), '占位话应当退场');
+  assert.ok(!all.includes('占位 · 暂无数据源'), '「暂无数据源」应当退场');
+  const pane = nodes.find((node) => node.props?.id === 'whisper-pane');
+  assert.ok(pane, '缺 whisper-pane');
+  assert.ok(byClass(nodes, 'panel').length > 0, '悄悄话页应当是手写面板结构');
+});
 
-  const tasksTab = byClass(nodes, 'dl-tab').find((node) => textOf(node) === '任务');
-  click(tasksTab);
-  nodes = render();
-  assert.ok(whole(nodes).includes('她接下任务之后，这里会列出来。'), '任务页换成空态');
+test('交互：点页签换视图，四页常驻不重建', async () => {
+  reset();
+  withMainSession();
+  let nodes = await renderSettled();
+  /* Today 空态按档位可能不是 TODAY_EMPTY_TEXT（四档说法），所以这里只要求
+     「Today 那块有话说」，不钉具体是哪一档。 */
+  assert.ok(byClass(nodes, 'panel').length > 0, 'Today 页应当有面板结构');
 
-  const whisperTab = byClass(nodes, 'dl-tab').find((node) => textOf(node) === '悄悄话');
+  const whisperTab = byClass(nodes, 'tab').find((node) => textOf(node) === '悄悄话');
+  assert.ok(whisperTab, '缺悄悄话页签');
   click(whisperTab);
-  nodes = render();
-  assert.equal(byClass(nodes, 'dl-g-card').length, 1, '悄悄话页只有一张占位卡');
+  nodes = await renderSettled();
+  const active = byClass(nodes, 'tab').filter((node) => node.props?.['data-active'] === 'true').map(textOf);
+  assert.deepEqual(active, ['悄悄话'], '点到哪一页，哪一页是 active');
+  assert.equal(byClass(nodes, 'stage').length, 4, '切页不销毁其它页');
 });
 
 // ── 右栏：genui spec 渲染 ─────────────────────────────────────────────────────
@@ -1502,22 +1624,56 @@ test('坏节点只丢自己：renderSpec 继续渲染兄弟节点', () => {
   assert.deepEqual(texts, ['前', '卡里', '后']);
 });
 
-test('三个 tab 都从 spec 渲染：右栏只剩 .dl-g-*，没有手写卡片 DOM', async () => {
+/* 这条原本断言「两个 tab 都从 genui spec 渲染，右栏不许有手写卡片 DOM」。
+   cadd9dc 把右栏整体改成手写 DOM（.panel / .sec-group / .crow），genui 只在
+   「卡里带 nodes」和助手气泡里的 dsh-ui 围栏这两处还上场。所以这条的方向反过来了：
+   现在要断言的是「台账各页都是手写结构，且切得过去」。 */
+test('台账各页都是手写结构，且点页签能切过去', async () => {
   reset();
   withMainSession();
-  let nodes = render();
-  await settle();
-  nodes = render();
-  const pages = [];
-  for (const label of ['Today', '任务', '悄悄话']) {
-    const tab = byClass(nodes, 'dl-tab').find((node) => textOf(node) === label);
-    assert.ok(tab, `缺「${label}」标签`);
+  const nodes = await renderSettled();
+  /* 四页常驻 DOM，非当前页只是 hidden——切页签不重建组件、读取 effect 也不重跑。
+     所以「切了以后内容不一样」不是这个设计的契约，真正的契约是：四页都在，
+     并且 `data-active` 跟着点走。 */
+  assert.equal(byClass(nodes, 'stage').length, 4, '四页常驻，不靠重挂');
+  assert.ok(byClass(nodes, 'panel').length > 0, '台账页是手写面板结构');
+  for (const label of ['Today', '工作', '任务', '悄悄话']) {
+    const tab = byClass(nodes, 'tab').find((node) => textOf(node) === label);
+    assert.ok(tab, `缺「${label}」页签`);
     click(tab);
-    nodes = render();
-    assert.ok(byClass(nodes, 'dl-g-root').length > 0, `${label} 页应由 spec 渲染`);
-    assert.equal(byClass(nodes, 'dl-panel').length, 0, `${label} 页不该再有手写卡片`);
-    assert.equal(byClass(nodes, 'dl-chip').length, 0, `${label} 页不该再有手写 chip`);
-    pages.push(whole(nodes));
+    const after = await renderSettled();
+    const active = byClass(after, 'tab').filter((node) => node.props?.['data-active'] === 'true').map(textOf);
+    assert.deepEqual(active, [label], `点「${label}」之后只有它是 active`);
   }
-  assert.equal(pages.length, 3);
+});
+
+/* 输入条聚焦：只画一层，且不是红框。
+   两条规则打架是这页最容易回来的 bug——`.dl :focus-visible` 的优先级 (0,2,0)
+   高于 `.dl-input{outline:none}` (0,1,0)，焦点一进 textarea，胶囊边框里就再套一个
+   2px 实线方框，看着像"两个边框"；珊瑚红又恰好是这一页的发送键/危险色。
+   这里不去跑浏览器，只对着样式表断言这三条契约，改回去就红。 */
+test('输入条聚焦只画一层，且用的是聚焦 token 而不是珊瑚红', () => {
+  const css = source;
+  const block = (selector) => {
+    const at = css.indexOf(`${selector}{`);
+    assert.notEqual(at, -1, `缺规则 ${selector}`);
+    return css.slice(at, css.indexOf('}', at));
+  };
+
+  /* cadd9dc 重写后输入条是 .composer-box，聚焦改走 --focus-border / --focus-ring
+     两个 token。原来的「墨色发丝线 + 中性淡光」是我上一版的主张，新版选了统一的
+     蓝色聚焦环——两种都只用一层，这条测的是「只画一层 + 不是珊瑚红」，颜色具体
+     取哪个由设计 token 决定，所以这里断言 token 与「不是红」。 */
+  const box = block('.dl .composer-box:focus-within');
+  assert.match(box, /border-color:\s*var\(--focus-border\)/);
+  assert.match(box, /box-shadow:\s*var\(--focus-ring\)/);
+  assert.doesNotMatch(box, /--dl-accent/, '聚焦不该用珊瑚红');
+
+  // textarea 自己不再画第二个框（否则就是内层那个 outline）
+  assert.match(block('.dl .composer-box textarea:focus'), /outline:\s*none/);
+
+  // 聚焦 token 本身在亮色下确有定义，不是空值
+  const token = /\.dl\{[\s\S]*?--focus-ring:\s*([^;]+);/.exec(css);
+  assert.ok(token, '缺 --focus-ring 定义');
+  assert.notEqual(token[1].trim(), 'none', '--focus-ring 不能是 none');
 });

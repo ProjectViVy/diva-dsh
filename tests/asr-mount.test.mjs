@@ -54,6 +54,13 @@ async function mountAsr(t, { rejection = () => false, connection = true } = {}) 
     },
     logger: { info() {}, warn() {}, error() {} },
     effect(callback) { effects.push(callback); return () => {} },
+    /* 新版 asr 用 ctx.inject 订阅 capabilityHub（世界网关引擎要它）：
+       与服务可能晚就绪，所以不能走 ctx.get。这里给一个「立刻返回、服务为空」的实现，
+       等价于「宿主 up 了但网关插件没装」——正是这条挂载契约要覆盖的情形。 */
+    inject(deps, callback) {
+      callback({})
+      return () => {}
+    },
   }
 
   const server = createServer((req, res) => {
@@ -148,10 +155,14 @@ test('内部通道：无令牌/错令牌/带 Origin 都拦住，失败还必须�
     body: { audio: silentWave().toString('base64'), source: 'qq' },
   })
   assert.equal(transcribe.body.ok, false, '临时状态目录里没有模型，识别必然失败')
-  assert.equal(transcribe.body.code, 'ASR_MODEL_MISSING')
+  /* 2026-11-27 起默认引擎是世界网关（千问）；这个假 ctx 里没装 capabilityHub，
+     所以先撞的是「网关不可用」，而不是本地的「模型未下载」。两个码都是
+     「机器能判断 + 人能照做」，这里按实际默认引擎断言，不再钉死本地那条。 */
+  assert.ok(
+    ['ASR_GATEWAY_UNAVAILABLE', 'ASR_MODEL_MISSING'].includes(transcribe.body.code),
+    `失败码应当是可判断的，实际 ${transcribe.body.code}`);
   assert.ok(String(transcribe.body.error ?? '').length > 0, 'error 要说人话')
-  assert.ok(String(transcribe.body.hint ?? '').length > 0, 'hint 要给下一步（这里应是去面板点「下载并准备」）')
-  assert.match(transcribe.body.hint, /下载并准备/)
+  assert.ok(String(transcribe.body.hint ?? '').length > 0, 'hint 要给下一步')
 
   // 卸载要干净：路由撤掉、发现文件删掉，避免留下「进程重启后指向旧端口」的假线索。
   for (const callback of asr.effects) await callback()()

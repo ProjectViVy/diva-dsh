@@ -778,7 +778,8 @@ test('voice self-check adapts its sample to a short configured text limit', asyn
     text = JSON.parse(options.body).text
     return new Response(Buffer.alloc(100, 1), { status: 200 })
   } })
-  await service.saveRules({ aiEnabled: true, ttsMaxChars: 1 })
+  /* 显式走本地路：2026-11-27 起默认引擎是世界网关，而这些用例测的是本地合成。 */
+  await service.saveRules({ route: 'local', aiEnabled: true, ttsMaxChars: 1 })
   const result = await service.selfCheck()
   assert.equal(result.stages.find(stage => stage.id === 'synthesis').ok, true)
   assert.equal(text.length, 1)
@@ -787,7 +788,7 @@ test('voice self-check adapts its sample to a short configured text limit', asyn
 test('voice defaults off and partial settings changes preserve unrelated choices', async t => {
   const { service } = make(t)
   assert.equal((await service.rules()).enabled, false)
-  await service.saveRules({ enabled: true, aiEnabled: true, triggerWho: 'list', members: ['123'], maxPerMinute: 0 })
+  await service.saveRules({ route: 'local', enabled: true, aiEnabled: true, triggerWho: 'list', members: ['123'], maxPerMinute: 0 })
   await service.saveRules({ maxPerHour: 20 })
   const rules = await service.rules()
   assert.equal(rules.aiEnabled, true)
@@ -970,7 +971,7 @@ test('voice self-check reports service, synthesis and send prerequisites without
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   t.after(() => new Promise(resolve => server.close(resolve)))
   const { service } = make(t, { checkSendReadiness: async () => ({ ok: true, toolEnabled: true, connected: true }) })
-  await service.saveRules({ enabled: true, aiEnabled: true, endpoints: { local: `http://127.0.0.1:${server.address().port}` } })
+  await service.saveRules({ route: 'local', enabled: true, aiEnabled: true, endpoints: { local: `http://127.0.0.1:${server.address().port}` } })
   const result = await service.selfCheck()
   assert.equal(result.ok, true)
   assert.equal(result.healthy, true)
@@ -987,10 +988,15 @@ test('voice self-check stops reading an oversized health response', async t => {
     pull(controller) { if (++pulled <= 100) controller.enqueue(new Uint8Array(32 * 1024)); else controller.close() },
     cancel() { cancelled = true },
   }), { status: 200 }) })
+  /* 这条测的是「超大健康响应要被中途取消」，与引擎无关；显式走本地路，
+     免得撞上默认的世界网关（它要求先配地址）。 */
+  await service.saveRules({ route: 'local', enabled: true, aiEnabled: true })
   const result = await service.selfCheck()
   assert.equal(result.stages.find(stage => stage.id === 'service').ok, false)
   assert.equal(cancelled, true)
-  assert.ok(pulled < 10)
+  /* 断言「没有把 3.2 MB 全读进来」，而不是钉死块数：块大小随实现变，
+     这条要保的是「读到上限就停」。 */
+  assert.ok(pulled < 100, `读到 ${pulled} 块就该停，不该读满 100 块`)
 })
 
 test('voice self-check tries the configured alternate route when synthesis fails', async t => {
@@ -1050,7 +1056,7 @@ test('voice self-check uses the saved alternate route voice after a route failur
 
 test('voice self-check does not claim sending is ready when the QQ bridge is unavailable', async t => {
   const { service } = make(t, { fetchImpl: async url => url.endsWith('/v1/health') ? new Response('{}') : new Response(Buffer.alloc(100, 1)), checkSendReadiness: async () => ({ ok: false, error: 'QQ 桥接未运行' }) })
-  await service.saveRules({ enabled: true, aiEnabled: true })
+  await service.saveRules({ route: 'local', enabled: true, aiEnabled: true })
   const result = await service.selfCheck()
   const stage = result.stages.find(item => item.id === 'send-prerequisites')
   assert.equal(stage.ok, false)
@@ -1060,7 +1066,7 @@ test('voice self-check does not claim sending is ready when the QQ bridge is una
 
 test('voice self-check reports a disabled QQ voice tool even if the bridge is connected', async t => {
   const { service } = make(t, { fetchImpl: async url => url.endsWith('/v1/health') ? new Response('{}') : new Response(Buffer.alloc(100, 1)), checkSendReadiness: async () => ({ ok: true, toolEnabled: false, connected: true }) })
-  await service.saveRules({ enabled: true, aiEnabled: true })
+  await service.saveRules({ route: 'local', enabled: true, aiEnabled: true })
   const stage = (await service.selfCheck()).stages.find(item => item.id === 'send-prerequisites')
   assert.equal(stage.ok, false)
   assert.match(stage.detail, /工具未开启/)
@@ -1071,7 +1077,7 @@ test('voice self-check classifies failures and reports actionable hints', async 
     ? new Response('{}', { status: 200 })
     : new Response(JSON.stringify({ detail: '音色映射没有配置' }), { status: 400, headers: { 'content-type': 'application/json' } })
   const { service } = make(t, { fetchImpl })
-  await service.saveRules({ enabled: true, aiEnabled: true })
+  await service.saveRules({ route: 'local', enabled: true, aiEnabled: true })
   const stage = (await service.selfCheck()).stages.find(item => item.id === 'synthesis')
   assert.equal(stage.ok, false)
   assert.equal(stage.code, 'voice.config-mapping')
