@@ -141,3 +141,16 @@ actmem-recap              37 / 37 / 0 失败                        （此前 34
 ## 7. 顺带修掉的测试噪音
 
 `dsh-laputa` 的 `tests/index.spec.ts` 与 `tests/internal.spec.ts` 用 `webServer: {}` / 缺 `port` 的假对象；`registerComponentInternal` 读 `port` 后抛错，成为 unhandled rejection，而 287 条断言照样全过。补 `port: 3082` 后 error 归零。
+
+## 8. 收尾发现：清理漏了一处，已补
+
+第一轮清理只把 stray 请求标成 `timed_out`，没有退掉它顺手写下的 `lastAttemptAt`。该字段是 Dream 冷却的锚点（`dreamGate` 取 `lastCompletedAt` 与 `lastAttemptAt` 中较晚者），于是：
+
+```
+被污染：lastAttemptAt = 2026-11-29T15:46:43Z  → 冷却到期 11-30 23:46
+真实值：lastAttemptAt = 2026-11-29T01:49:16Z  → 冷却到期 11-30 09:49
+```
+
+即我的测试让下一次 AutoDream 无端推迟了 14 小时。已按备份 `/tmp/manifest.pre-restore.*.json` 与最后一条真实请求（`dream_c7c7a641`，`createdAt` 11-29T01:49:16Z）恢复。
+
+**教训**：清理一条被误写入的记录时，要一并检查它顺带推进过的聚合字段（时间锚点、计数、水位），不能只看记录本身。
