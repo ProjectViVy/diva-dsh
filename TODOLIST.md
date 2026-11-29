@@ -8,8 +8,8 @@
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
-- [ ] **DV-SYNC-001 把 main 做成唯一真相：部署副本与主仓的双向分叉收敛** `sev-P1`
-  状态: done（2026-11-29 03:5x；**测试 1634/1625/0 失败/9 跳过全绿；主仓已独立起实例验证 28 bundle 全加载**）｜ owner: lead ｜ 开始: 2026-11-29 00:2x ｜ 完成: 2026-11-29 03:5x ｜ Scope: plugins/{asr,capability-hub,dsh-daily,dsh-laputa,dsh-vivy-studio,voice,dsh-assistant,dsh-connectors}、scripts/{lib/component-setup.mjs,surfcore-loader.mjs}、tests/{daily-client,asr-*,voice-plugin}.test.mjs、.gitmodules、TODOLIST.md、docs/logs/2026-11-daily/v0.14.0-main-unify/
+- [x] **DV-SYNC-001 把 main 做成唯一真相：部署副本与主仓的双向分叉收敛** `sev-P1`
+  状态: done（2026-11-29 09:4x；**本地 / diva / origin 三方 main 同点 `bce4db3`，分叉归零；全量 1765/1758/0/7**）｜ owner: lead ｜ 开始: 2026-11-29 00:2x ｜ 完成: 2026-11-29 03:5x ｜ Scope: plugins/{asr,capability-hub,dsh-daily,dsh-laputa,dsh-vivy-studio,voice,dsh-assistant,dsh-connectors}、scripts/{lib/component-setup.mjs,surfcore-loader.mjs}、tests/{daily-client,asr-*,voice-plugin}.test.mjs、.gitmodules、TODOLIST.md、docs/logs/2026-11-daily/v0.14.0-main-unify/
   目标：主人 2026-11-28 22:59「所有东西必须全部同步至主 main，不能有任何分散的地方，上游有更新要拉回来」。
   根因：3082 实际从 `.artifacts/upstream-checkout/` 启动（进程 cwd 与日志都指向它），那是另一个检出；它与主仓**双向**分叉——main 独有 10 个提交，diva/main 独有 8 个，子模块层面也各半边。
   已做：① `dsh-vivy-studio` 609 行工作树改动提交后与 origin/main 合并，`TOOL` 白名单按**并集**解决（两边各加过面板，任一侧覆盖都会掉一个）；② 六个子模块快进到各自 origin/main；③ `dsh-daily` 采用远端 14 文件新版，本地 43 行备份后确认无需移植（「删空任务页」已被新版换成真数据页；「双层聚焦环」新版自己解决了）；④ `tests/daily-client.test.mjs` 按新版重写 **60/60**（起点 23/59），过程中修掉三个测试基础设施缺陷（hook 槽位共享、children 不在 props 上、settle 只等一 tick）与一个 flatten 祖先丢失 bug；⑤ asr/voice 本地未提交功能按主人决定**只保远端**，完整备份在 `.artifacts/backups/asr-voice-local-20261129/`；⑥ **`dsh-assistant`/`dsh-connectors` 搬回主仓**（.gitmodules + componentPackages + profile，26→28 bundle，gitlink 与上游逐字节一致）；⑦ **`SURFCORE_PATCH_DRIFT` 真因修复**：`assertFreshPatch` 拿的是 nextLoad 交回的**生成后内容**而非磁盘源文件，改读磁盘后 `surfcore-runtime-transform` 76/76。
@@ -17,6 +17,16 @@
   注意：那 4 个 Bilibili 用例在本会话里会失败，原因是**本会话自身**的 `NODE_OPTIONS`/`SURFCORE_*` 指向部署副本（子进程通过 --import 继承了副本 loader）；干净环境全过，不是仓库缺陷。
   下一步：主人执行 `npm run stop && npm start`（让 3082 改从主仓启动），Ctrl+F5 后按三张 acceptance.md 过人眼项。
   日志：docs/logs/2026-11-daily/v0.14.0-main-unify/summary.md、docs/logs/2026-11-diva-skin/acceptance-3097-20261128.md
+
+- [x] **DV-SYNC-002 把 diva/main 并进唯一那条线，并把 stage-app 退出本仓** `sev-P1`
+  状态: done（2026-11-29 09:3x；**1765 项 1758 过 0 失败 7 跳过；三方 main 同点**）｜ owner: lead ｜ 开始: 2026-11-29 08:0x ｜ Scope: .gitmodules、plugins/{dsh-assistant,dsh-live2d,dsh-vivy-studio}、scripts/lib/component-setup.mjs、tests/{vad,stage-hear,live2d,assistant-whisper,vivy-sidebar-core,daily-background-search,dev-startup}.test.mjs、stage-app/、docs/logs/2026-11-stage-app-removal/
+  目标：主人 2026-11-29 08:0x「最近应该是切换了上游 main 唯一真源」＋「stage-app 太老了，需要拆掉，并进入 pens 系统」。
+  根因：`DV-SYNC-001` 只把运行时切到了主仓，**分支线仍是双向分叉**——main 独有 17 个提交、diva/main 独有 8 个，`push diva` 直接被拒。diva 那 8 个不是重复：25 个测试（assistant/connectors/google/gmail/daily/user-insight）、9 个脚本（`setup-dsh-assistant`、`isolated-host`、`dev-processes`）、设计稿 95 件、实机截图 127 张、约 235 份交付日志，主仓全没有。而 `plugins/dsh-assistant`/`dsh-connectors` 的**源码在主仓、测试一条没跟过来**，等于无覆盖运行。
+  已做：① 合并 `diva/main`（532 文件 / +61451 行），**11 处冲突逐个按证据判**：`daily-client` 取本地（diva 版 195 例对现插件红 94，本地 60 例全过）、`asr-service` 取 diva（多出 4 条网关回退覆盖）、`asr-http`/`asr-store-audio` 取 diva（实测默认引擎确是 `gateway`）、`voice-plugin`/`vivy-sidebar-core`/`component-setup` 取本地（等价且更小）、`dev.mjs` 用本地结构 + 移植 diva 的「首次 Vite 构建成功才起服务」判定、README/TODOLIST 两侧内容都留；② **四个 gitlink 全部保留本地**——diva 指向 dsh rc.1 / 旧 daily / 旧 studio / 旧 surfcore，跟过去就是静默降级；③ 25 个测试全部收回（95→120 个测试文件）；④ 修掉合并暴露的两个真 bug：`user-insight.js` 祖先链查符号链接（macOS 的 `/var` 本身就是链接 → 临时目录下所有作用域都读不到，异常还被吞成「源不可达」）、`background-search.js` 给 rc.5 的 provider 递了旧的扁平凭据形状（`auth.sources` 未定义，发出前就抛）；⑤ **stage-app 下架**：先把仅存于工作树的 +5819 行（VAD 端点检测、WAV 编解码、三封信箱、麦克风采集、分区拾取、控制面板）提交并推到 `vivy-dsh/dsh-stage-app@7737bff`，再移除 submodule 与 `.gitmodules`、连带退役只服务它的 `plugins/dsh-live2d` 与 `componentPackages` 条目；⑥ 侧栏 `相遇` 随之下架（`dsh-vivy-studio@f1436a1`），否则永远占一个空分组。
+  验证：`npm test` 1765 项 1758 过 **0 失败** 7 跳过（合并前 1590）；`local`/`diva`/`origin` 三个 `main` 均为 `bce4db3`，`rev-list --left-right --count` 双向都是 0。
+  未验证：3082 仍在跑合并前的进程，需 `npm run stop && npm start` 才载入本轮代码；`dsh-vivy-studio` 的改动推在 `feat/sidebar-panel-entry-on-upstream` 分支（该分支本就领先 origin/main 4 个提交，未合入 main 是既有状态）；PENS 仓里 `apps/stage-app` 仍是 39 文件的旧快照，**不带**本轮这批新代码。
+  备份：`.artifacts/backups/stage-app-removal-{ts}/`（`dsh-stage-app.bundle` 4.6M 全历史、`dsh-live2d-full.bundle`）。
+  日志：docs/logs/2026-11-stage-app-removal/
 
 - [ ] **DV-UI-026 侧边栏收起态：心核/工具改成「文件夹」，点开在右侧出卡** `sev-P1`
   状态: waiting-user（代码、单测、隔离实例 3099 真 Chrome 121 断言全过；**宿主注入的 CSS/脚本改了，要重启 3082 一次**）｜ owner: lead ｜ 开始: 2026-11-20 07:0x ｜ 完成: 2026-11-20 08:4x ｜ Scope: plugins/dsh-vivy-studio/{sidebar-core.js,theme.css,verify-skin.mjs}、tests/{vivy-skin-css,vivy-sidebar-core}.test.mjs、TODOLIST.md、docs/logs/2026-11-diva-skin/v0.0.2-rail-folders/
