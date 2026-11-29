@@ -414,3 +414,45 @@ test('the project patch manifest applies fifteen patches in order', () => {
     'superagent-worker-today.patch', 'superagent-genui.patch', 'superagent-schedule-failure.patch'])
   for (const name of names) assert.ok(existsSync(join(root, 'patches', name)), `${name} is missing`)
 })
+
+test('a vendored plugin build older than its source is reported stale', async () => {
+  const { buildOutputIsStale } = await import('../scripts/lib/source.mjs')
+  const { utimesSync } = await import('node:fs')
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+
+  const plugin = mkdtempSync(join(tmpdir(), 'stale-plugin-'))
+  try {
+    // No output at all: always stale.
+    mkdirSync(join(plugin, 'src'), { recursive: true })
+    writeFileSync(join(plugin, 'src', 'index.ts'), 'export const a = 1\n')
+    assert.equal(buildOutputIsStale(plugin), true, 'a missing build output is stale')
+
+    // Output newer than every source file: current.
+    mkdirSync(join(plugin, 'lib', 'types'), { recursive: true })
+    writeFileSync(join(plugin, 'lib', 'types', 'index.js'), 'export const a = 1\n')
+    const now = Date.now() / 1000
+    utimesSync(join(plugin, 'src', 'index.ts'), now - 600, now - 600)
+    utimesSync(join(plugin, 'lib', 'types', 'index.js'), now, now)
+    assert.equal(buildOutputIsStale(plugin), false, 'a build newer than src is current')
+
+    // This is the eleven-day bug: source edited after the build.
+    utimesSync(join(plugin, 'src', 'index.ts'), now + 600, now + 600)
+    assert.equal(buildOutputIsStale(plugin), true, 'src newer than the build is stale')
+
+    // A nested source file counts too — the rename lived in src/skill-owner.ts, not index.
+    utimesSync(join(plugin, 'src', 'index.ts'), now - 600, now - 600)
+    writeFileSync(join(plugin, 'src', 'skill-owner.ts'), 'export const b = 2\n')
+    utimesSync(join(plugin, 'src', 'skill-owner.ts'), now + 900, now + 900)
+    assert.equal(buildOutputIsStale(plugin), true, 'any nested src file newer than the build is stale')
+
+    // Editor scratch files must not force a rebuild forever.
+    utimesSync(join(plugin, 'src', 'skill-owner.ts'), now - 900, now - 900)
+    writeFileSync(join(plugin, 'src', 'skill-owner.ts~'), 'draft\n')
+    utimesSync(join(plugin, 'src', 'skill-owner.ts~'), now + 1200, now + 1200)
+    assert.equal(buildOutputIsStale(plugin), false, 'editor backups are ignored')
+  } finally {
+    rmSync(plugin, { recursive: true, force: true })
+  }
+})

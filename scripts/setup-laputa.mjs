@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { randomUUID } from 'node:crypto'
 import { dirname, join, resolve } from 'node:path'
 import { ARTIFACTS, ROOT, home, profileDir, state } from './lib/vivy.mjs'
-import { localEnvironment, prepareLocalDirectories, validateStateDirectory } from './lib/source.mjs'
+import { buildOutputIsStale, localEnvironment, prepareLocalDirectories, validateStateDirectory } from './lib/source.mjs'
 import { initPersonaFiles, upsertLaputaProfileConfig, validatePersonaId } from './lib/laputa.mjs'
 
 const PLUGIN = join(ROOT, 'plugins', 'dsh-laputa')
@@ -137,11 +137,15 @@ if (options.init !== undefined) {
 }
 
 const built = existsSync(BUILT)
-if (options.force || !built) {
+// Same reason as dsh-continual-harness: an existing build is not a current build. laputa's
+// own `lib/` carried the pre-rename `ticketId` contract, so persona staging would have been
+// refused exactly like skill staging. Rebuild whenever the source is newer.
+if (options.force || buildOutputIsStale(PLUGIN)) {
   if (options.force || !existsSync(join(PLUGIN, 'node_modules'))) {
     step('Install dsh-laputa source dependencies')
     pnpm(['install', '--frozen-lockfile', '--reporter=append-only'], options.registry)
   }
+  if (built) console.log('The build output is older than the source; rebuilding.')
   step('Build dsh-laputa')
   pnpm(['run', 'build'], options.registry)
 } else {

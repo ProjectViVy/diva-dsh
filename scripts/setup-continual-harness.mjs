@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ARTIFACTS, ROOT, state } from './lib/vivy.mjs'
-import { localEnvironment, prepareLocalDirectories } from './lib/source.mjs'
+import { buildOutputIsStale, localEnvironment, prepareLocalDirectories } from './lib/source.mjs'
 
 const PLUGIN = join(ROOT, 'plugins', 'dsh-continual-harness')
 const MARKER = join(ROOT, '.artifacts', 'continual-harness-setup.json')
@@ -45,11 +45,15 @@ if (!existsSync(join(PLUGIN, 'src', 'index.ts'))) throw new Error(`Missing sourc
 if ((await state()) !== undefined) throw new Error('Stop the local panel with "npm run stop" before building components.')
 prepareLocalDirectories(ROOT)
 const built = existsSync(join(PLUGIN, 'lib', 'types', 'index.js'))
-if (force || !built) {
+// A build that exists is not a build that is current: this plugin ran an 11-18 lib against
+// 11-29 source for eleven days, and every Dream skill candidate was refused by the old
+// contract before anyone noticed. Rebuild whenever the source is newer.
+if (force || buildOutputIsStale(PLUGIN)) {
   if (force || !existsSync(join(PLUGIN, 'node_modules'))) {
     step('Install dsh-continual-harness source dependencies')
     pnpm(['install', '--frozen-lockfile', '--reporter=append-only'])
   }
+  if (built) console.log('The build output is older than the source; rebuilding.')
   step('Build dsh-continual-harness')
   pnpm(['run', 'build'])
 } else {

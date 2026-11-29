@@ -13,7 +13,7 @@ import { parseRecap, RecapParseError, renderRecap } from '../plugins/dsh-actmem-
 import { buildRecapPrompt, RECAP_INSTRUCTION } from '../plugins/dsh-actmem-recap/src/prompt.mjs'
 import { apply, visibleCells } from '../plugins/dsh-actmem-recap/src/index.mjs'
 import {
-  composeTempEntry, createTempProvider, createTempStore, isSubagentSession,
+  composeTempEntry, createTempProvider, createTempStore, isInternalSessionId, isSubagentSession,
   normalizeTempConfig, renderTempBlock, selectTempEntries, shortSessionId,
   TEMP_CONTEXT_NAME, TEMP_CONTEXT_ORDER, TEMP_INDEX_INTRO, TEMP_INTRO,
 } from '../plugins/dsh-actmem-recap/src/temp.mjs'
@@ -536,6 +536,52 @@ test('selectTempEntries filters the window, self, recap-covered turns, and clock
   for (let index = 1; index < selected.length; index += 1) {
     assert.ok(selected[index - 1].atMs <= selected[index].atMs)
   }
+})
+
+test('a Dream, worker or orchestrator session never reaches the temporary card', () => {
+  // 真实事故：AutoDream 的第一条 user 消息是演化器写给执行模型的整条指令
+  // （"Use the diva-dream skill. Refine source evidence request dream_…"）。
+  // 它被当成「主人最近说过的话」投给所有新会话，既污染上下文又挤掉真实对话。
+  const now = Date.parse('2026-11-29T02:00:00.000Z')
+  const instruction = 'Use the diva-dream skill. Refine source evidence request dream_c7c7a641-17ab-4242-84fe-1c9910b377a0.'
+  const entries = [
+    { atMs: now - 60_000, sessionId: 'session-human', user: '刚才我们做了啥', turn: 1 },
+    { atMs: now - 50_000, sessionId: 'dream-f45a3946-4a6c-4a00-a644-93e6b9fd4993', user: instruction, turn: 1 },
+    { atMs: now - 40_000, sessionId: 'worker-7c1eaa0f-0000-4000-8000-000000000001', user: '跑测试', turn: 2 },
+    { atMs: now - 30_000, sessionId: 'orchestrator-9b2d4c00-0000-4000-8000-000000000002', user: '路由', turn: 1 },
+  ]
+  const selected = selectTempEntries(entries, {
+    nowMs: now, windowMinutes: 60, sessionId: 'session-reader', isCovered: () => false,
+  })
+  // 只剩真正的人话；三种内部会话一条都不许出现。
+  assert.deepEqual(selected.map(item => item.sessionId), ['session-human'])
+  assert.ok(!selected.some(item => item.user.includes('diva-dream')))
+})
+
+test('isInternalSessionId names exactly the automation prefixes', () => {
+  for (const id of ['dream-abc', 'worker-abc', 'orchestrator-abc']) assert.equal(isInternalSessionId(id), true, id)
+  for (const id of ['session-abc', '', 'somedream-abc', 'dreamish', undefined, null]) assert.equal(isInternalSessionId(id), false, String(id))
+})
+
+test('a legacy Dream row already on disk is dropped, not left poisoning readers', () => {
+  // 修好之前已经写进账本的行（这里直接写文件模拟历史数据），读侧要挡住；
+  // 下一次 append 要顺手把它从盘上清掉，否则它会永远躺在池子里。
+  const dir = mkdtempSync(join(tmpdir(), 'temp-ledger-'))
+  const store = createTempStore(dir)
+  const config = normalizeTempConfig({ windowMinutes: 600, maxEntries: 200 })
+  const now = Date.now()
+  writeFileSync(store.file, [
+    { atMs: now - 1000, sessionId: 'dream-legacy-0001', turn: 1, user: 'Use the diva-dream skill.' },
+    { atMs: now - 900, sessionId: 'session-real', turn: 1, user: '真的话' },
+  ].map(item => `${JSON.stringify(item)}\n`).join(''), 'utf8')
+
+  assert.equal(store.read().length, 2, 'both rows are on disk before the fix runs')
+  // 读侧：内部会话不出现。
+  const selected = selectTempEntries(store.read(), { nowMs: now, windowMinutes: 600, sessionId: 'session-x' })
+  assert.deepEqual(selected.map(item => item.sessionId), ['session-real'])
+  // 下一次写入把它从盘上清掉。
+  store.append({ atMs: now, sessionId: 'session-real', turn: 2, user: '第二句' }, config)
+  assert.deepEqual(store.read().map(item => item.sessionId), ['session-real', 'session-real'])
 })
 
 test('renderTempBlock layers full entries over an index so nothing is dropped silently', () => {

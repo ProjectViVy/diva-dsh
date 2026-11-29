@@ -49,9 +49,46 @@ export function sourceRuntimeInvocation(root, args) {
   }
 }
 
+/**
+ * Whether a vendored plugin's build output is older than its source.
+ *
+ * The setup scripts used to rebuild only when `lib/types/index.js` was missing, so a
+ * plugin that had ever been built was never built again. That is how `dsh-continual-harness`
+ * and `dsh-laputa` came to run an 11-18 build against 11-29 source for eleven days: the
+ * compiled `stageCandidate` still demanded a `ticketId` the Dream planner no longer sent,
+ * so every skill candidate failed with "Candidate requires subject, ticket, idempotency…"
+ * and the run was recorded as blocked. Nothing else looked wrong.
+ *
+ * Compares the newest mtime under `src/` against the build output. Missing source is not
+ * stale (callers check that separately); a missing output is always stale.
+ *
+ * @param pluginDir - the plugin checkout.
+ * @param [output] - build output relative to the plugin, defaulting to the usual entry.
+ * @returns true when the output is missing or older than any source file.
+ */
+export function buildOutputIsStale(pluginDir, output = join('lib', 'types', 'index.js')) {
+  const built = join(pluginDir, output)
+  if (!existsSync(built)) return true
+  const builtAt = statSync(built).mtimeMs
+  const pending = [join(pluginDir, 'src')]
+  let newest = 0
+  while (pending.length > 0) {
+    const directory = pending.pop()
+    if (!existsSync(directory)) continue
+    for (const name of readdirSync(directory, { withFileTypes: true })) {
+      const target = join(directory, name.name)
+      if (name.isDirectory()) { pending.push(target); continue }
+      // Editors leave temporary files behind; they must not force a rebuild forever.
+      if (name.name.endsWith('~') || name.name.startsWith('.#')) continue
+      const at = statSync(target).mtimeMs
+      if (at > newest) newest = at
+    }
+  }
+  return newest > builtAt
+}
+
 /** Create the directories that tools expect to exist before they are launched. */
-export function prepareLocalDirectories(root) {
-  const env = localEnvironment(root)
+export function prepareLocalDirectories(root) {  const env = localEnvironment(root)
   const names = [
     'DSH_HOME', 'PNPM_HOME', 'COREPACK_HOME', 'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME',
     'CARGO_HOME', 'ELECTRON_CACHE', 'ELECTRON_BUILDER_CACHE', 'PLAYWRIGHT_BROWSERS_PATH',
