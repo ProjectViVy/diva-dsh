@@ -316,6 +316,8 @@ Laputa 的每个 revision manifest 可带可选 `source: { actor, note? }`，记
 
 SurfCore 只生成主动候选，不再自行投递主动 prompt：目的投递、chat 模式主动搭话、社交观望期主动开话题、reserved2 `proactiveCheck` 四条路径统一经组件 IPC 转发到 `dsh-surfcore-adapter` 的 `/proactive`，封装为 `layer: 'wake'`、`human: false`（inferred 强度）的 Input，由 Superagent Policy 决定是否成为 Ticket；被 Policy 忽略的候选只留下 Decision。候选携带 QQ 地址（`channel.thread` 与 `channel.address`），去重键为 `proactive:<kind>:<key>:<slot>:<hash16>`。外部发送仍由 Effect 承担，晨间问候是固定日程问候而非主动聊天，保留在 SurfCore 侧。SurfCore 的频率与概率配置继续生效；本批只改转发路径，不改变运行时重渲染时机。
 
+个人助手的产品设计分为每日简报、用户交办、持续了解用户、最新消息与未交办的发现。当前每日作业已有内部注意事项扫描；跨日目标的自主排期、真实外部来源与推荐编辑分别跟踪。组件分工、实施状态和验收场景见[个人助手功能与架构设计](docs/personal-assistant-design.md)。
+
 ## 上游许可
 
 Superagent 与 DSH 分别沿用其源码目录中的许可文件。记忆和语音插件从 SurfCore v0.8.6（MIT）移植，来源文件与移植范围见根目录 `NOTICE` 及各自的 `LICENSE`。记忆宫殿插件由 [pi-mempalace](https://github.com/Jabbslad/pi-mempalace) 0.2.1 移植而来，遵循其 MIT 许可；来源与移植范围见 `plugins/dsh-mempalace/NOTICE.md`。持续进化插件源码来自 [dsh-continual-harness](https://github.com/jasen215/dsh-continual-harness) v0.3.3，遵循其 MIT 许可。人格插件移植自 [laputa](https://github.com/ProjectViVy/laputa) 的宿主无关语义（固定提交 `c4d649d`），遵循其 MIT 许可；来源与未移植部分见 `plugins/dsh-laputa/NOTICE.md`。

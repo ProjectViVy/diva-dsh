@@ -1,0 +1,9 @@
+[smoke-vidol] boot 2026-11-22T03:06:38.612Z
+[smoke-vidol] panel title=DIVA-OLV
+[smoke-vidol] tiles=["notes","calendar","photos","clock","digitalhuman","vidol","files","reminders","focus","calculator","draw","reading","contacts","settings","calendar","notes"]
+[smoke-vidol] clicked vidol
+[smoke-vidol] window title=DivaVidol boot=25s
+[smoke-vidol] body=场景 清单加载中…… 空舞台 收起房间，只留人物
+[smoke-vidol] url=http://127.0.0.1:31799/ size=null
+[smoke-vidol] canvases=[{"w":1184,"h":801}] scenes=[]
+[smoke-vidol] report={"ok":true,"panelTitle":"DIVA-OLV","panelTiles":["notes","calendar","photos","clock","digitalhuman","vidol","files","reminders","focus","calculator","draw","reading","contacts","settings","calendar","notes"],"bootSeconds":25,"title":"DivaVidol","isSeparateWindow":true,"require":"undefined","process":"undefined","bodySample":"场景 清单加载中…… 空舞台 收起房间，只留人物","url":"http://127.0.0.1:31799/","size":null,"canvases":"[{\"w\":1184,\"h\":801}]","scenes":"[]","shot":484342,"runList":"DivaVidol\n停止","windowsAfterStop":1,"vidolWindowAfterStop":false}

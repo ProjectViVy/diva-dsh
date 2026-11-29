@@ -1,0 +1,886 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diva · 日常 · 夜班值班台</title>
+<style>
+:root{
+  --bg:#0B0F12;
+  --panel:#12181C;
+  --panel-2:#0E1417;
+  --line:#1E2A31;
+  --line-2:#182227;
+  --ink:#E7E3DA;
+  --ink-2:#A8B3B9;
+  --ink-3:#7E8B92;
+  --amber:#E8A33D;
+  --amber-soft:#C9A063;
+  --red:#D9615A;
+  --warm:#EAD3B4;
+  --sans:"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+  --serif:Georgia,"Times New Roman","Songti SC","SimSun",serif;
+  --mono:"Cascadia Mono","SFMono-Regular",Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;overflow:hidden;
+  background:var(--bg);color:var(--ink);
+  font-family:var(--sans);font-size:14px;line-height:1.65;
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;
+}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+::selection{background:rgba(232,163,61,.25);color:#FFF6E8}
+:focus-visible{outline:1px solid var(--amber);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums;font-feature-settings:"tnum" 1}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#24313A;border:2px solid var(--bg);border-radius:8px}
+*{scrollbar-width:thin;scrollbar-color:#24313A transparent}
+
+/* ---------- shell ---------- */
+.shell{
+  height:100vh;display:grid;grid-template-rows:52px minmax(0,1fr);
+  background:
+    radial-gradient(920px 460px at 64% -12%,rgba(232,163,61,.075),transparent 68%),
+    radial-gradient(560px 320px at 6% 108%,rgba(232,163,61,.035),transparent 70%),
+    var(--bg);
+}
+
+/* ---------- top rail ---------- */
+.rail{
+  display:flex;align-items:stretch;gap:20px;padding:0 28px;
+  border-bottom:1px solid var(--line-2);position:relative;z-index:3;
+  background:linear-gradient(180deg,rgba(11,15,18,.96),rgba(11,15,18,.82));
+}
+.brand{display:flex;align-items:center;font-family:var(--serif);font-size:23px;letter-spacing:.01em;color:#F2EDE3;line-height:1}
+.brand .dot{color:var(--amber);margin-left:1px;transform:translateY(-1px)}
+.rail-meta{display:flex;align-items:center;gap:9px;font-size:11px;letter-spacing:.18em;color:var(--ink-3);text-transform:uppercase;white-space:nowrap}
+.rail-meta .slash{color:#3A4850}
+.chans{display:flex;align-items:stretch;gap:0;flex:1;justify-content:center;min-width:0}
+.chan{
+  position:relative;display:flex;align-items:center;gap:8px;
+  padding:0 15px;color:var(--ink-3);white-space:nowrap;
+  border-bottom:2px solid transparent;transition:color .16s,border-color .16s,background .16s;
+}
+.chan::after{content:"";position:absolute;left:15px;right:15px;bottom:-1px;height:2px;background:transparent}
+.chan .no{font-family:var(--mono);font-size:11px;letter-spacing:.06em;color:#84919A}
+.chan .nm{font-size:13px;letter-spacing:.05em}
+.chan .ct{
+  min-width:17px;text-align:center;font-family:var(--mono);font-size:11px;
+  color:#7C8A92;border:1px solid #29363E;border-radius:2px;padding:0 3px;line-height:15px;
+}
+.chan:hover{color:var(--ink-2);background:rgba(255,255,255,.015)}
+.chan[aria-selected="true"]{color:#F1EDE4}
+.chan[aria-selected="true"]::after{background:var(--amber);box-shadow:0 0 12px rgba(232,163,61,.35)}
+.chan[aria-selected="true"] .no{color:var(--amber)}
+.chan[aria-selected="true"] .ct{color:#E7C08A;border-color:rgba(232,163,61,.35)}
+.rail-right{display:flex;align-items:center;gap:20px;white-space:nowrap}
+.conn{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-2)}
+.lamp{
+  width:6px;height:6px;border-radius:50%;background:var(--amber);
+  box-shadow:0 0 0 3px rgba(232,163,61,.13),0 0 11px rgba(232,163,61,.65);
+  animation:breathe 3.8s ease-in-out infinite;
+}
+.last{font-size:11px;color:var(--ink-3);letter-spacing:.02em}
+.last b{font-weight:500;color:var(--ink-2)}
+.cfg{
+  font-size:11.5px;color:var(--ink-3);border-bottom:1px dotted #2C3941;
+  padding-bottom:1px;transition:color .16s,border-color .16s;
+}
+.cfg:hover{color:var(--ink-2);border-bottom-color:#4A5B64}
+
+/* ---------- deck ---------- */
+.deck{
+  display:grid;grid-template-columns:470px minmax(0,1fr);gap:20px;
+  padding:16px 28px 20px;min-height:0;
+}
+
+/* ---------- left: shift log ---------- */
+.log{
+  display:flex;flex-direction:column;min-height:0;
+  border:1px solid var(--line-2);border-radius:3px;
+  background:linear-gradient(180deg,#0D1216 0%,#0B0F12 72%);
+  box-shadow:0 20px 50px -34px #000;
+}
+.log-head{display:flex;align-items:center;gap:10px;padding:13px 16px 11px;border-bottom:1px solid var(--line-2)}
+.log-head .kicker{font-size:11px;letter-spacing:.22em;color:var(--ink-3);text-transform:uppercase}
+.log-head .live{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--amber-soft);letter-spacing:.04em}
+.log-head .live i{width:4px;height:4px;border-radius:50%;background:var(--amber)}
+.log-head .new{
+  margin-left:auto;font-size:11px;color:var(--ink-3);
+  display:inline-flex;align-items:center;gap:5px;
+  border:1px solid var(--line);border-radius:2px;padding:3px 8px;line-height:1.4;
+}
+.log-head .new:hover{color:var(--ink);border-color:#34434C}
+.log-head .new svg{width:10px;height:10px;stroke:currentColor;fill:none;stroke-width:1.4}
+.log-scroll{flex:1;min-height:0;overflow-y:auto;padding:0 16px 6px;scroll-behavior:smooth}
+.earlier{padding:11px 0 10px;border-bottom:1px dashed #1D282E}
+.earlier summary{
+  list-style:none;display:flex;align-items:center;gap:9px;
+  font-size:11px;color:var(--ink-3);cursor:pointer;letter-spacing:.02em;
+}
+.earlier summary::-webkit-details-marker{display:none}
+.earlier summary .chev{
+  width:11px;height:11px;flex:0 0 auto;stroke:currentColor;fill:none;stroke-width:1.5;
+  transition:transform .16s;
+}
+.earlier[open] summary .chev{transform:rotate(90deg)}
+.earlier summary:hover{color:var(--ink-2)}
+.earlier .old-note{padding:9px 0 2px 20px;font-size:11.5px;color:#67757D;line-height:1.6}
+
+.entry{display:grid;grid-template-columns:46px minmax(0,1fr);padding:9px 0 2px}
+.entry .t{font-family:var(--mono);font-size:11px;color:#8A979E;padding-top:4px;letter-spacing:-.01em}
+.entry .body{position:relative;padding:0 0 8px 14px;border-left:1px solid #1C272D}
+.entry .body::before{
+  content:"";position:absolute;left:-3px;top:7px;width:5px;height:5px;border-radius:50%;
+  background:#31424A;box-shadow:0 0 0 2px #0B0F12;
+}
+.entry.her .body::before{background:var(--amber);box-shadow:0 0 0 2px #0B0F12,0 0 8px rgba(232,163,61,.55)}
+.entry .who{font-size:11px;letter-spacing:.2em;color:#84919A;text-transform:uppercase;margin-bottom:3px}
+.entry.her .who{color:#A98A5B}
+.entry p{margin:0;font-size:13px;line-height:1.72;color:#DDE2DE;overflow-wrap:anywhere}
+.entry.you .body{background:linear-gradient(90deg,rgba(232,163,61,.055),rgba(232,163,61,0) 88%)}
+.entry.you p{color:var(--warm)}
+.entry .cite{
+  margin-top:4px;font-size:11px;color:var(--ink-3);letter-spacing:.01em;
+  display:block;
+}
+.entry .cite em{font-style:normal;color:#9DABB1}
+.entry .more{
+  margin-top:6px;font-family:var(--mono);font-size:11px;color:#84919A;letter-spacing:.03em;
+}
+.entry p.reply{margin-top:8px}
+
+/* embedded interface card inside the log */
+.mini{margin:7px 0 2px;border:1px solid #24313A;background:#0E1418;border-radius:2px;overflow:hidden}
+.mini-h{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;border-bottom:1px solid #182227;font-size:11px;letter-spacing:.16em;color:var(--ink-3);text-transform:uppercase}
+.mini-h b{font-weight:500;color:#C4A275;letter-spacing:.1em}
+.mini-row{display:grid;grid-template-columns:14px minmax(0,1fr) 58px;gap:8px;align-items:center;padding:5px 10px;border-bottom:1px solid #141E23;font-size:11px;color:#AEB9BE}
+.mini-row:last-child{border-bottom:0}
+.mini-row .b{width:5px;height:5px;border-radius:50%}
+.mini-row .b.red{background:var(--red);box-shadow:0 0 7px rgba(217,97,90,.5)}
+.mini-row .b.amb{background:var(--amber)}
+.mini-row .b.gry{background:#6C7C84}
+.mini-row span:last-child{text-align:right;font-family:var(--mono);font-size:11px;color:#8A979E}
+.mini-f{padding:6px 10px;font-size:11px;color:#8A979E;letter-spacing:.05em;border-top:1px solid #182227}
+
+/* composer */
+.log-foot{border-top:1px solid var(--line);padding:10px 16px 13px;background:#0A0E11;border-radius:0 0 3px 3px}
+.log-foot .meta{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px;font-size:11px;letter-spacing:.12em;color:#84919A}
+.log-foot .meta .st{color:var(--amber-soft)}
+.composer{
+  display:flex;align-items:center;gap:8px;
+  border:1px solid #27343B;background:#0E1417;border-radius:2px;
+  padding:6px 7px 6px 13px;transition:border-color .16s;
+}
+.composer:focus-within{border-color:#3B4B54}
+.composer input{
+  flex:1;min-width:0;background:none;border:0;outline:none;
+  color:var(--ink);font:inherit;font-size:13px;caret-color:var(--amber);
+}
+.composer input::placeholder{color:#6D7B83}
+.send{
+  display:inline-flex;align-items:center;gap:6px;height:29px;padding:0 11px;
+  background:rgba(232,163,61,.1);border:1px solid rgba(232,163,61,.3);border-radius:2px;
+  color:#E9C38D;font-size:11.5px;letter-spacing:.05em;transition:background .16s,border-color .16s;
+}
+.send:hover{background:rgba(232,163,61,.17);border-color:rgba(232,163,61,.5)}
+.send svg{width:12px;height:12px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- right: board ---------- */
+.board{
+  position:relative;min-height:0;display:flex;flex-direction:column;
+  border:1px solid #1F2B32;border-top-color:rgba(232,163,61,.22);border-radius:2px;
+  background:
+    radial-gradient(760px 360px at 30% -8%,rgba(232,163,61,.085),transparent 72%),
+    linear-gradient(180deg,#13191E 0%,#0F1418 76%);
+  box-shadow:inset 0 0 0 1px #0A0E11,0 26px 70px -38px #000;
+}
+.board::after{
+  content:"";position:absolute;inset:6px;border:1px solid rgba(232,163,61,.075);
+  pointer-events:none;border-radius:1px;
+}
+.board > *{position:relative;z-index:1}
+
+.board-head{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;padding:15px 20px 12px;border-bottom:1px solid var(--line-2)}
+.board-head .today-line{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.board-head h1{margin:0;font-size:21px;font-weight:600;letter-spacing:.02em;line-height:1.2}
+.board-head .date{font-size:13px;color:#B8C1C5;letter-spacing:.04em}
+.board-head .shift{font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:#8A979E;text-transform:uppercase}
+.board-sub{margin:5px 0 0;font-size:11px;color:var(--ink-3);letter-spacing:.02em;line-height:1.5}
+.board-sub .sep{color:#3E4C54;margin:0 6px}
+.board-sub .warn{color:#C9975D}
+.board-acts{display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:flex-end;padding-top:2px}
+.btn{
+  display:inline-flex;align-items:center;gap:6px;height:27px;padding:0 10px;
+  border:1px solid #2A3841;border-radius:2px;background:#131B20;
+  font-size:11px;color:#B9C3C7;letter-spacing:.03em;white-space:nowrap;
+  transition:border-color .16s,color .16s,background .16s;
+}
+.btn:hover{border-color:#40525C;color:var(--ink);background:#162026}
+.btn.primary{border-color:rgba(232,163,61,.34);color:#E6C08B;background:rgba(232,163,61,.08)}
+.btn.primary:hover{border-color:rgba(232,163,61,.55);background:rgba(232,163,61,.13)}
+.btn svg{width:11px;height:11px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+
+.panel{display:none;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden}
+.panel.on{display:flex;flex-direction:column}
+
+/* sections */
+.sec{display:flex;align-items:baseline;gap:12px;padding:12px 20px 7px}
+.sec h2{margin:0;font-size:11px;font-weight:600;letter-spacing:.26em;color:#BDB7AB;white-space:nowrap}
+.sec .tally{font-size:11px;color:var(--ink-3);letter-spacing:.02em}
+.sec .tally b{color:#D9D4C8;font-weight:600}
+.sec .tally .dot{color:#46545C;margin:0 5px}
+.sec .side{margin-left:auto;font-size:11px;color:#84919A;letter-spacing:.03em;white-space:nowrap}
+
+/* board columns + rows */
+.colhead{
+  display:grid;grid-template-columns:72px minmax(0,1fr) 212px 92px;
+  gap:0;padding:0 20px 5px;font-size:11px;letter-spacing:.2em;
+  color:#84919A;text-transform:uppercase;
+}
+.colhead span:nth-child(3){padding-left:14px}
+.colhead span:last-child{text-align:right}
+.rows{border-top:1px solid var(--line)}
+.row{
+  position:relative;display:grid;grid-template-columns:72px minmax(0,1fr) 212px 92px;
+  align-items:center;padding:11px 20px;border-bottom:1px solid var(--line-2);
+  transition:background .16s;
+}
+.row:hover{background:rgba(232,163,61,.022)}
+.row.sev-high{background:linear-gradient(90deg,rgba(217,97,90,.055),rgba(217,97,90,0) 46%)}
+.row.sev-high:hover{background:linear-gradient(90deg,rgba(217,97,90,.075),rgba(217,97,90,0) 50%)}
+.row.sev-high::before{
+  content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;background:var(--red);
+  box-shadow:0 0 16px rgba(217,97,90,.45);
+}
+.sev{display:inline-flex;align-items:center;gap:7px;font-size:11px;letter-spacing:.04em;white-space:nowrap}
+.sev .b{width:6px;height:6px;border-radius:50%;flex:0 0 auto}
+.sev-high .sev{color:#E79C95}
+.sev-high .sev .b{background:var(--red);box-shadow:0 0 0 3px rgba(217,97,90,.13),0 0 9px rgba(217,97,90,.6)}
+.sev-mid .sev{color:#E6B978}
+.sev-mid .sev .b{background:var(--amber);box-shadow:0 0 0 3px rgba(232,163,61,.11),0 0 9px rgba(232,163,61,.5)}
+.sev-low .sev{color:#9BA9AF}
+.sev-low .sev .b{background:#6C7C84;box-shadow:0 0 0 3px rgba(108,124,132,.12)}
+.item h3{margin:0;font-size:13.5px;font-weight:600;line-height:1.45;color:#E9E5DC;letter-spacing:.005em}
+.item p{margin:2px 0 0;font-size:11.5px;line-height:1.6;color:#8E9BA2;overflow-wrap:anywhere}
+.evi{display:flex;flex-direction:column;gap:1px;padding-left:14px;border-left:1px solid #1C272D;font-size:11px;color:#7E8B92;line-height:1.5}
+.evi .src{font-size:11px;color:#BFC8CC;letter-spacing:.03em}
+.evi .due{color:#B08A58}
+.sev-high .evi .due{color:#D6928B}
+.act{text-align:right}
+.act button{
+  display:inline-flex;align-items:center;gap:5px;font-size:11px;color:#DDB47E;
+  border-bottom:1px solid rgba(232,163,61,.26);padding-bottom:1px;white-space:nowrap;
+  transition:color .16s,border-color .16s;
+}
+.act button:hover{color:#F3D3A6;border-bottom-color:rgba(232,163,61,.55)}
+.act button svg{width:10px;height:10px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+
+/* want-to-know */
+.wants{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid var(--line);border-bottom:1px solid var(--line-2)}
+.want{padding:10px 20px 11px;border-right:1px solid var(--line-2);min-width:0}
+.want:last-child{border-right:0}
+.want .kind{font-family:var(--mono);font-size:11px;letter-spacing:.1em;color:#8A979E;margin-bottom:2px}
+.want h3{margin:0;font-size:12.5px;font-weight:600;line-height:1.5;color:#DCE2E4}
+.want h3 a{color:inherit;text-decoration:none;border-bottom:1px solid rgba(232,163,61,.22);transition:border-color .16s,color .16s}
+.want h3 a:hover{color:#F0D6AE;border-bottom-color:rgba(232,163,61,.5)}
+.want p.sum{margin:2px 0 0;font-size:11px;line-height:1.55;color:#8A979E;overflow-wrap:anywhere}
+.want p.why{margin:4px 0 0;font-size:11px;line-height:1.5;color:#A98A5B}
+.want p.why b{font-weight:500;color:#C4A275}
+
+/* briefing */
+.brief-head{display:flex;align-items:baseline;gap:12px;padding:13px 20px 8px}
+.brief-head h2{margin:0;font-size:11px;font-weight:600;letter-spacing:.26em;color:#BDB7AB}
+.brief-head .tally{font-size:11px;color:var(--ink-3)}
+.brief-head .tally b{color:#D9D4C8;font-weight:600}
+.brief-card{
+  display:flex;align-items:flex-start;gap:0;
+  margin:0 20px 0;border:1px solid #24323A;background:linear-gradient(180deg,#10161A,#0E1418);
+  border-radius:2px;padding:13px 15px;
+}
+.flap{display:flex;gap:5px;padding-right:14px;margin-right:14px;border-right:1px solid var(--line-2)}
+.flap .tile{
+  position:relative;display:grid;place-items:center;width:42px;height:52px;
+  background:linear-gradient(180deg,#1B242A,#141A1E);
+  border:1px solid #2A3841;border-radius:2px;
+  font-family:var(--serif);font-size:25px;line-height:1;color:#F1E8D8;
+  font-variant-numeric:tabular-nums;
+  box-shadow:inset 0 -1px 0 #0A0E10,0 1px 0 #27343C;
+  animation:flapIn .85s cubic-bezier(.2,.75,.2,1) both;transform-origin:50% 0;
+}
+.flap .tile:nth-child(2){animation-delay:.12s}
+.flap .tile::after{
+  content:"";position:absolute;left:0;right:0;top:50%;height:1px;
+  background:#090D0F;box-shadow:0 1px 0 rgba(255,255,255,.045);
+}
+.brief-main{min-width:0;flex:1}
+.brief-main h3{margin:0;font-size:13.5px;font-weight:600;line-height:1.5;color:#E9E5DC}
+.brief-main .sub{margin:2px 0 0;font-size:11px;color:#7E8B92;letter-spacing:.02em}
+.nodes{list-style:none;margin:7px 0 0;padding:0;display:grid;gap:3px}
+.nodes li{display:flex;align-items:baseline;gap:9px;font-size:11px;line-height:1.5;color:#9AA7AD;min-width:0}
+.nodes .nn{font-family:var(--mono);font-size:11px;color:#A98A5B;flex:0 0 auto}
+.nodes .tx{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nodes time{margin-left:auto;padding-left:10px;font-family:var(--mono);font-size:11px;color:#8A979E;flex:0 0 auto}
+.history{margin:6px 20px 12px;padding-top:6px}
+.history summary{list-style:none;display:inline-flex;align-items:center;gap:7px;font-size:11px;color:#8A979E;cursor:pointer}
+.history summary::-webkit-details-marker{display:none}
+.history summary .chev{width:10px;height:10px;stroke:currentColor;fill:none;stroke-width:1.5;transition:transform .16s}
+.history[open] summary .chev{transform:rotate(90deg)}
+.history summary:hover{color:var(--ink-2)}
+.history .days{margin:7px 0 0;padding:0;list-style:none;display:flex;gap:8px;flex-wrap:wrap}
+.history .days li{font-size:11px;color:#8D9AA1;border:1px solid var(--line);padding:1px 8px;border-radius:2px}
+
+/* source footer */
+.sources{
+  margin-top:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;
+  padding:9px 20px 10px;border-top:1px solid var(--line-2);background:rgba(9,13,16,.35);
+  font-size:11px;color:#93A0A7;letter-spacing:.02em;
+}
+.sources .sk{font-size:11px;letter-spacing:.16em;color:#84919A;text-transform:uppercase;margin-right:2px}
+.sources .s{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.sources .s i{width:4px;height:4px;border-radius:50%;background:#5F8A72;box-shadow:0 0 6px rgba(95,138,114,.5)}
+.sources .s.miss{color:#C9975D}
+.sources .s.miss i{background:var(--amber);box-shadow:0 0 6px rgba(232,163,61,.55)}
+.sources .gnote{margin-left:auto;font-size:11px;color:#84919A;white-space:nowrap}
+
+/* generic other-channel list */
+.ch-head{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;padding:15px 20px 12px;border-bottom:1px solid var(--line-2)}
+.ch-head .kicker{font-family:var(--mono);font-size:11px;letter-spacing:.18em;color:#8A979E;text-transform:uppercase}
+.ch-head h1{margin:3px 0 0;font-size:19px;font-weight:600;letter-spacing:.02em;line-height:1.25}
+.ch-head p{margin:4px 0 0;font-size:11px;color:var(--ink-3);line-height:1.5}
+.ch-meta{font-size:11px;color:#84919A;text-align:right;line-height:1.6;padding-top:2px;white-space:nowrap}
+.ch-meta b{font-weight:500;color:#D9B37D}
+.chfoot{
+  margin-top:auto;display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  padding:10px 20px;border-top:1px solid var(--line-2);background:rgba(9,13,16,.35);
+  font-size:11px;color:#84919A;line-height:1.6;
+}
+.chfoot .r{color:#75838B}
+
+/* work channel */
+.wstack{padding:0 20px 12px;display:grid;gap:8px}
+.goal{border:1px solid #223039;background:linear-gradient(180deg,#11181D,#0F1519);border-radius:2px;padding:11px 14px}
+.goal .gk{font-family:var(--mono);font-size:11px;letter-spacing:.16em;color:#8A979E;text-transform:uppercase}
+.goal h3{margin:3px 0 0;font-size:13.5px;font-weight:600;color:#E9E5DC;line-height:1.5}
+.goal .gbar{display:flex;align-items:center;gap:10px;margin-top:9px}
+.track{flex:1;height:3px;background:#1B262C;border-radius:2px;overflow:hidden}
+.track i{display:block;height:100%;width:66%;background:linear-gradient(90deg,rgba(232,163,61,.3),var(--amber))}
+.goal .gp{font-family:var(--mono);font-size:11px;color:#A98A5B;white-space:nowrap}
+.wrow{
+  display:grid;grid-template-columns:58px minmax(0,1fr) 92px 156px;gap:12px;align-items:start;
+  padding:10px 14px;border:1px solid #1E2A31;background:#0F1519;border-radius:2px;
+}
+.wrow .wid{font-family:var(--mono);font-size:11px;color:#A98A5B}
+.wrow h3{margin:0;font-size:12.5px;font-weight:600;color:#E4E0D7;line-height:1.45}
+.wrow p{margin:2px 0 0;font-size:11px;color:#7E8B92;line-height:1.5}
+.wst{font-size:11px;color:#E6B978;display:inline-flex;align-items:center;gap:6px}
+.wst i{width:5px;height:5px;border-radius:50%;background:var(--amber);box-shadow:0 0 7px rgba(232,163,61,.5)}
+.wst.idle{color:#9BA9AF}
+.wst.idle i{background:#6C7C84;box-shadow:none}
+.wrec{font-size:11px;color:#7E8B92;line-height:1.55;border-left:1px solid #1C272D;padding-left:12px}
+.wrec b{display:block;font-weight:400;font-size:11px;letter-spacing:.12em;color:#84919A;text-transform:uppercase}
+.wrec span{color:#AEB9BE}
+
+/* task channel */
+.tcol,.trow{display:grid;grid-template-columns:minmax(0,1fr) 104px 112px 76px;gap:12px;align-items:center}
+.tcol{padding:2px 20px 6px;font-size:11px;letter-spacing:.2em;color:#84919A;text-transform:uppercase}
+.trows{border-top:1px solid var(--line)}
+.trow{padding:10px 20px;border-bottom:1px solid var(--line-2);transition:background .16s}
+.trow:hover{background:rgba(232,163,61,.022)}
+.trow h3{margin:0;font-size:12.5px;font-weight:500;color:#E4E0D7;line-height:1.5;overflow-wrap:anywhere}
+.trow .ts{font-size:11px;display:inline-flex;align-items:center;gap:6px;color:#9BA9AF}
+.trow .ts i{width:5px;height:5px;border-radius:50%;background:#6C7C84}
+.trow .ts.now{color:#E6B978}
+.trow .ts.now i{background:var(--amber);box-shadow:0 0 7px rgba(232,163,61,.5)}
+.trow .ts.done{color:#8FBF9F}
+.trow .ts.done i{background:#5F8A72}
+.trow .tdue{font-family:var(--mono);font-size:11px;color:#AEB9BE}
+.trow .tdue.late{color:#E79C95}
+.trow .town{font-size:11px;color:#7E8B92}
+.tnote{margin:14px 20px 12px;padding:10px 13px;border:1px dashed #25323A;border-radius:2px;font-size:11px;line-height:1.6;color:#7E8B92}
+.tnote b{font-weight:500;color:#B9C3C7}
+
+/* whisper */
+.whisper{margin:14px 20px 0;border:1px solid #24323A;background:linear-gradient(180deg,#10161A,#0E1418);border-radius:2px}
+.wh-head{display:flex;align-items:center;gap:9px;padding:9px 14px;border-bottom:1px solid var(--line-2);font-size:11px;letter-spacing:.14em;color:#A98A5B;text-transform:uppercase}
+.wh-head .wt{border:1px solid rgba(232,163,61,.32);color:#D9B37D;padding:0 6px;border-radius:2px;line-height:16px;letter-spacing:.06em}
+.wh-head time{margin-left:auto;font-family:var(--mono);font-size:11px;color:#8A979E;letter-spacing:0}
+.wh-body{padding:13px 15px 14px}
+.wh-body h3{margin:0;font-size:14px;font-weight:600;color:#E9E5DC;line-height:1.5}
+.wh-body p{margin:5px 0 0;font-size:11.5px;line-height:1.7;color:#9AA7AD}
+.wh-ev{margin-top:10px;border-top:1px dashed #1D282E;padding-top:9px}
+.wh-ev summary{list-style:none;display:inline-flex;align-items:center;gap:6px;font-size:11px;color:#8D9AA1;cursor:pointer}
+.wh-ev summary::-webkit-details-marker{display:none}
+.wh-ev summary .chev{width:10px;height:10px;stroke:currentColor;fill:none;stroke-width:1.5;transition:transform .16s}
+.wh-ev[open] summary .chev{transform:rotate(90deg)}
+.wh-ev ul{margin:7px 0 0;padding:0;list-style:none;display:grid;gap:4px;font-size:11px;color:#7E8B92}
+.wh-ev li{display:flex;gap:10px;align-items:baseline}
+.wh-ev li .m{font-family:var(--mono);font-size:11px;color:#A98A5B;flex:0 0 auto}
+.wh-src{margin:8px 0 0;font-size:11px;color:#84919A;letter-spacing:.02em}
+.wh-acts{display:flex;align-items:center;gap:8px;padding:0 15px 14px}
+.wbtn{height:26px;padding:0 12px;border:1px solid #2A3841;border-radius:2px;font-size:11px;color:#B9C3C7;background:#131B20}
+.wbtn:hover{border-color:#40525C;color:var(--ink)}
+.wbtn.yes{border-color:rgba(232,163,61,.38);background:rgba(232,163,61,.1);color:#E9C38D}
+.wbtn.yes:hover{background:rgba(232,163,61,.16)}
+.wh-acts .forever{margin-left:auto;font-size:11px;color:#8A979E;border-bottom:1px dotted #2C3941;padding-bottom:1px}
+
+/* animation */
+@keyframes breathe{0%,100%{opacity:.55;box-shadow:0 0 0 3px rgba(232,163,61,.08),0 0 6px rgba(232,163,61,.4)}50%{opacity:1;box-shadow:0 0 0 3px rgba(232,163,61,.16),0 0 13px rgba(232,163,61,.75)}}
+@keyframes flapIn{0%{transform:rotateX(88deg);filter:brightness(1.6)}55%{transform:rotateX(-9deg)}100%{transform:rotateX(0);filter:brightness(1)}}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+
+/* ── 评审后一轮：依据读到 12px，首屏给「需要注意」主角 ─────────────── */
+.evi{font-size:12px;color:#94A2AA;gap:2px}
+.evi .src{font-size:12px;color:#CFD8DC}
+.evi .due{color:#C79457}
+.item p{font-size:12px;color:#9BA8AF}
+.item h3{font-size:14px}
+.sev-high .item h3{font-size:15px;color:#F1EDE4}
+.want p.sum{font-size:12px;color:#96A3AA}
+.want p.why{font-size:12px}
+.act button{font-size:12px}
+.sec h2{color:#8E9AA1;letter-spacing:.2em}
+.sec-primary h2{color:#EDE7DA;font-size:12px;letter-spacing:.22em}
+.sec-primary{padding-top:13px}
+.sec-primary h2::before{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;background:var(--red);margin-right:9px;vertical-align:1px;box-shadow:0 0 9px rgba(217,97,90,.6)}
+.board-sub{font-size:11.5px}
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- ============ TOP RAIL ============ -->
+  <header class="rail">
+    <div class="brand">diva<span class="dot">.</span></div>
+    <div class="rail-meta"><span>日常</span><span class="slash">/</span><span>夜班值班台</span></div>
+
+    <nav class="chans" role="tablist" aria-label="频道">
+      <button class="chan" role="tab" id="tab-today" aria-selected="true" aria-controls="panel-today" data-ch="today">
+        <span class="no">01</span><span class="nm">今天</span><span class="ct num">3</span>
+      </button>
+      <button class="chan" role="tab" id="tab-work" aria-selected="false" aria-controls="panel-work" data-ch="work" tabindex="-1">
+        <span class="no">02</span><span class="nm">工作</span><span class="ct num">2</span>
+      </button>
+      <button class="chan" role="tab" id="tab-tasks" aria-selected="false" aria-controls="panel-tasks" data-ch="tasks" tabindex="-1">
+        <span class="no">03</span><span class="nm">任务</span><span class="ct num">5</span>
+      </button>
+      <button class="chan" role="tab" id="tab-whisper" aria-selected="false" aria-controls="panel-whisper" data-ch="whisper" tabindex="-1">
+        <span class="no">04</span><span class="nm">悄悄话</span><span class="ct num">1</span>
+      </button>
+    </nav>
+
+    <div class="rail-right">
+      <span class="conn"><i class="lamp"></i>在线 · 主会话</span>
+      <span class="last">上次梳理 <b class="num">11-25 21:14</b></span>
+      <button class="cfg">个人助手配置</button>
+    </div>
+  </header>
+
+  <!-- ============ DECK ============ -->
+  <main class="deck">
+
+    <!-- ---------- shift log / conversation ---------- -->
+    <section class="log" aria-label="与 Diva 的值班日志">
+      <div class="log-head">
+        <span class="kicker">值班日志</span>
+        <span class="live"><i></i>在线</span>
+        <button class="new">
+          <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1.5v9M1.5 6h9"/></svg>
+          新建聊天
+        </button>
+      </div>
+      <div class="log-scroll">
+        <details class="earlier">
+          <summary>
+            <svg class="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 6.5 5 3 8.5"/></svg>
+            展开更早的 11 条
+          </summary>
+          <div class="old-note">11-24 18:20 起 · 栖岸邮件、模型笔记、四份工单回执</div>
+        </details>
+
+        <div class="entry her">
+          <span class="t">21:06</span>
+          <div class="body">
+            <div class="who">Diva</div>
+            <p>提案源从 11-24 起没读到，授权过期；简报里我写明。</p>
+            <span class="cite">依据：<em>提案</em> · 11-24 授权失效 · 其余五路正常</span>
+          </div>
+        </div>
+
+        <div class="entry you">
+          <span class="t">21:09</span>
+          <div class="body">
+            <div class="who">你</div>
+            <p>把今天没结论的会挑出来，别把定稿算进去。</p>
+          </div>
+        </div>
+
+        <div class="entry her">
+          <span class="t">21:10</span>
+          <div class="body">
+            <div class="who">Diva</div>
+            <p>只有一场：16:00 的产品评审。结论栏是空的，议程第 3 项定价没进纪要。</p>
+            <span class="cite">依据：<em>Google Calendar</em> · 11-25 16:00–17:00 · 组织者没补记录</span>
+          </div>
+        </div>
+
+        <div class="entry you">
+          <span class="t">21:12</span>
+          <div class="body">
+            <div class="who">你</div>
+            <p>先放着。我看完那封邮件再回你。</p>
+          </div>
+        </div>
+
+        <div class="entry her">
+          <span class="t">21:14</span>
+          <div class="body">
+            <div class="who">Diva</div>
+            <p>梳理完了。三件事要你拍：栖岸的合作邮件、16:00 的定价一节、今天到期的 d-night 骨架。第一件最急——过了周五，默认按他们的版本走。</p>
+            <p class="reply">牌上是那三条，第一行就是那封邮件。简报写到 11 月 25 日，新的再叫你。</p>
+          </div>
+        </div>
+      </div>
+      <div class="log-foot">
+        <div class="meta">
+          <span>主会话 · 连接 <span class="st">在线</span></span>
+          <span class="num">21:14 · 今晚</span>
+        </div>
+        <form class="composer" onsubmit="return false">
+          <input type="text" aria-label="和她说点什么" placeholder="和她说点什么…">
+          <button class="send" type="submit">
+            发送
+            <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h8.5M6.5 2l4 4-4 4"/></svg>
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ---------- board ---------- -->
+    <section class="board" aria-label="她的值班牌">
+
+      <!-- ===== 01 TODAY ===== -->
+      <div class="panel on" id="panel-today" role="tabpanel" aria-labelledby="tab-today">
+        <header class="board-head">
+          <div>
+            <div class="today-line">
+              <h1>今天</h1>
+              <span class="date">11 月 25 日 · 星期三</span>
+              <span class="shift num">NIGHT SHIFT 21:14</span>
+            </div>
+            <p class="board-sub">夜班值班<span class="sep">·</span>5 路已读<span class="sep">·</span><span class="warn">1 路没读到：提案（11-24 授权过期）</span></p>
+          </div>
+          <div class="board-acts">
+            <button class="btn primary">
+              <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 3.5h9M1.5 8.5h9M4 1.5v4M8 6.5v4"/></svg>
+              梳理一次
+            </button>
+            <button class="btn">生成简报</button>
+            <button class="btn">
+              <svg viewBox="0 0 12 12" aria-hidden="true"><path d="M10.5 6a4.5 4.5 0 1 1-1.3-3.2M10.5 1v3h-3"/></svg>
+              刷新
+            </button>
+          </div>
+        </header>
+
+        <div class="sec sec-primary">
+          <h2>需要注意</h2>
+          <span class="tally"><b>3</b> 条<span class="dot">·</span>要人 1<span class="dot">/</span>留意 1<span class="dot">/</span>有空再看 1</span>
+          <span class="side">来源 · 证据 · 到期</span>
+        </div>
+        <div class="colhead"><span>状态</span><span>事项</span><span>依据</span><span>动作</span></div>
+        <div class="rows">
+          <article class="row sev-high">
+            <div class="sev"><i class="b"></i>要人</div>
+            <div class="item">
+              <h3>周五前答复：栖岸工作室的合作邮件</h3>
+              <p>排期与署名比例都没定；过了周五，默认按他们拟的版本走。</p>
+            </div>
+            <div class="evi">
+              <span class="src">Gmail</span>
+              <span>11-24 18:42 收到</span>
+              <span class="due">到期 11-27 周五</span>
+            </div>
+            <div class="act"><button>打开邮件 <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5h6M5.5 2.5 8 5 5.5 7.5"/></svg></button></div>
+          </article>
+
+          <article class="row sev-mid">
+            <div class="sev"><i class="b"></i>留意</div>
+            <div class="item">
+              <h3>16:00 产品评审：定价那一节没有结论</h3>
+              <p>纪要的结论栏空着，议程第 3 项没进记录，下一步定稿缺依据。</p>
+            </div>
+            <div class="evi">
+              <span class="src">Google Calendar</span>
+              <span>11-25 17:00 结束</span>
+              <span class="due">11-26 周四补结论</span>
+            </div>
+            <div class="act"><button>打开日历 <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5h6M5.5 2.5 8 5 5.5 7.5"/></svg></button></div>
+          </article>
+
+          <article class="row sev-low">
+            <div class="sev"><i class="b"></i>有空再看</div>
+            <div class="item">
+              <h3>TODOLIST：把 d-night 的静态骨架落到仓库</h3>
+              <p>今天到期，但依赖的对比页还没定稿；她建议压到明天上午。</p>
+            </div>
+            <div class="evi">
+              <span class="src">TODOLIST</span>
+              <span>11-25 到期 · P1</span>
+              <span class="due">依赖未完成</span>
+            </div>
+            <div class="act"><button>打开待办 <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 5h6M5.5 2.5 8 5 5.5 7.5"/></svg></button></div>
+          </article>
+        </div>
+
+        <div class="sec">
+          <h2>想了解</h2>
+          <span class="tally"><b>2</b> 条<span class="dot">·</span>检索 42 条，留下 2 条</span>
+        </div>
+        <div class="wants">
+          <article class="want">
+            <div class="kind">订阅 · 本地模型周报 11-24</div>
+            <h3><a href="#">24GB 显存跑 14B 长上下文的一份实测</a></h3>
+            <p class="sum">显存占用、首 token 延迟、8k 上下文下的速度曲线，附 DSH 插件场景的配置。</p>
+            <p class="why"><b>为什么推给你：</b>本地模型周报 11-24 与 11-23 两期都在讲这张曲线。</p>
+          </article>
+          <article class="want">
+            <div class="kind">检索 · 工单 #241 相关</div>
+            <h3><a href="#">DSH 插件冷启动：4 核机器上的 1.8 秒预算</a></h3>
+            <p class="sum">三个插件在低配机上的冷启动拆解，含两处可复用的缓存位置。</p>
+            <p class="why"><b>为什么推给你：</b>工单 #241 的验收条件写着「冷启动 ≤ 2s」。</p>
+          </article>
+        </div>
+
+        <div class="brief-head">
+          <h2>她的简报</h2>
+          <span class="tally">按天 · 今天 <b>11 月 25 日</b> · 历史日期折叠在下面</span>
+        </div>
+        <article class="brief-card">
+          <div class="flap" aria-hidden="true">
+            <span class="tile">11</span>
+            <span class="tile">25</span>
+          </div>
+          <div class="brief-main">
+            <h3>今天：一封等答复的邮件，一场没有结论的会</h3>
+            <p class="sub">3 条 · 2 件要你拍板，1 件等明天上午</p>
+            <ul class="nodes">
+              <li><span class="nn">01</span><span class="tx">栖岸合作邮件 · 排期与署名比例没定</span><time>11-27</time></li>
+              <li><span class="nn">02</span><span class="tx">16:00 评审 · 定价一节没有纪要</span><time>11-25</time></li>
+              <li><span class="nn">03</span><span class="tx">d-night 骨架 · 依赖的对比页未定稿</span><time>11-25</time></li>
+            </ul>
+          </div>
+        </article>
+        <details class="history">
+          <summary><svg class="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 6.5 5 3 8.5"/></svg>更早 2 天</summary>
+          <ul class="days">
+            <li>11-24 · 周二</li>
+            <li>11-23 · 周一</li>
+          </ul>
+        </details>
+
+        <footer class="sources">
+          <span class="sk">六路只读</span>
+          <span class="s"><i></i>Gmail</span>
+          <span class="s"><i></i>Google Calendar</span>
+          <span class="s"><i></i>TODOLIST</span>
+          <span class="s"><i></i>工单</span>
+          <span class="s"><i></i>定时</span>
+          <span class="s miss"><i></i>提案 · 没读到（授权 11-24 过期）</span>
+          <span class="gnote">只读：不改邮件 · 不改日历 · 不下载附件</span>
+        </footer>
+      </div>
+
+      <!-- ===== 02 WORK ===== -->
+      <div class="panel" id="panel-work" role="tabpanel" aria-labelledby="tab-work">
+        <header class="ch-head">
+          <div>
+            <span class="kicker">CH 02 / WORK</span>
+            <h1>工作</h1>
+            <p>目标、工单、执行、回执。</p>
+          </div>
+          <div class="ch-meta"><b>1</b> 条今晚有回执</div>
+        </header>
+        <div class="sec">
+          <h2>目标</h2>
+          <span class="tally">写在会话里的那一条<span class="dot">·</span>她不替你定目标</span>
+        </div>
+        <div class="wstack">
+          <article class="goal">
+            <div class="gk">目标 · 本周</div>
+            <h3>把 d-night 的夜班牌做完整，能交给下一个班</h3>
+            <div class="gbar">
+              <div class="track"><i></i></div>
+              <span class="gp num">2 / 3 · 牌面与依据列已立</span>
+            </div>
+          </article>
+        </div>
+
+        <div class="sec">
+          <h2>工单</h2>
+          <span class="tally"><b>2</b> 条<span class="dot">·</span>执行与回执都在这里</span>
+          <span class="side">点一条进详情</span>
+        </div>
+        <div class="wstack">
+          <article class="wrow">
+            <div class="wid">#241</div>
+            <div>
+              <h3>d-night 静态骨架</h3>
+              <p>夜班牌 · 三件事、依据列、频道切换</p>
+            </div>
+            <div class="wst"><i></i>执行中</div>
+            <div class="wrec">
+              <b>执行</b><span class="num">21:04</span> 骨架已提交
+              <b style="margin-top:4px">回执</b><span>等审查 · 今晚</span>
+            </div>
+          </article>
+          <article class="wrow">
+            <div class="wid">#237</div>
+            <div>
+              <h3>本地模型笔记归档</h3>
+              <p>11-22 起的三篇笔记，并进同一份索引</p>
+            </div>
+            <div class="wst idle"><i></i>待执行</div>
+            <div class="wrec">
+              <b>执行</b><span>未开始</span>
+              <b style="margin-top:4px">回执</b><span>无</span>
+            </div>
+          </article>
+        </div>
+
+        <div class="tnote"><b>顺序：</b>按回执时间，不按优先级讨好你。#241 今晚有回执，#237 排到明天上午。</div>
+        <footer class="chfoot"><span>来源：工单 · 会话里的目标</span><span class="r">只读：不改工单状态 · 不代发回执</span></footer>
+      </div>
+
+      <!-- ===== 03 TASKS ===== -->
+      <div class="panel" id="panel-tasks" role="tabpanel" aria-labelledby="tab-tasks">
+        <header class="ch-head">
+          <div>
+            <span class="kicker">CH 03 / TASKS</span>
+            <h1>任务</h1>
+            <p>标题、状态、到期、归属。</p>
+          </div>
+          <div class="ch-meta"><b>1</b> 条今天到期</div>
+        </header>
+        <div class="sec">
+          <h2>全部任务</h2>
+          <span class="tally"><b>5</b> 条<span class="dot">·</span>今天 1<span class="dot">/</span>本周 4<span class="dot">/</span>1 条在她手上</span>
+          <span class="side">状态 · 到期 · 归属</span>
+        </div>
+        <div class="tcol"><span>标题</span><span>状态</span><span>到期</span><span>归属</span></div>
+        <div class="trows">
+          <article class="trow">
+            <h3>d-night 静态骨架</h3>
+            <span class="ts now"><i></i>进行中</span>
+            <span class="tdue">11-25 周三</span>
+            <span class="town">你</span>
+          </article>
+          <article class="trow">
+            <h3>补 16:00 评审的定价结论</h3>
+            <span class="ts now"><i></i>进行中</span>
+            <span class="tdue">11-26 周四</span>
+            <span class="town">你</span>
+          </article>
+          <article class="trow">
+            <h3>本地模型显存笔记归档</h3>
+            <span class="ts"><i></i>待办</span>
+            <span class="tdue">11-26 周四</span>
+            <span class="town">你</span>
+          </article>
+          <article class="trow">
+            <h3>把提案源没读到的事写进明天的简报</h3>
+            <span class="ts now"><i></i>进行中</span>
+            <span class="tdue">11-26 周四</span>
+            <span class="town">Diva</span>
+          </article>
+          <article class="trow">
+            <h3>答复栖岸的合作邮件</h3>
+            <span class="ts"><i></i>待办</span>
+            <span class="tdue">11-27 周五</span>
+            <span class="town">你</span>
+          </article>
+        </div>
+        <div class="tnote"><b>排序：</b>按到期，今天 → 明天 → 周五；她没有给自己单开一栏。</div>
+        <footer class="chfoot"><span>来源：TODOLIST · 会话待办</span><span class="r">只读：到期按 Asia/Shanghai 计</span></footer>
+      </div>
+
+      <!-- ===== 04 WHISPER ===== -->
+      <div class="panel" id="panel-whisper" role="tabpanel" aria-labelledby="tab-whisper">
+        <header class="ch-head">
+          <div>
+            <span class="kicker">CH 04 / WHISPER</span>
+            <h1>悄悄话</h1>
+            <p>她注意到什么、想改什么，先放这里等你决定。</p>
+          </div>
+          <div class="ch-meta"><b>1</b> 条待你决定</div>
+        </header>
+        <article class="whisper">
+          <div class="wh-head">
+            <span class="wt">工作节律</span>
+            <span>她注意到的事</span>
+            <time class="num">11-25 21:12</time>
+          </div>
+          <div class="wh-body">
+            <h3>你连续三天在 23:00 后改同一份文档</h3>
+            <p>11-22、11-23、11-24 的 23:00 之后，你都在改同一份文档。我想把这件事写进当晚的简报，让你自己看见；改不改，你定。</p>
+            <details class="wh-ev">
+              <summary><svg class="chev" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1.5 6.5 5 3 8.5"/></svg>依据 · 3 条修改记录</summary>
+              <ul>
+                <li><span class="m">11-22 23:41</span>文档修改 · 第 6 版，改了 2 节</li>
+                <li><span class="m">11-23 23:58</span>文档修改 · 第 7 版，改了同一处标题</li>
+                <li><span class="m">11-24 23:52</span>文档修改 · 第 8 版，新增 1 段</li>
+              </ul>
+            </details>
+            <p class="wh-src">来源：本地文档时间戳 · 宿主主会话 · 只读</p>
+          </div>
+          <div class="wh-acts">
+            <button class="wbtn yes">接受</button>
+            <button class="wbtn">忽略</button>
+            <button class="forever">永久忽略</button>
+          </div>
+        </article>
+        <div class="tnote"><b>规则：</b>接受才会进简报；忽略只对这一次生效。</div>
+        <footer class="chfoot"><span>来源：本地文档时间戳 · 主会话</span><span class="r">只读：她不会自己改</span></footer>
+      </div>
+
+    </section>
+  </main>
+</div>
+
+<script>
+(function(){
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('.chan'));
+  var panels = Array.prototype.slice.call(document.querySelectorAll('.panel'));
+
+  function select(tab){
+    tabs.forEach(function(t){
+      var on = t === tab;
+      t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.tabIndex = on ? 0 : -1;
+    });
+    panels.forEach(function(p){
+      p.classList.toggle('on', p.id === 'panel-' + tab.getAttribute('data-ch'));
+    });
+  }
+
+  tabs.forEach(function(tab, i){
+    tab.addEventListener('click', function(){ select(tab); });
+    tab.addEventListener('keydown', function(e){
+      var next = null;
+      if(e.key === 'ArrowRight') next = tabs[(i + 1) % tabs.length];
+      if(e.key === 'ArrowLeft') next = tabs[(i - 1 + tabs.length) % tabs.length];
+      if(e.key === 'Home') next = tabs[0];
+      if(e.key === 'End') next = tabs[tabs.length - 1];
+      if(next){ e.preventDefault(); select(next); next.focus(); }
+    });
+  });
+})();
+</script>
+</body>
+</html>

@@ -8,7 +8,7 @@
  */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
@@ -47,15 +47,23 @@ function answer() {
 }
 
 function request(method, url, options = {}) {
+  const body = options.body
   return {
     method,
     url,
     headers: { host: '127.0.0.1:3082', ...(options.headers ?? {}) },
+    /* 假请求也要能当流读：PUT/POST 的 handler 会用 on('data'/'end') 取 body。
+       这里同步地把 body 交出去，够 readBody 那几行用。 */
+    on(event, handler) {
+      if (event === 'data' && body !== undefined) handler(Buffer.from(body, 'utf8'))
+      if (event === 'end') handler()
+      return this
+    },
   }
 }
 
 /** 用假上下文把 host 半边挂起来，返回可直接调用的 handler。 */
-async function hostBridge(root) {
+async function hostBridge(root, services = {}) {
   const previous = process.env.DSH_HOME
   process.env.DSH_HOME = root
   const routes = []
@@ -70,7 +78,7 @@ async function hostBridge(root) {
         },
         get(name) {
           if (name === 'webServer') return { register: (route) => { routes.push(route); return () => {} } }
-          return { requestRejection: () => undefined }
+          return name === 'connection' ? { requestRejection: () => undefined } : services[name]
         },
       })
     },
@@ -405,3 +413,248 @@ test('历史里的卡也带 nodes：和今天走同一条读取路径', async ()
     assert.deepEqual(res.body.history[0].cards[0].nodes, [{ type: 'badge', label: '待核实', tone: 'warn' }])
   })
 })
+
+/* ── 个人助手：配置、状态、立刻扫一次 ───────────────────────────────────────── */
+
+/** 今天（宿主本地日期）：作业按系统时区写 `daily/<日期>.json`。 */
+function localToday() {
+  const day = new Date()
+  return day.getFullYear() + '-'
+    + String(day.getMonth() + 1).padStart(2, '0') + '-'
+    + String(day.getDate()).padStart(2, '0')
+}
+
+/** 一个带夹具仓库的 DSH_HOME：TODOLIST 是我们自己写的，不读真仓库。 */
+function assistantScene() {
+  const root = scene()
+  const repo = join(root, 'repo')
+  mkdirSync(repo, { recursive: true })
+  writeFileSync(join(repo, 'TODOLIST.md'), [
+    '# 夹具',
+    '',
+    '## NOW',
+    '',
+    '- [ ] **DV-FAKE-001 一件要人决定的事** `sev-P1`',
+    '  状态: waiting-user',
+    '  目标: 面板读不到时别替用户猜',
+    '',
+  ].join('\n'), 'utf8')
+  mkdirSync(join(root, 'daily'), { recursive: true })
+  writeFileSync(join(root, 'daily', 'config.json'), JSON.stringify({
+    paths: { repoRoot: repo },
+    attention: { sources: { tickets: false, proposals: false, schedules: false, todos: false, goals: false } },
+  }), 'utf8')
+  return root
+}
+
+async function withAssistantScene(run, services) {
+  const root = assistantScene()
+  const bridge = await hostBridge(root, services)
+  try {
+    await run({ root, bridge })
+  } finally {
+    bridge.restore()
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+test('GET /config：没配置时给默认值 + present:false，不写盘', async () => {
+  await withScene(async ({ root, bridge }) => {
+    const res = await bridge.call('GET', `${API}/config`)
+    assert.equal(res.status, 200)
+    assert.equal(res.body.ok, true)
+    assert.equal(res.body.present, false)
+    assert.deepEqual(res.body.problems, [])
+    assert.equal(res.body.config.attention.everyMinutes, 15)
+    assert.equal(res.body.config.attention.sources.goals, false)
+    assert.equal(existsSync(join(root, 'daily', 'config.json')), false)
+  })
+})
+
+test('PUT /config：越界的每一条都指出来，且一个字节都不落盘', async () => {
+  await withScene(async ({ root, bridge }) => {
+    const res = await bridge.call('PUT', `${API}/config`, {
+      body: JSON.stringify({ attention: { everyMinutes: 300 }, retentionDays: 0 }),
+    })
+    assert.equal(res.status, 400)
+    assert.equal(res.body.ok, false)
+    assert.ok(res.body.problems.length >= 2)
+    assert.ok(res.body.problems.some((problem) => /everyMinutes/.test(problem)))
+    assert.equal(existsSync(join(root, 'daily', 'config.json')), false)
+  })
+})
+
+test('PUT /config：合法配置落盘，再读回来是同一份', async () => {
+  await withScene(async ({ root, bridge }) => {
+    const saved = await bridge.call('PUT', `${API}/config`, {
+      body: JSON.stringify({ enabled: false, attention: { everyMinutes: 30 }, digest: { topics: ['性能', '界面', '发布'] } }),
+    })
+    assert.equal(saved.status, 200)
+    assert.equal(saved.body.ok, true)
+    assert.equal(saved.body.config.attention.everyMinutes, 30)
+    const file = JSON.parse(readFileSync(join(root, 'daily', 'config.json'), 'utf8'))
+    assert.equal(file.enabled, false)
+    assert.deepEqual(file.digest.topics, ['性能', '界面', '发布'])
+
+    const reread = await bridge.call('GET', `${API}/config`)
+    assert.equal(reread.body.present, true)
+    assert.deepEqual(reread.body.config, saved.body.config)
+  })
+})
+
+test('GET /status：状态与只读记忆块都给；没扫过就说还没扫过', async () => {
+  await withScene(async ({ bridge }) => {
+    const res = await bridge.call('GET', `${API}/status`)
+    assert.equal(res.status, 200)
+    assert.equal(res.body.ok, true)
+    assert.equal(res.body.status.paused, false)
+    assert.equal(res.body.status.lastScanAt, null)
+    assert.equal(res.body.status.nextScanAt, null)
+    assert.equal(res.body.memory.cards, null, '没有记忆卡就是 null，不编 0')
+    assert.equal(res.body.memory.lastRecapAt, null)
+  })
+})
+
+test('POST /run：没有主题时说明原因；未知 kind 不冒充成功', async () => {
+  await withAssistantScene(async ({ bridge }) => {
+    const digest = await bridge.call('POST', `${API}/run`, { body: JSON.stringify({ kind: 'digest' }) })
+    assert.equal(digest.status, 200)
+    assert.equal(digest.body.skipped, 'no-topics')
+    const unknown = await bridge.call('POST', `${API}/run`, { body: JSON.stringify({ kind: 'nope' }) })
+    assert.equal(unknown.status, 400)
+  })
+})
+
+test('POST /run：未设兴趣主题和监控规则时，仍通过 Worker 读 Gmail 并输出原文', async () => {
+  let reads = 0
+  const services = {
+    agentDefaultModel: { currentSelection: () => ({ provider: 'test', model: 'test' }) },
+    llm: {
+      async *stream({ tools }) {
+        if (tools) yield { type: 'block-end', block: { type: 'tool-call', name: 'collect_daily_sources' } }
+        else yield { type: 'text-delta', text: '{"attention":[{"ref":"mail-1","why":"今天处理"}],"digest":[]}' }
+      },
+    },
+    googleBriefing: {
+      availability: async () => ({ gmail: true, calendar: false }),
+      async searchMail(query) {
+        reads += 1
+        assert.match(query, /^in:inbox after:\d+ before:\d+$/)
+        return { messages: [{
+          id: 'notice', subject: '交付窗口变更', receivedAt: new Date(Date.now() - 1000).toISOString(),
+          url: 'https://mail.google.com/mail/#all/thread',
+        }] }
+      },
+    },
+  }
+  await withAssistantScene(async ({ bridge }) => {
+    const run = await bridge.call('POST', API + '/run', { body: '{"kind":"digest"}' })
+    assert.equal(run.body.ok, true)
+    assert.equal(run.body.attention, 1)
+    const date = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai', dateStyle: 'short' }).format()
+    const today = await bridge.call('GET', API + '/today?date=' + date)
+    assert.deepEqual(today.body.brief.attention[0].source, { type: 'gmail', url: 'https://mail.google.com/mail/#all/thread' })
+    assert.equal(reads, 1)
+  }, services)
+})
+
+test('POST /run：真扫一次 → 产物落盘、响应给条数、/today 里带 same brief', async () => {
+  await withAssistantScene(async ({ root, bridge }) => {
+    const ran = await bridge.call('POST', `${API}/run`, { body: JSON.stringify({ kind: 'scan' }) })
+    assert.equal(ran.status, 200)
+    assert.equal(ran.body.ok, true)
+    assert.equal(ran.body.attention, 1, '夹具里就一条需要注意')
+    assert.equal(typeof ran.body.warnings, 'number')
+
+    const file = JSON.parse(readFileSync(join(root, 'daily', localToday() + '.json'), 'utf8'))
+    assert.equal(file.attention.length, 1)
+    assert.match(file.attention[0].evidence, /^TODOLIST\.md:\d+$/)
+
+    const today = await bridge.call('GET', `${API}/today?date=${localToday()}`)
+    assert.equal(today.body.ok, true)
+    assert.equal(today.body.brief.attention.length, 1)
+    assert.equal(today.body.brief.attention[0].title, '一件要人决定的事')
+    assert.deepEqual(today.body.cards, [], 'brief 与 worker 的卡是两条线')
+  })
+})
+
+test('坏 brief 当没扫过：/today 的 brief 是 null，不报错也不刷日志', async () => {
+  await withScene(async ({ root, bridge }) => {
+    mkdirSync(join(root, 'daily'), { recursive: true })
+    writeFileSync(join(root, 'daily', TODAY + '.json'), '{坏', 'utf8')
+    const res = await bridge.call('GET', `${API}/today?date=${TODAY}`)
+    assert.equal(res.status, 200)
+    assert.equal(res.body.brief, null)
+    assert.deepEqual(bridge.logs, [])
+  })
+})
+
+/* ── 月视图：GET /days?month=YYYY-MM，只给逐日计数与存在性 ────────────────────── */
+
+test('GET /days：today/ 与 daily/ 合并成逐日计数，只有数字、不带正文、不跨月', async () => {
+  await withScene(async ({ root, bridge }) => {
+    mkdirSync(join(root, 'daily'), { recursive: true })
+    /* 同一天两边都有：卡 + 简报。 */
+    writeDay(root, '2026-11-14', { cards: [{ title: '十四', body: '一' }, { title: '十四的第二张', body: '二' }] })
+    writeFileSync(join(root, 'daily', '2026-11-14.json'), JSON.stringify({
+      ranAt: '2026-11-14T02:00:00.000Z',
+      attention: [{ key: 'a-1', title: '等你决定', why: '卡住了', severity: 'high', source: { type: 'todolist', id: 'DV-1' } }],
+      digest: [{ title: '一条新闻', summary: '摘要' }, { title: '又一条新闻' }],
+      warnings: [{ source: 'gmail', reason: '401' }, { source: 'web', reason: '超时' }],
+    }), 'utf8')
+    /* 只有 worker 的卡，没扫过：brief 是 false。 */
+    writeDay(root, '2026-11-15', { cards: [{ title: '十五', body: '只有卡' }] })
+    /* 只有简报，没有卡。 */
+    writeFileSync(join(root, 'daily', '2026-11-16.json'), JSON.stringify({ digest: [{ title: '只有简报' }] }), 'utf8')
+    /* 别的月份、以及 daily/ 里的非日期文件：都不该出现。 */
+    writeDay(root, '2026-10-31', { cards: [{ title: '上个月', body: '不该出现' }] })
+    writeFileSync(join(root, 'daily', '2026-12-01.json'), JSON.stringify({ digest: [{ title: '下个月' }] }), 'utf8')
+    writeFileSync(join(root, 'daily', 'config.json'), JSON.stringify({ enabled: true }), 'utf8')
+
+    const res = await bridge.call('GET', `${API}/days?month=2026-11`)
+    assert.equal(res.status, 200)
+    assert.equal(res.body.ok, true)
+    assert.equal(res.body.month, '2026-11')
+    assert.deepEqual(res.body.days, [
+      { date: '2026-11-14', cards: 2, attention: 1, digest: 2, brief: true, warn: 2 },
+      { date: '2026-11-15', cards: 1, attention: 0, digest: 0, brief: false, warn: 0 },
+      { date: '2026-11-16', cards: 0, attention: 0, digest: 1, brief: true, warn: 0 },
+    ], '逐日计数按日期升序，七个字段一个不多')
+    const raw = JSON.stringify(res.body)
+    assert.equal(raw.includes('等你决定'), false, '月视图不带卡片/简报正文')
+    assert.equal(raw.includes('一条新闻'), false)
+    assert.equal(raw.includes('只有简报'), false)
+    assert.equal(res.headers['cache-control'], 'no-store')
+    assert.deepEqual(bridge.logs, [])
+  })
+})
+
+test('GET /days：month 不是 YYYY-MM 就 400，一个目录都不读', async () => {
+  await withScene(async ({ bridge }) => {
+    for (const bad of ['', '2026-1', '2026-13', '2026-00', '202611', '2026-11-01', '../2026-11', '2026-11 ']) {
+      const res = await bridge.call('GET', `${API}/days?month=` + encodeURIComponent(bad))
+      assert.equal(res.status, 400, `「${bad}」应当被拒`)
+      assert.equal(res.body.ok, false)
+      assert.equal(res.body.days, undefined)
+    }
+    const missing = await bridge.call('GET', `${API}/days`)
+    assert.equal(missing.status, 400, '缺 month 参数也是 400')
+    assert.equal(missing.body.days, undefined)
+    assert.deepEqual(bridge.logs, [])
+  })
+})
+
+test('GET /days：today/ 与 daily/ 都不存在时给空数组，不是 500', async () => {
+  await withScene(async ({ root, bridge }) => {
+    rmSync(join(root, 'today'), { recursive: true, force: true })
+    assert.equal(existsSync(join(root, 'today')), false)
+    assert.equal(existsSync(join(root, 'daily')), false)
+    const res = await bridge.call('GET', `${API}/days?month=2026-11`)
+    assert.equal(res.status, 200)
+    assert.equal(res.body.ok, true)
+    assert.deepEqual(res.body.days, [])
+    assert.deepEqual(bridge.logs, [], '没有目录不是错，别刷日志')
+  })
+})
+
+

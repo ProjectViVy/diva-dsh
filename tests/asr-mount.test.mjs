@@ -7,7 +7,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -52,6 +52,9 @@ async function mountAsr(t, { rejection = () => false, connection = true } = {}) 
     get(name) {
       return name === 'connection' && connection ? { requestRejection: req => rejection(req) } : undefined
     },
+    // 真 DSH 的 ctx.inject(names, callback)：服务就位才回调，返回取消订阅。
+    // 这个替身没有 capabilityHub，回调就不会触发——正好是「网关没挂载」这条路径。
+    inject(_names, _callback) { return () => {} },
     logger: { info() {}, warn() {}, error() {} },
     effect(callback) { effects.push(callback); return () => {} },
     /* 新版 asr 用 ctx.inject 订阅 capabilityHub（世界网关引擎要它）：
@@ -73,6 +76,9 @@ async function mountAsr(t, { rejection = () => false, connection = true } = {}) 
   const port = server.address().port
   ctx.webServer.port = port
 
+  // 默认引擎是世界网关；这个用例验的是「本地模型没下载」的失败形状，所以先钉住本地引擎。
+  mkdirSync(join(home, 'asr'), { recursive: true })
+  writeFileSync(join(home, 'asr', 'config.json'), JSON.stringify({ asr: { enabled: true, engine: 'sensevoice' } }))
   const { apply } = await import('../plugins/asr/src/index.mjs')
   apply(ctx)
 

@@ -141,14 +141,22 @@ function runLoop(plan, childEnv) {
     windowsHide: false,
   }), 'DSH dev:web watchers')
 
+  /* The watcher printing "watching" only means the chokidar handles are live —
+     `dist` may still be half-written. Serving then hands the browser a profile
+     whose client bundle is the previous build, which looks like the change
+     simply did not take. So wait for the first completed Vite build instead.
+     Plugin rebuilds and build errors must not count: both also print lines this
+     stream sees, and neither means the client bundle is ready. */
   let readinessOutput = ''
+  const builtIn = /^(?:[✓✔]\s*)?built in \d+(?:\.\d+)?m?s\.?\s*$/i
   watcher.stdout.on('data', (chunk) => {
     const output = chunk.toString()
     process.stdout.write(output)
     if (stopping || !plan.serve || serverStarted) return
     readinessOutput += output
-    if (readinessOutput.includes('dev-web: watching ')) startServer()
-    if (readinessOutput.length > 512) readinessOutput = readinessOutput.slice(-256)
+    const lines = readinessOutput.split('\n')
+    readinessOutput = lines.pop() ?? ''
+    if (lines.some((line) => builtIn.test(line.replace(/\x1b\[[0-9;]*m/g, '').trim()))) startServer()
   })
 }
 

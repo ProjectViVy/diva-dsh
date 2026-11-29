@@ -1,0 +1,21 @@
+[
+  {
+    "file": "page.png",
+    "state": null,
+    "size": "1440x900",
+    "zoom": 1,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": [
+      {
+        "rule": "smallText",
+        "label": "文字小于 11px",
+        "count": 2,
+        "examples": [
+          "span.cal-cell-foot「3 卡」（10px）",
+          "span.cal-cell-foot「5 卡」（10px）"
+        ]
+      }
+    ]
+  }
+]

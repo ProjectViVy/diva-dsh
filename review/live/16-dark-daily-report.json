@@ -1,0 +1,24 @@
+[
+  {
+    "file": "page.png",
+    "state": null,
+    "size": "1440x900",
+    "zoom": 1,
+    "animationWaitMs": 0,
+    "issues": [
+      "第 9 步「click text=日常」：中心点被 div.MP2lHW_mask:nth-of-type(1) 挡住，动作仍照常执行"
+    ],
+    "lint": [
+      {
+        "rule": "smallText",
+        "label": "文字小于 11px",
+        "count": 5,
+        "examples": [
+          "span._3dS5Fa_time「18分钟」（10px）",
+          "span._3dS5Fa_time「18小时」（10px）",
+          "span._3dS5Fa_time「1天」（10px）"
+        ]
+      }
+    ]
+  }
+]

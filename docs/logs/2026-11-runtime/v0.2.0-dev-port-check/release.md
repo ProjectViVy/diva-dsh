@@ -1,0 +1,1 @@
+修改 scripts/dev.mjs。无依赖变化。端口检查沿用 vivy.mjs 的 SERVICE_URL。

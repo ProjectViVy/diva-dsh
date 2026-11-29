@@ -117,7 +117,7 @@ function fakeEngine() {
 function makeService(t, { config = {} } = {}) {
   const dir = tempDir(t)
   const configStore = createConfigStore(dir)
-  if (Object.keys(config).length > 0) configStore.save(config)
+  configStore.save({ ...config, engine: 'sensevoice' })
   const engines = createEngineRegistry()
   const { engine, state } = fakeEngine()
   engines.register(engine)

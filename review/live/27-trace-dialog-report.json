@@ -1,0 +1,41 @@
+[
+  {
+    "file": "page.png",
+    "state": null,
+    "size": "1440x900",
+    "zoom": 1,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": [
+      {
+        "rule": "smallText",
+        "label": "文字小于 11px",
+        "count": 6,
+        "examples": [
+          "span._3dS5Fa_time「23分钟」（10px）",
+          "span._3dS5Fa_time「18小时」（10px）",
+          "span._3dS5Fa_time「1天」（10px）"
+        ]
+      },
+      {
+        "rule": "tightLeading",
+        "label": "多行正文行高过紧",
+        "count": 2,
+        "examples": [
+          "h3「Canny，我们的谜题游戏在大阪地区越来越火热。」（1.30）",
+          "h3「A correction to how GPT-」（1.30）"
+        ]
+      },
+      {
+        "rule": "contrastLow",
+        "label": "文字对比度不达标（正文低于 3:1，大字低于 2.5:1）",
+        "count": 3,
+        "examples": [
+          "span.dl-trace-ref-id「gmail:gmail:a3656e0241ae」（2.92:1）",
+          "span.dl-trace-ref-at「11-27 00:59」（2.92:1）",
+          "span.dl-trace-ref-id「e9af0e029b6f63e694818336」（2.92:1）"
+        ]
+      }
+    ]
+  }
+]

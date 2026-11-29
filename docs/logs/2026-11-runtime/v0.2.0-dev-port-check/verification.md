@@ -1,0 +1,1 @@
+复现运行写入 .artifacts/dev-diagnose.log，宿主错误为 EADDRINUSE 127.0.0.1:3082。修复后 node --check scripts/dev.mjs 通过；node scripts/dev.mjs --skip-build 在构建前返回中文占用提示；既有实例 HTTP 401，认证入口可响应。git diff --check 通过。本轮未停止既有实例，未重跑全量构建和端口空闲时完整启动。

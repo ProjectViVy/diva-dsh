@@ -1,0 +1,6 @@
+both_BASE_0 {"character":"vidol-agent-lilia","metaVersion":"0","forceElbowDeg":0,"elbowAngles":[0.1,0.1],"clampedArms":0,"arms":{"left":{"elbowZ":-1,"elbowX":0.001},"right":{"elbowZ":-1,"elbowX":-0.001}}}
+both_BASE_P60 {"character":"vidol-agent-lilia","metaVersion":"0","forceElbowDeg":60,"elbowAngles":[-59.9,60.1],"clampedArms":1,"arms":{"left":{"elbowZ":1,"elbowX":0.026},"right":{"elbowZ":-0.869,"elbowX":-0.495}}}
+both_BASE_M60 {"character":"vidol-agent-lilia","metaVersion":"0","forceElbowDeg":-60,"elbowAngles":[60.1,-59.9],"clampedArms":1,"arms":{"left":{"elbowZ":-0.869,"elbowX":0.495},"right":{"elbowZ":1,"elbowX":-0.026}}}
+both_IMPORTED_0 {"character":"local-mwrsawdi-xaw2fl","metaVersion":"1","forceElbowDeg":0,"elbowAngles":[2.5,2.4],"clampedArms":0,"arms":{"left":{"elbowZ":-1,"elbowX":-0.023},"right":{"elbowZ":-1,"elbowX":0.022}}}
+both_IMPORTED_P60 {"character":"local-mwrsawdi-xaw2fl","metaVersion":"1","forceElbowDeg":60,"elbowAngles":[-57.5,62.4],"clampedArms":1,"arms":{"left":{"elbowZ":0.998,"elbowX":0.069},"right":{"elbowZ":-0.89,"elbowX":-0.456}}}
+both_IMPORTED_M60 {"character":"local-mwrsawdi-xaw2fl","metaVersion":"1","forceElbowDeg":-60,"elbowAngles":[62.5,-57.6],"clampedArms":1,"arms":{"left":{"elbowZ":-0.89,"elbowX":0.455},"right":{"elbowZ":0.998,"elbowX":-0.067}}}

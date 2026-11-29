@@ -1,0 +1,43 @@
+{
+  "steps": [
+    {
+      "name": "default-character",
+      "detail": "local-mwrcxdtr-7us7ra"
+    },
+    {
+      "name": "local-vrm-before",
+      "detail": 2
+    },
+    {
+      "name": "drawer-open",
+      "detail": {
+        "importButton": true
+      }
+    },
+    {
+      "name": "file-chosen",
+      "detail": "C:\\Users\\Administrator\\Desktop\\diva-dsh\\.workspace\\pens\\apps\\diva-vidol\\public\\assets\\agents\\vidol-agent-klee\\model.vrm"
+    },
+    {
+      "name": "local-vrm-count-after-import",
+      "detail": 3
+    },
+    {
+      "name": "drawer-shows-local",
+      "detail": true
+    },
+    {
+      "name": "viewer-loaded",
+      "detail": "local-mwrczubn-o9z8q7"
+    },
+    {
+      "name": "reload-still-local",
+      "detail": "local-mwrczubn-o9z8q7"
+    },
+    {
+      "name": "done",
+      "detail": true
+    }
+  ],
+  "ok": true
+}
