@@ -7,7 +7,28 @@ function fixture({provider='deepseek-official',account=true}={}) {
   let values={web:{searchProvider:provider},'web-search-deepseek':{baseURL:'https://account.test/v1',model:'search-model',maxTokens:256,maxUses:2,apiKeyEnv:'SEARCH_KEY'},'web-deepseek-api':{baseURL:'https://account.test/tools',count:3,apiKeyEnv:'SEARCH_KEY'}}
   class Provider {
     constructor(options){this.options=options}
-    async search(request,signal){const o=this.options();const endpoint=o.baseURL+(o.count?'/search':'/messages');const token=await o.resolveAccountToken(endpoint);const key=token?undefined:await o.resolveApiKey();calls.push({request,signal,options:o,token,key});return {sources:[{title:'A',url:'https://example.com'}],truncated:false}}
+    async search(request,signal){
+      /* Mirror DSH 0.2.2-rc.5, where the two providers differ: the Messages one
+         reads a flat resolver pair, the Search API one reads an ordered
+         auth.sources list. Accept whichever shape this call supplied. */
+      const o=this.options()
+      const endpoint=o.baseURL+(o.count?'/search':'/messages')
+      let token,key
+      if(o.auth?.sources){
+        for(const source of o.auth.sources){
+          if(source.kind==='account'){token=await source.resolveToken(endpoint);if(token)break}
+          if(source.kind==='api-key'){
+            key=typeof source.key==='string'?source.key:await source.key.resolve(endpoint)
+            if(key)break
+          }
+        }
+      } else {
+        token=await o.resolveAccountToken?.(endpoint)
+        key=token?undefined:await o.resolveApiKey?.()
+      }
+      calls.push({request,signal,options:o,token,key})
+      return {sources:[{title:'A',url:'https://example.com'}],truncated:false}
+    }
   }
   const modules={DeepSeekSearchProvider:Provider,DeepSeekSearchApiProvider:Provider,DEEPSEEK_DEFAULT_BASE_URL:'https://account.test/v1',DEEPSEEK_DEFAULT_MODEL:'default',DEEPSEEK_DEFAULT_API_VERSION:'2023-06-01',DEEPSEEK_DEFAULT_MAX_TOKENS:4096,DEEPSEEK_DEFAULT_MAX_USES:5,DEEPSEEK_WEB_API_BASE_URL:'https://account.test/tools',DEEPSEEK_DEFAULT_COUNT:10}
   const ctx={get(name){return {
