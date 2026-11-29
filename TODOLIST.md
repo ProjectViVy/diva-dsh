@@ -90,6 +90,13 @@
 
 ## 活跃
 
+- [x] **DV-OPS-017 将正式 3082 切换到主仓**
+  状态: done ｜ owner: codex-main-cutover-20261129 ｜ 开始: 2026-11-29 05:28 +0800 ｜ Scope: 3082 服务启停、主仓本机 profile 和运行数据切换
+  已做：副本已停，53 份会话日志与运行数据迁入主仓。3082 PID 29346，lsof 核对 cwd 为项目根且指向副本的打开路径数 0，Chrome 验收通过。
+  下一步：DV-SETUP-002 启动器行为留在原条目跟踪。
+  日志：docs/logs/2026-11-main-runtime-cutover/
+
+
 - [x] **DV-UI-027 恢复正式部署的 VIVY 侧栏分组**
   状态: done ｜ owner: codex-sidebar-20261128 ｜ 开始: 2026-11-28 06:31 +0800 ｜ Scope: .artifacts/upstream-checkout/plugins/dsh-vivy-studio/{sidebar-core.js,theme.css}、部署副本侧栏测试、3082 重启验证
   已做：在正式部署恢复 panelEntry 识别和收起态文件夹，个人助手、连接器和小组件保持工具归组。3082 已重启，真 Chrome 和全量测试通过。
