@@ -4,9 +4,18 @@
 > 只写状态，不写设计（→ `docs/`），不写历史（→ `docs/logs/`）。
 > 完成项移出活跃区，进 `Archive Index` 指向的归档文件。
 > 协议来源：[docs/logs/2026-11-methodology/v0.1.0-todolist-log-bootstrap/summary.md](docs/logs/2026-11-methodology/v0.1.0-todolist-log-bootstrap/summary.md)
-> 更新时间：2026-11-19 (Asia/Shanghai)
+> 更新时间：2026-11-30 (Asia/Shanghai)
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
+
+- [ ] **DV-EVO-001 进化链路从未跑通：stale build 让每条 Dream 都在 staging 被拒** `sev-P1`
+  状态: waiting-user（代码与测试完成，**需重启 3082 载入新 `lib/`**，再用真机跑通一次 AutoDream）｜ owner: lead ｜ 开始: 2026-11-29 23:2x ｜ 完成: 2026-11-30 00:0x ｜ Scope: plugins/{dsh-continual-harness,dsh-laputa,dsh-actmem-recap}、scripts/lib/source.mjs、scripts/setup-{continual-harness,laputa}.mjs、tests/{source-runtime,actmem-recap}.test.mjs
+  根因：① 两个 setup 脚本「`lib` 存在就不重建」，`dsh-continual-harness` 与 `dsh-laputa` 都跑着改名前的 `ticketId` 契约，而 `dream.mjs` 送 `requestId` → 技能与人格候选必被拒，run 记 `blocked`；② 临时记忆卡不挡根会话，Dream 的提示词被当成「主人说的话」投给所有新会话。
+  已做：两个插件 `lib` 重建；`buildOutputIsStale()` 接入 setup 脚本根治；记忆卡按 `dream-`/`worker-`/`orchestrator-` 前缀写读双挡并清理历史行；`DV-TEST-013` 改为断言期摘掉 `DSH_HOME`（原判断是误判，那 4 例红是测试真连上了生产 Evolution）。
+  验证：根仓 1763 过 0 失败 7 跳过；continual-harness 690/690；laputa 287/287 且 0 unhandled；层内端到端候选可入库、`pending()` 可见、重投幂等。
+  下一步：重启 → 按 `docs/logs/2026-11-evolution-chain-repair/acceptance.md` 过 A/B/C；重点看下次 Dream 后 `harness/skill-owner/candidates/` 是否出现目录。
+  未验证：真机一次完整 Dream；人格候选真审批流。测试曾污染生产数据，已清理并记在日志 verification.md §5。
+  日志：docs/logs/2026-11-evolution-chain-repair/
 
 - [ ] **DV-UI-026 侧边栏收起态：心核/工具改成「文件夹」，点开在右侧出卡** `sev-P1`
   状态: waiting-user（代码、单测、隔离实例 3099 真 Chrome 121 断言全过；**3082 已于 2026-11-29 重启两次（PID 79804），rail 功能已随 `f1436a1` 载入，只差人眼看一眼**）｜ owner: lead ｜ 开始: 2026-11-20 07:0x ｜ 完成: 2026-11-20 08:4x ｜ Scope: plugins/dsh-vivy-studio/{sidebar-core.js,theme.css,verify-skin.mjs}、tests/{vivy-skin-css,vivy-sidebar-core}.test.mjs、TODOLIST.md、docs/logs/2026-11-diva-skin/v0.0.2-rail-folders/
@@ -80,13 +89,13 @@
 
 ## 活跃
 
-- [ ] **DV-TEST-013 `dsh-continual-harness` 的 4 例红：没有 Evolution 时报「已跳过」而非「控制面缺失」** `sev-P2`
-  状态: found（2026-11-29 09:5x 发现，按主人「以当前运行节点为准」未修）｜ owner: 未定 ｜ Scope: plugins/dsh-continual-harness/{src/coordinator.ts,tests/plugin.spec.ts}
-  现象：`plugin.spec.ts` 的 `it.each` 四组参数（`{global:true}` / `{global:false}` / `{rollback_id}` / `{instructions,cross_session}`）全部失败，断言是 summary 应含 `DSH_HOME`，实际拿到 `Dream request skipped: in_progress`。
-  取证：改动前同文件 **23 红**，rc.5 适配后 **4 红**（685/689）。不是本次适配引入，是这个行为本来就偏了。
-  判断：属 `coordinator.ts` 的语义问题——没有 Evolution 控制面时应如实说「缺 DSH_HOME / 缺控制面」，而不是把请求标成「已跳过」。修它要动产品行为，不是改夹具。
-  下一步：确认期望语义（fail-closed 该报什么），再改 `coordinator.ts` 与用例。
-  日志：docs/logs/2026-11-stage-app-removal/verification.md §7
+- [x] **DV-TEST-013 `dsh-continual-harness` 的 4 例红：没有 Evolution 时报「已跳过」而非「控制面缺失」** `sev-P2`
+  状态: **done（2026-11-30 00:0x）——原判断是误判，真因是测试环境泄漏** ｜ owner: lead ｜ Scope: plugins/dsh-continual-harness/tests/plugin.spec.ts
+  原现象：`plugin.spec.ts` 的 `it.each` 四组参数（`{global:true}` / `{global:false}` / `{rollback_id}` / `{instructions,cross_session}`）全部失败，断言是 summary 应含 `DSH_HOME`，实际拿到 `Dream request skipped: in_progress`。
+  **真因**：`apply()` 用 `process.env.DSH_HOME` 判断 Evolution 通道是否存在。在面板自己的 shell 里跑测试时该变量指向真实 home，`callComponent` 找到正在运行的 Evolution，于是「没有控制面」的用例**真的提交了 Dream 请求并启动了 Dream Session**——拿到的是生产 journal 里的真实 `in_progress`，不是 `coordinator.ts` 的语义缺陷。
+  实锤：带 live `DSH_HOME` 跑 4 红；`env -u DSH_HOME` 跑 4 绿；生产 journal 里当场多出 `dream_3178cd6f-…`（`sessionId: manual-gate`）与 `sessions/…/dream-784d534e-…`。副作用已清理（日志 verification.md §5）。
+  已做：用例在断言期间删除 `DSH_HOME`；新增一条「`DSH_HOME` 存在但无进程监听 → 必须 fail-closed 且什么都不创建」。现在**带着 live `DSH_HOME`** 也 5/5 绿。
+  日志：docs/logs/2026-11-evolution-chain-repair/
 
 - [ ] **DV-PENS-010 PENS 的 `apps/stage-app` 仍是 39 文件旧快照，不含本轮 +5819 行** `sev-P2`
   状态: found（2026-11-29 21:3x）｜ owner: 未定 ｜ Scope: `ProjectViVy/pens` 的 `apps/stage-app/`
