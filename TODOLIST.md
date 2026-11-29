@@ -8,38 +8,14 @@
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
-- [x] **DV-SYNC-001 把 main 做成唯一真相：部署副本与主仓的双向分叉收敛** `sev-P1`
-  状态: done（2026-11-29 09:4x；**本地 / diva / origin 三方 main 同点 `bce4db3`，分叉归零；全量 1765/1758/0/7**）｜ owner: lead ｜ 开始: 2026-11-29 00:2x ｜ 完成: 2026-11-29 03:5x ｜ Scope: plugins/{asr,capability-hub,dsh-daily,dsh-laputa,dsh-vivy-studio,voice,dsh-assistant,dsh-connectors}、scripts/{lib/component-setup.mjs,surfcore-loader.mjs}、tests/{daily-client,asr-*,voice-plugin}.test.mjs、.gitmodules、TODOLIST.md、docs/logs/2026-11-daily/v0.14.0-main-unify/
-  目标：主人 2026-11-28 22:59「所有东西必须全部同步至主 main，不能有任何分散的地方，上游有更新要拉回来」。
-  根因：3082 实际从 `.artifacts/upstream-checkout/` 启动（进程 cwd 与日志都指向它），那是另一个检出；它与主仓**双向**分叉——main 独有 10 个提交，diva/main 独有 8 个，子模块层面也各半边。
-  已做：① `dsh-vivy-studio` 609 行工作树改动提交后与 origin/main 合并，`TOOL` 白名单按**并集**解决（两边各加过面板，任一侧覆盖都会掉一个）；② 六个子模块快进到各自 origin/main；③ `dsh-daily` 采用远端 14 文件新版，本地 43 行备份后确认无需移植（「删空任务页」已被新版换成真数据页；「双层聚焦环」新版自己解决了）；④ `tests/daily-client.test.mjs` 按新版重写 **60/60**（起点 23/59），过程中修掉三个测试基础设施缺陷（hook 槽位共享、children 不在 props 上、settle 只等一 tick）与一个 flatten 祖先丢失 bug；⑤ asr/voice 本地未提交功能按主人决定**只保远端**，完整备份在 `.artifacts/backups/asr-voice-local-20261129/`；⑥ **`dsh-assistant`/`dsh-connectors` 搬回主仓**（.gitmodules + componentPackages + profile，26→28 bundle，gitlink 与上游逐字节一致）；⑦ **`SURFCORE_PATCH_DRIFT` 真因修复**：`assertFreshPatch` 拿的是 nextLoad 交回的**生成后内容**而非磁盘源文件，改读磁盘后 `surfcore-runtime-transform` 76/76。
-  验证：干净环境全量 1634 项 **1625 过 0 失败** 9 跳过；主仓独立实例（端口 3096、独立 DSH_HOME）28 bundle 全加载、`skipping profile bundle` 为 0，侧栏 `VIVY工具` 下实际出现「个人助手」「技能与连接器」；3082 全程未动。
-  注意：那 4 个 Bilibili 用例在本会话里会失败，原因是**本会话自身**的 `NODE_OPTIONS`/`SURFCORE_*` 指向部署副本（子进程通过 --import 继承了副本 loader）；干净环境全过，不是仓库缺陷。
-  下一步：主人执行 `npm run stop && npm start`（让 3082 改从主仓启动），Ctrl+F5 后按三张 acceptance.md 过人眼项。
-  日志：docs/logs/2026-11-daily/v0.14.0-main-unify/summary.md、docs/logs/2026-11-diva-skin/acceptance-3097-20261128.md
-
-- [x] **DV-SYNC-002 把 diva/main 并进唯一那条线，并把 stage-app 退出本仓** `sev-P1`
-  状态: done（2026-11-29 09:3x；**1765 项 1758 过 0 失败 7 跳过；三方 main 同点**）｜ owner: lead ｜ 开始: 2026-11-29 08:0x ｜ Scope: .gitmodules、plugins/{dsh-assistant,dsh-live2d,dsh-vivy-studio}、scripts/lib/component-setup.mjs、tests/{vad,stage-hear,live2d,assistant-whisper,vivy-sidebar-core,daily-background-search,dev-startup}.test.mjs、stage-app/、docs/logs/2026-11-stage-app-removal/
-  目标：主人 2026-11-29 08:0x「最近应该是切换了上游 main 唯一真源」＋「stage-app 太老了，需要拆掉，并进入 pens 系统」。
-  根因：`DV-SYNC-001` 只把运行时切到了主仓，**分支线仍是双向分叉**——main 独有 17 个提交、diva/main 独有 8 个，`push diva` 直接被拒。diva 那 8 个不是重复：25 个测试（assistant/connectors/google/gmail/daily/user-insight）、9 个脚本（`setup-dsh-assistant`、`isolated-host`、`dev-processes`）、设计稿 95 件、实机截图 127 张、约 235 份交付日志，主仓全没有。而 `plugins/dsh-assistant`/`dsh-connectors` 的**源码在主仓、测试一条没跟过来**，等于无覆盖运行。
-  已做：① 合并 `diva/main`（532 文件 / +61451 行），**11 处冲突逐个按证据判**：`daily-client` 取本地（diva 版 195 例对现插件红 94，本地 60 例全过）、`asr-service` 取 diva（多出 4 条网关回退覆盖）、`asr-http`/`asr-store-audio` 取 diva（实测默认引擎确是 `gateway`）、`voice-plugin`/`vivy-sidebar-core`/`component-setup` 取本地（等价且更小）、`dev.mjs` 用本地结构 + 移植 diva 的「首次 Vite 构建成功才起服务」判定、README/TODOLIST 两侧内容都留；② **四个 gitlink 全部保留本地**——diva 指向 dsh rc.1 / 旧 daily / 旧 studio / 旧 surfcore，跟过去就是静默降级；③ 25 个测试全部收回（95→120 个测试文件）；④ 修掉合并暴露的两个真 bug：`user-insight.js` 祖先链查符号链接（macOS 的 `/var` 本身就是链接 → 临时目录下所有作用域都读不到，异常还被吞成「源不可达」）、`background-search.js` 给 rc.5 的 provider 递了旧的扁平凭据形状（`auth.sources` 未定义，发出前就抛）；⑤ **stage-app 下架**：先把仅存于工作树的 +5819 行（VAD 端点检测、WAV 编解码、三封信箱、麦克风采集、分区拾取、控制面板）提交并推到 `vivy-dsh/dsh-stage-app@7737bff`，再移除 submodule 与 `.gitmodules`、连带退役只服务它的 `plugins/dsh-live2d` 与 `componentPackages` 条目；⑥ 侧栏 `相遇` 随之下架（`dsh-vivy-studio@f1436a1`），否则永远占一个空分组。
-  验证：`npm test` 1765 项 1758 过 **0 失败** 7 跳过（合并前 1590）；`local`/`diva`/`origin` 三个 `main` 均为 `bce4db3`，`rev-list --left-right --count` 双向都是 0。
-  子模块层（2026-11-29 09:5x 主人「以当前运行节点为准」后补齐）：9 个带未提交工作的子仓全部提交并推各自远端——`dsh-daily`（macOS 作用域解析 + rc.5 凭据形状两个真崩修复，此前只在工作树）、`memory`/`dsh-mempalace`/`dsh-see-now`/`dsh-evolution`/`dsh-laputa`（DV-UI-025 皮肤修复，TODOLIST 写着 done 却从未提交进各自仓）、`memory` 群记忆互通圈、`dsh-actmem-recap` 临时记忆卡账本、`dsh-evolution` 失败计划检查留痕、`_shared` 非 JSON 二进制通道、`dsh-laputa`/`dsh-continual-harness` 跟进 `dsh-home-paths` rc.3；根仓 gitlink 一并更新到 `4cea974`，26 个子模块工作树全干净。20 个与各自 `origin/main` 一致；6 个"不一致"全部是有意为之并已核实：`deepseek-harness` 钉 `dsh-v0.2.2-rc.5` tag、`surfcore` 的 `7dc3888` 在 feat 分支且未改 fork main、`dsh-vivy-studio` 按主人决定留在 feat 分支、三个 third-party 按 `pins.json` 的 tag 钉死。
-  遗留：`dsh-continual-harness` 的 `plugin.spec.ts` 仍有 4 例红（"没有 Evolution 时要 fail-closed" 那组拿到 `Dream request skipped: in_progress` 而不是点名 `DSH_HOME`）——这是 `coordinator.ts` 的行为问题，不是 fixture；本轮基线 23 红、改后 4 红，未再深究。
-  重启后（2026-11-29 19:1x 主人重启，PID 79804）：发现并修掉一个**本轮引入的回归**——退役 `dsh-live2d` 时只清了主仓（`componentPackages`），没清 profile，启动日志首行报 `skipping profile bundle "dsh-live2d"`（旧进程 0 条、新进程 1 条）。已清 profile 四处残留（依赖 26→25、bundles 27→26、lockfile 0 处、node_modules 死链），重启后该告警归零。根因是设计缺口：`inspectComponents` 只查「缺」不查「多」，任何插件退役都会留死条目。已补 `stale` 检测（需 `complete: true`，避免子集调用方误报）+ `pruneProfileBundles`（`dsh plugin remove` 只管 pnpm 那半，`dsh.profile.bundles` 归我们）+ 启动预检点名 stale 并给修复命令；守卫测试 1 条，全量 1766/1759/0/7。
-  操作教训：修 profile 时直接跑了 `npm run stop`，而本会话自己跑在 3082 里，命令把宿主停掉、会话当场中断。涉及停服要先确认自己是否在其中，或交给主人执行。
-  未验证：`dsh-vivy-studio` 的改动推在 `feat/sidebar-panel-entry-on-upstream` 分支（该分支本就领先 origin/main 4 个提交，未合入 main 是既有状态）；PENS 仓里 `apps/stage-app` 仍是 39 文件的旧快照，**不带**本轮这批新代码。
-  备份：`.artifacts/backups/stage-app-removal-{ts}/`（`dsh-stage-app.bundle` 4.6M 全历史、`dsh-live2d-full.bundle`）。
-  日志：docs/logs/2026-11-stage-app-removal/
-
 - [ ] **DV-UI-026 侧边栏收起态：心核/工具改成「文件夹」，点开在右侧出卡** `sev-P1`
-  状态: waiting-user（代码、单测、隔离实例 3099 真 Chrome 121 断言全过；**宿主注入的 CSS/脚本改了，要重启 3082 一次**）｜ owner: lead ｜ 开始: 2026-11-20 07:0x ｜ 完成: 2026-11-20 08:4x ｜ Scope: plugins/dsh-vivy-studio/{sidebar-core.js,theme.css,verify-skin.mjs}、tests/{vivy-skin-css,vivy-sidebar-core}.test.mjs、TODOLIST.md、docs/logs/2026-11-diva-skin/v0.0.2-rail-folders/
+  状态: waiting-user（代码、单测、隔离实例 3099 真 Chrome 121 断言全过；**3082 已于 2026-11-29 重启两次（PID 79804），rail 功能已随 `f1436a1` 载入，只差人眼看一眼**）｜ owner: lead ｜ 开始: 2026-11-20 07:0x ｜ 完成: 2026-11-20 08:4x ｜ Scope: plugins/dsh-vivy-studio/{sidebar-core.js,theme.css,verify-skin.mjs}、tests/{vivy-skin-css,vivy-sidebar-core}.test.mjs、TODOLIST.md、docs/logs/2026-11-diva-skin/v0.0.2-rail-folders/
   目标：主人 2026-11-20 06:5x「收起侧边栏的状态下，左侧的视觉混乱。请优化一下 diva 的主题，让收缩模式下，心核和工具板块归并整理功能依然可用，具体可以表现为，点击了之后在右侧出现，被归纳整理的内容。」
   根因：`[data-diva-rail="true"] > .diva-core-head{display:none}`——rail 下两个分组标题直接消失，11 个面板退成一列无标注字形，分组等于不存在。
   已做：rail 下标题变 36px 文件夹槽（角标 + 打开/active 态，caption/chevron 隐藏但 DOM 保留）；成员在 rail 下隐藏，改为挂在 `<body>` 上的 `#diva-group-pop` 卡片按文件夹 box 定位（`fixed`、z-index 900 低于 shell menu 1100、超出窗口自己滚动、夹在视口内）；点成员走 shell 自己的行按钮，选完自动收起；一次只开一张卡，Esc/外部点击关闭；rail 不在 `localStorage` 写分组偏好。样式全用官方 `--dsw-*` token，六个皮肤通用。
   抓到并修掉两个真 bug：①宽版 pass 里 `open` 恒为 null，`open === null` 分支无条件清 `popOpen`，于是滚动/取消固定/re-render 都能把 rail 刚开的卡清掉（逐层给每条 `popOpen = null` 打标定位）；②脚本在同一 nav 上跑了两遍互相关对方的卡——测试重复注入是直接原因，脚本侧加单实例保护。顺带修了 `verify-skin.mjs` 三处早已失效的旧断言（常驻行顺序自相矛盾、`newSession` 探针抓到 span、分组字体探针匹配不到 0.2.2 的 `panelEntry` 包装）。
   验证：`npm test` 1658 项 1649 过 0 失败 9 跳过 exit 0（基线 1646/1637，本轮 +12）；皮肤 CSS 11/11；sidebar-core 20/20（新增 10 条跑真脚本 + jsdom）；隔离实例 3099（复制真实 profile 26 bundle，只改端口与 stateDir，3082 全程未动、前后都 401）真 Chrome `verify-skin.mjs` **121 断言全过**，含「点成员后真进了上下文洞察面板」。
-  下一步：主人 `npm run stop && npm start` → Ctrl+F5 → 按 `docs/logs/2026-11-diva-skin/v0.0.2-rail-folders/acceptance.md` 过 11 项（重点：开着卡时拖窗口，卡跟着走不消失）。
+  下一步：Ctrl+F5 → 按 `docs/logs/2026-11-diva-skin/v0.0.2-rail-folders/acceptance.md` 过 11 项（重点：开着卡时拖窗口，卡跟着走不消失）。重启已不需要。
   未验证：3082 重启后真面板观感；深色皮肤下卡片观感（只做了 token 级保证）；四个 oh-dsh 调色板；窄窗 <900px 的夹取观感。
   验收（2026-11-28，隔离实例 3097 跑 main 工作树）：11 项中 **9 项实测通过**（文件夹成对出现、点心核出 8 项卡、点工具换卡不叠、Esc 收起、点成员直接进面板、1024×640 夹取不越界）。**卡里是 8 项不是 7 项**——main 的 `TOOL` 白名单把「技能与连接器」也归进工具组了。未录：宽版折叠刷新保持、拖窗口过程。见 `docs/logs/2026-11-diva-skin/acceptance-3097-20261128.md`。
   日志：docs/logs/2026-11-diva-skin/v0.0.2-rail-folders/
@@ -103,6 +79,20 @@
   日志：无（纯调研记录，未到交付门槛）
 
 ## 活跃
+
+- [ ] **DV-TEST-013 `dsh-continual-harness` 的 4 例红：没有 Evolution 时报「已跳过」而非「控制面缺失」** `sev-P2`
+  状态: found（2026-11-29 09:5x 发现，按主人「以当前运行节点为准」未修）｜ owner: 未定 ｜ Scope: plugins/dsh-continual-harness/{src/coordinator.ts,tests/plugin.spec.ts}
+  现象：`plugin.spec.ts` 的 `it.each` 四组参数（`{global:true}` / `{global:false}` / `{rollback_id}` / `{instructions,cross_session}`）全部失败，断言是 summary 应含 `DSH_HOME`，实际拿到 `Dream request skipped: in_progress`。
+  取证：改动前同文件 **23 红**，rc.5 适配后 **4 红**（685/689）。不是本次适配引入，是这个行为本来就偏了。
+  判断：属 `coordinator.ts` 的语义问题——没有 Evolution 控制面时应如实说「缺 DSH_HOME / 缺控制面」，而不是把请求标成「已跳过」。修它要动产品行为，不是改夹具。
+  下一步：确认期望语义（fail-closed 该报什么），再改 `coordinator.ts` 与用例。
+  日志：docs/logs/2026-11-stage-app-removal/verification.md §7
+
+- [ ] **DV-PENS-010 PENS 的 `apps/stage-app` 仍是 39 文件旧快照，不含本轮 +5819 行** `sev-P2`
+  状态: found（2026-11-29 21:3x）｜ owner: 未定 ｜ Scope: `ProjectViVy/pens` 的 `apps/stage-app/`
+  事实：pens `main` 已是 `711548c`，其 `apps/stage-app` 停在 `f5640a6`（源仓 `828bf5c` 的快照，39 文件）。本轮从主仓下架前把工作树里 +5819 行（VAD 端点检测、WAV 编解码、三封信箱、麦克风采集、分区拾取、控制面板）提交推到了 `vivy-dsh/dsh-stage-app@7737bff`，但**没有同步进 pens**。
+  下一步：主人定是否更新 pens 快照（本轮口径是「只移除接线」，没动 pens）。
+  回滚/来源：`.artifacts/backups/stage-app-removal-20261129-091255/dsh-stage-app.bundle`（4.6M，全历史）
 
 - [x] **DV-OPS-017 将正式 3082 切换到主仓**
   状态: done ｜ owner: codex-main-cutover-20261129 ｜ 开始: 2026-11-29 05:28 +0800 ｜ Scope: 3082 服务启停、主仓本机 profile 和运行数据切换
@@ -1294,6 +1284,9 @@
 - `plugins/surfcore` → [docs/HANDOFF.md](plugins/surfcore/docs/HANDOFF.md)
 
 ## Archive Index
+
+
+- **DV-SYNC-002 把 diva/main 并进唯一那条线，并把 stage-app 退出本仓（done，2026-11-29）** → [日志](docs/logs/2026-11-stage-app-removal/summary.md)。owner: lead；把双向分叉（main 独有 17 / diva 独有 8）收敛成一条，11 处冲突逐个按证据判，四个 gitlink 全部保留本地（diva 指向 dsh rc.1 等旧提交）。diva 独有的 25 个测试、9 个脚本、95 件设计稿、127 张实机截图、~235 份日志全部收进主仓。合并暴露两个真 bug：`user-insight.js` 祖先链查符号链接（macOS 的 `/var` 本身就是链接，临时目录下所有作用域读不到且异常被吞）、`background-search.js` 给 rc.5 递旧凭据形状。stage-app 下架前先把仅存于工作树的 +5819 行推到 `vivy-dsh/dsh-stage-app@7737bff`，再退役 submodule 与只服务它的 `dsh-live2d`。收尾时 1766/1759/0/7，三方 main 同点 `fb6d28a`。**重启后发现并修复一个本轮引入的回归**：退役 `dsh-live2d` 只清了主仓没清 profile，启动报 `skipping profile bundle`；顺手补上 `inspectComponents` 的 `stale` 检测与 `pruneProfileBundles`，让任何插件退役都不会再留死条目。
 
 - **DV-WS-005 二次推送核对（done，2026-11-18）** → [v0.5.0 日志](docs/logs/2026-11-workspace-upload/v0.5.0-push/summary.md)。owner: lead；v0.4.0 之后的世界网关语音/模思工作已推送（voice `6cebdf6`、capability-hub `1fb9bc3`、根仓 `52d18ab`+`d7bc24b`+`e2d0a7f`），superagent pin 由本地独有的 `6337fc8` 改为上游同树的 `8c32a9d`。27 个仓本地独有提交全 0。未同步：核对期间另一会话正在写的 ASR 接线（未提交、无测试），没有动。下一步：ASR 落定后再做一轮同步。
 
