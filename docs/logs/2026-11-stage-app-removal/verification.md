@@ -145,3 +145,58 @@ AssertionError: expected 'Dream request skipped: in_progress' to contain 'DSH_HO
 与各自 origin/main 一致    →  20 个
 不一致                     →  6 个，全部有意为之（见 release.md 表）
 ```
+
+## 8. 重启后回归的取证与修复（追加）
+
+### 进程切换本身是成功的
+
+| 项 | 值 |
+| --- | --- |
+| 旧 PID → 新 PID | `77605` → `79804`（主人手动重启） |
+| cwd | `/Users/mastwet-macmini/Desktop/dsh-superagent-template` |
+| 指向 `upstream-checkout` 的打开路径 | 0 |
+| 我自己的 ppid | `79804`（即我跑在新进程内） |
+
+### 回归取证
+
+| 检查 | 旧进程日志 | 新进程日志 |
+| --- | --- | --- |
+| `grep -c "skipping profile bundle"` | **0** | **1** |
+
+原文：
+
+```
+dsh: skipping profile bundle "dsh-live2d": Error: dsh: cannot resolve profile bundle "dsh-live2d" from the dsh installation or .../profiles/superagent-local
+```
+
+### profile 四处残留（全部已清）
+
+| 位置 | 清理前 | 清理后 |
+| --- | --- | --- |
+| `package.json` 依赖 | 含 `dsh-live2d`（26 个） | 0 处（25 个） |
+| `dsh.profile.bundles` | 27 个含 live2d | 26 个不含 |
+| `pnpm-lock.yaml` | 3 行 | 0 行 |
+| `node_modules/dsh-live2d` | 软链 → 已删目录 | 已移除 |
+
+### 修复后验证
+
+```
+grep -c "skipping profile bundle"  →  0
+启动日志除 surfcore/tone 常规行外无报错
+profile bundles = 26，全部可解析
+inspectComponents(complete:true) → missing 0 / stale 0
+```
+
+### 守卫测试
+
+| 用例 | 断言 |
+| --- | --- |
+| 合成「目录已删、条目还在」profile | `complete:true` → `stale = [['dsh-retired','target is gone']]` |
+| 同上，不传 `complete` | `stale = []`（子集调用方不受影响） |
+| `pruneProfileBundles` | 只删目标 bundle，其他依赖原样；二次调用是 no-op |
+
+`npm test` → **1766 项 / 1759 过 / 0 失败 / 7 跳过**（较修复前 +1，即新守卫）。
+
+### 自我中断的记录
+
+`npm run stop` 停掉的就是运行本会话的 3082，会话当场中断。主人在 19:11 前后手动重启（PID 79804），profile 修改完好无损。教训已写进 summary 第十一节：涉及停服的操作要先确认自己是否在该服务内。

@@ -141,3 +141,44 @@ npm test → 1765 项 / 1758 过 / 0 失败 / 7 跳过   （合并前基线 1590
 - 根仓：`git revert bce4db3`（一并还回 submodule 指针与 `.gitmodules`），或把 `main` 指回 `6a96e26`（只撤销 stage-app 退役、保留合并）。
 - 子仓：`dsh-vivy-studio` 回 `5668d15`；`dsh-assistant` 回 `f62c42f`。
 - 被移除的两个 checkout 可从 `.artifacts/backups/stage-app-removal-20261129-091255/*.bundle` 完整还原（`git clone <bundle> <dir>`）；`vivy-dsh/dsh-stage-app` 远端也有全部历史。
+
+## 十一、重启后发现的回归与修复（2026-11-29 19:1x–21:2x）
+
+主人重启后，启动日志第一行就是：
+
+```
+dsh: skipping profile bundle "dsh-live2d": Error: dsh: cannot resolve profile bundle "dsh-live2d" ...
+```
+
+**这是我在第六节引入的回归**。旧进程的日志里 0 条，新进程 1 条。原因：我把 `plugins/dsh-live2d` 从主仓删了，也删了 `componentPackages` 条目，但 **profile 是独立装配的**——它的 `package.json`（依赖 + `dsh.profile.bundles`）、`pnpm-lock.yaml` 和 `node_modules` 软链里都还留着 `dsh-live2d`，指向已经不存在的目录。26 个 bundle 变成 25 个能加载 + 1 个每次跳过。
+
+### 已修
+
+| 位置 | 处理 |
+| --- | --- |
+| `profile/package.json` 依赖 | 移除，26 → 25 |
+| `dsh.profile.bundles` | 移除，27 → 26 |
+| `pnpm-lock.yaml` | `pnpm install --lockfile-only` 重生成，0 处残留 |
+| `node_modules/dsh-live2d` 死链 | 删除 |
+
+备份：`.artifacts/backups/profile-after-live2d-removal-20261129-191253.json`。
+
+重启后验证：**`skipping profile bundle` 从 1 条变 0 条**，无报错，26 bundle 全加载。
+
+### 根因是设计缺口，一并补上
+
+`inspectComponents` 只回答「仓库声明了、profile 缺什么」，从不回答「profile 里有什么、仓库已经不要了」。所以**任何**插件的退役都会留下死条目，且启动只给一行看不出因果的 `skipping bundle`。
+
+补齐三处：
+
+1. `inspectComponents(profile, packages, { complete: true })` 新增返回 `stale`（依赖存在但目标目录已消失）。默认 `complete: false`，因为第三方与私有插件的调用方只查子集，不能把其他组件全判成多余。
+2. `pruneProfileBundles(profile, names)` —— `dsh plugin remove` 转发给 pnpm，只管依赖/lockfile/软链，**管不到 `dsh.profile.bundles`**；这一半由我们自己改。
+3. `scripts/setup-components.mjs` 在注册缺失组件之后执行修剪；`scripts/vivy-dsh.mjs` 启动预检发现 stale 时，直接点名组件并给出修复命令，而不是留一行 `skipping bundle` 让人猜。
+
+单元测试用一个「目录已删、条目还在」的合成 profile 断言两个方向：`complete: true` 点名 `dsh-retired`，`complete: false` 不报；并断言修剪只动 bundle 列表、不碰其他依赖。
+
+### 一个操作教训
+
+修 profile 时我直接跑了 `npm run stop`，而**我自己就跑在 3082 里**——命令把自己的宿主停掉，会话当场中断，需要主人重新拉起。
+
+正确顺序应是：先确认「我要停的进程里有没有我自己」，涉及服务重启的收尾交给主人，或者至少不在自己依赖该服务的会话里直接执行。这次主人手动重启了服务（PID 79804），profile 修改全部保留、未丢失。

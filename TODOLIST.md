@@ -26,7 +26,9 @@
   验证：`npm test` 1765 项 1758 过 **0 失败** 7 跳过（合并前 1590）；`local`/`diva`/`origin` 三个 `main` 均为 `bce4db3`，`rev-list --left-right --count` 双向都是 0。
   子模块层（2026-11-29 09:5x 主人「以当前运行节点为准」后补齐）：9 个带未提交工作的子仓全部提交并推各自远端——`dsh-daily`（macOS 作用域解析 + rc.5 凭据形状两个真崩修复，此前只在工作树）、`memory`/`dsh-mempalace`/`dsh-see-now`/`dsh-evolution`/`dsh-laputa`（DV-UI-025 皮肤修复，TODOLIST 写着 done 却从未提交进各自仓）、`memory` 群记忆互通圈、`dsh-actmem-recap` 临时记忆卡账本、`dsh-evolution` 失败计划检查留痕、`_shared` 非 JSON 二进制通道、`dsh-laputa`/`dsh-continual-harness` 跟进 `dsh-home-paths` rc.3；根仓 gitlink 一并更新到 `4cea974`，26 个子模块工作树全干净。20 个与各自 `origin/main` 一致；6 个"不一致"全部是有意为之并已核实：`deepseek-harness` 钉 `dsh-v0.2.2-rc.5` tag、`surfcore` 的 `7dc3888` 在 feat 分支且未改 fork main、`dsh-vivy-studio` 按主人决定留在 feat 分支、三个 third-party 按 `pins.json` 的 tag 钉死。
   遗留：`dsh-continual-harness` 的 `plugin.spec.ts` 仍有 4 例红（"没有 Evolution 时要 fail-closed" 那组拿到 `Dream request skipped: in_progress` 而不是点名 `DSH_HOME`）——这是 `coordinator.ts` 的行为问题，不是 fixture；本轮基线 23 红、改后 4 红，未再深究。
-  未验证：3082 仍在跑合并前的进程，需 `npm run stop && npm start` 才载入本轮代码；`dsh-vivy-studio` 的改动推在 `feat/sidebar-panel-entry-on-upstream` 分支（该分支本就领先 origin/main 4 个提交，未合入 main 是既有状态）；PENS 仓里 `apps/stage-app` 仍是 39 文件的旧快照，**不带**本轮这批新代码。
+  重启后（2026-11-29 19:1x 主人重启，PID 79804）：发现并修掉一个**本轮引入的回归**——退役 `dsh-live2d` 时只清了主仓（`componentPackages`），没清 profile，启动日志首行报 `skipping profile bundle "dsh-live2d"`（旧进程 0 条、新进程 1 条）。已清 profile 四处残留（依赖 26→25、bundles 27→26、lockfile 0 处、node_modules 死链），重启后该告警归零。根因是设计缺口：`inspectComponents` 只查「缺」不查「多」，任何插件退役都会留死条目。已补 `stale` 检测（需 `complete: true`，避免子集调用方误报）+ `pruneProfileBundles`（`dsh plugin remove` 只管 pnpm 那半，`dsh.profile.bundles` 归我们）+ 启动预检点名 stale 并给修复命令；守卫测试 1 条，全量 1766/1759/0/7。
+  操作教训：修 profile 时直接跑了 `npm run stop`，而本会话自己跑在 3082 里，命令把宿主停掉、会话当场中断。涉及停服要先确认自己是否在其中，或交给主人执行。
+  未验证：`dsh-vivy-studio` 的改动推在 `feat/sidebar-panel-entry-on-upstream` 分支（该分支本就领先 origin/main 4 个提交，未合入 main 是既有状态）；PENS 仓里 `apps/stage-app` 仍是 39 文件的旧快照，**不带**本轮这批新代码。
   备份：`.artifacts/backups/stage-app-removal-{ts}/`（`dsh-stage-app.bundle` 4.6M 全历史、`dsh-live2d-full.bundle`）。
   日志：docs/logs/2026-11-stage-app-removal/
 
