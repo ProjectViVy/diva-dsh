@@ -48,11 +48,12 @@ test('the groups name their members off the label, not off a position', () => {
   assert.match(source, /插件/)
   assert.match(source, /自动化任务/)
   assert.match(source, /更多/)
-  /* 相遇 (dsh-live2d, order -10) and 日常 (dsh-daily, order -5) ride above the
-     plugins row and belong to neither group. If either drops off this allow-list
-     it is folded into 心核 and disappears whenever that group is shut — the row
-     then looks "missing" with nothing in any log. */
-  assert.match(source, /相遇/, 'the character stage must keep its own row')
+  /* 日常 (dsh-daily, order -5) rides above the plugins row and belongs to neither
+     group. If it drops off this allow-list it is folded into 心核 and disappears
+     whenever that group is shut — the row then looks "missing" with nothing in
+     any log. 2026-11-29：`相遇` 随 stage-app 下架（舞台迁往 PENS），所以这里不再
+     要求它留在白名单里。 */
+  assert.doesNotMatch(source, /\|相遇\|/, 'the character stage row is gone; the allow-list must not keep a dead label')
   assert.match(source, /日常/, 'the daily page must keep its own row')
   // 上下文洞察 / 个人助手 / 技能与连接器 are tools members; every other non-resident row stays in 心核.
   assert.match(source, /上下文洞察/)

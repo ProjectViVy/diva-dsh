@@ -447,8 +447,15 @@ test('装配：GET 倒序、POST accept/ignore/propose 信封与 /state 带 whis
     const created = await service.propose(finding({ title, dedupeKey: `decision:d-${index}` }))
     assert.equal(created.ok, true, JSON.stringify(created))
     made.push(created.item)
-    tick(1000)
+    /* This kit goes through the plugin's real `apply(ctx)`, which takes the
+       real clock — `tick()` only moves the local `now` the direct-construction
+       cases use, so it would leave all three createdAt values in the same
+       millisecond and make the expected order depend on random ids. Wait for
+       the clock instead. */
+    await new Promise(resolve => setTimeout(resolve, 5))
   }
+  const titles = made.map(item => item.createdAt)
+  assert.equal(new Set(titles).size, 3, 'the three whispers must carry distinct timestamps')
   const listed = await kit.call('/dsh-assistant/api/whispers')
   assert.equal(listed.status, 200)
   assert.equal(listed.body.ok, true)

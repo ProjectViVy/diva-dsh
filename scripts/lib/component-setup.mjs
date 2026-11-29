@@ -118,7 +118,6 @@ export function componentPackages(root) {
     ['dsh-local-voice', join(root, 'plugins', 'voice')],
     ['dsh-local-asr', join(root, 'plugins', 'asr')],
     ['dsh-see-now', join(root, 'plugins', 'dsh-see-now')],
-    ['dsh-live2d', join(root, 'plugins', 'dsh-live2d')],
     ['dsh-mempalace', join(root, 'plugins', 'dsh-mempalace')],
     ['dsh-continual-harness', join(root, 'plugins', 'dsh-continual-harness')],
     ['dsh-evolution', join(root, 'plugins', 'dsh-evolution')],
