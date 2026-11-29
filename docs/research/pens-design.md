@@ -690,6 +690,13 @@ zod schema（一份）
 
 ## 18. 参考
 
+> **2026-11-19 修正**：传输选型与本稿结论 7 有更新——**跨进程用 MCP，同进程用 DSH 原生工具定义**。
+> 见 [`pen-two-channel-standard.md`](pen-two-channel-standard.md)：它记录了两条渠道的分界（进程边界）、
+> 内部渠道拿得到的四样能力（卡片呈现 / 作用域裁剪 / 条件启用 / 惰性定义）与外部渠道的确定缺口，
+> 以及原稿的租约、作业、时钟在内部渠道上如何退化为 DSH 自带的 `ScopeKey`、`jobs`、`schedule`。
+> 本稿其余内容（五族适配器、D0–D3、观察压缩、桌面壳）不受影响。
+
+
 | 来源 | 用途 |
 | --- | --- |
 | [`workbench-landscape.md`](workbench-landscape.md) §4.6 / §10 | MCP token 实测（32/8902、57/26801）、无记忆三推论、暴露权归属 |

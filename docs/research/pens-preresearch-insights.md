@@ -15,7 +15,8 @@
 | I-2 | **视图层已被证明，能力层没被证明**：`SetParent`+静态服务能嵌窗口，但没人管「谁在用、能干什么、出错怎么办」 | PENS 只做能力层与状态，**不做视图** |
 | I-3 | 有 API 的应用**已经被 MCP 覆盖**（Blender 32 工具、CUA 57、ComfyUI 39、剪映 8） | 适配器族的价值不在「再写一个 MCP」，而在**无 API 的应用**（模拟器/像素/UIA/游戏协议）→ 设计 §4 要重排 |
 | I-4 | 这一层的**第一成本是 token**，不是延迟：全开 52.4k/轮，按需降到 ~9k | 「逐项开关」是最便宜的入口；观察压缩比适配器数量更重要 |
-| I-5 | **生态里没人做过租约过期与抢占**：DSH 有 owner 围栏但无 TTL，Grok 无租约，Alife 的占用标记连 owner 都没有 | PENS 的差异化就在这八字段，**这是空白，不是抄写** |
+| I-5 | ~~**生态里没人做过租约过期与抢占**~~ **（2026-11-19 已过时，见下方注）**：DSH 有 owner 围栏但无 TTL，Grok 无租约，Alife 的占用标记连 owner 都没有 | PENS 的差异化就在这八字段。**但这条判断已被 MSP 推翻**：MSP（Model Sensing Protocol）的租约 = 文件声明 + 10s 续租 + 30s 过期 + 30s 轮询兜底，`msp/task` 六状态机标注 ✅ Implemented。详见 [`pen-two-channel-standard.md`](pen-two-channel-standard.md) §5 |
+| I-5′ | **租约与 task 语义不再是空白，但「带认证的租约」仍是**：MSP 参考实现「no authentication or authorization code at all」、`grants` 🔵 planned | PENS 仍可在「权限四级 + 审计」这一层差异化，但不能再把「租约」本身当卖点 |
 | I-6 | 宿主契约**不由我们定**：命名、超时、指令上限、图像通道都被 MCP 桥写死，且 **MCP task 扩展未实现** | PENS 必须自带 job，不能借 MCP 原语 |
 | I-7 | **「公开副本 ≠ 文档」是常态**：假配置（MCP 面板写不进去）、死 UI（本地模型只有注释）、热重载自相矛盾 | 预研纪律：任何「现成参照」必须实机验，「有面板」不等于「能跑」 |
 | I-8 | 本仓已有三个外部进程，**各造各的轮子**（HTTP+token / stdio 子进程 / ffmpeg 安装器） | PENS 的进程模型应被本仓复用——**本仓是 PENS 的第一个 consumer，不是旁观者** |
