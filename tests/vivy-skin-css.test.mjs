@@ -72,18 +72,43 @@ function blockOf(source, selector) {
    on, and the rail must never be inferred from a member row's box — a shut group
    hides its members, and a hidden row measures 0px like the rail does. */
 test('the groups key their layout off the attributes the script writes', () => {
-  assert.match(blockOf(css, '[data-diva-rail="true"] > .diva-core-head'), /display:\s*none/)
+  // The rail keeps the header and drops the caption: the folder is the group's
+  // only presence in a 36px column, so hiding the header — which is what the
+  // first version did — leaves the members as an unlabelled wall of glyphs.
+  const railHead = blockOf(css, '[data-diva-rail="true"] > .diva-core-head')
+  assert.doesNotMatch(railHead, /display:\s*none/)
+  assert.match(railHead, /display:\s*flex/)
+  // The caption and the wide disclosure are what the folder cannot afford.
+  assert.match(blockOf(css, '[data-diva-rail="true"] > .diva-core-head .diva-core-label'), /display:\s*none/)
+  assert.match(blockOf(css, '[data-diva-rail="true"] > .diva-core-head .diva-core-chevron'), /display:\s*none/)
+  // The members are behind the card in the rail, so the column is folders and
+  // resident rows only.
+  assert.match(blockOf(css, '[data-diva-rail="true"] > .diva-core-row'), /display:\s*none/)
   // The indent tracks the shell's row padding through a subtraction, because
   // the row button inside the wrapper already spends one of them.
   assert.match(blockOf(css, '[data-diva-rail="false"] > .diva-core-row'), /padding-left:\s*calc\(22px - var\(--dsh-sidebar-row-padding, 12px\)\)/)
   assert.match(blockOf(css, '[data-diva-rail="false"][data-diva-core="collapsed"] > .diva-core-row[data-diva-group="core"]'), /display:\s*none/)
   assert.match(blockOf(css, '[data-diva-rail="false"][data-diva-tools="collapsed"] > .diva-core-row[data-diva-group="tools"]'), /display:\s*none/)
-  // The members take the rail's own geometry from the shell, so no rail rule
-  // may touch a member row at all.
-  const rowRules = selectorsOf(css).filter((selector) => selector.includes('[data-diva-rail="true"]'))
-  for (const selector of rowRules) {
-    assert.ok(!selector.includes('.diva-core-row'), `rail rule must not restyle members: ${selector}`)
-  }
+})
+
+/* The rail's card. It is a surface of ours appended to <body> — the sidebar
+   clips its own overflow — so it must carry the shell's floating-surface
+   language (overlay fill, panel elevation, a focus ring on its items) rather
+   than a second, invented one, and it must stay under the shell's own menus
+   (z-index 1100) so a dropdown opened from it is never covered. */
+test('the rail card is a shell surface, not a second floating language', () => {
+  const pop = blockOf(css, '.diva-core-pop')
+  assert.match(pop, /position:\s*fixed/)
+  assert.match(pop, /background:\s*var\(--dsw-alias-bg-overlay\)/)
+  assert.match(pop, /box-shadow:\s*var\(--dsw-elevation-prominent\)/)
+  const z = /z-index:\s*(\d+)/.exec(pop)
+  assert.notStrictEqual(z, null, 'the card declares no stacking level')
+  assert.ok(Number(z[1]) < 1100, 'the card would cover the shell\'s own menus and toasts')
+  // Its items are panel rows: the same focus ring the shell draws, so the card
+  // never costs a keyboard reader the indicator.
+  assert.match(blockOf(css, '.diva-core-pop-item:focus-visible'), /--dsw-focus-ring-width/)
+  // A card that can outgrow the window has to scroll rather than be cut off.
+  assert.match(pop, /overflow-y:\s*auto/)
 })
 
 test('each group shuts only its own members', () => {
@@ -106,9 +131,18 @@ test('the groups survive every skin, not only the one they are named after', () 
     '.diva-core-head:focus-visible',
     '.diva-core-chevron',
     '[data-diva-rail="true"] > .diva-core-head',
+    '[data-diva-rail="true"] > .diva-core-row',
+    '[data-diva-rail="true"] > .diva-core-head[data-diva-open="true"]',
+    '[data-diva-rail="true"] > .diva-core-head[data-diva-active="true"]',
     '[data-diva-rail="false"] > .diva-core-row',
     '[data-diva-rail="false"][data-diva-core="collapsed"] > .diva-core-row[data-diva-group="core"]',
     '[data-diva-rail="false"][data-diva-tools="collapsed"] > .diva-core-row[data-diva-group="tools"]',
+    '.diva-core-pop',
+    '.diva-core-pop-head',
+    '.diva-core-pop-item',
+    '.diva-core-pop-item:focus-visible',
+    '.diva-core-pop-item[aria-current="page"]',
+    '.diva-core-pop-label',
   ]) {
     assert.doesNotMatch(selector, /data-dsh-skin/, `state rule must be skin-independent: ${selector}`)
     assert.doesNotMatch(blockOf(css, selector), /var\(--diva-/, `rule uses a diva-only token: ${selector}`)

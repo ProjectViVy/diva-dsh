@@ -21,7 +21,12 @@ const settingsEntry = `    function apply(ctx) {
 const panelShellCss = [
   '.surfcore-panel{box-sizing:border-box;height:100%;display:flex;overflow:hidden}',
   '.surfcore-panel .qbw-app{flex:1;min-width:0;width:100%;max-width:none;margin:0;display:flex;flex-direction:column;overflow:hidden;border:none;border-radius:0;background:var(--dsw-alias-bg-base,#fff);box-shadow:none}',
-  '.surfcore-panel .qbw-head{flex:none;padding:16px 22px 13px}',
+  // The pinned client bakes a Fluorite blue→pink wash into `.qbw-head`. That
+  // literal cannot know which skin is active, so it left a cold blue band on
+  // the warm-paper `diva` skin (and on every other palette alike). Re-derive it
+  // from the shell's brand token instead: the wash then follows whatever skin
+  // is selected, and no skin gets an off-palette strip.
+  '.surfcore-panel .qbw-head{flex:none;padding:16px 22px 13px;background:linear-gradient(135deg,color-mix(in srgb,var(--dsw-alias-brand-primary,#2f6fed) 10%,transparent),color-mix(in srgb,var(--dsw-alias-brand-primary,#2f6fed) 6%,transparent) 58%,transparent)}',
   '.surfcore-panel .qbw-tabs{flex:none;padding:6px 16px 0;overscroll-behavior-x:contain;scrollbar-width:none}',
   '.surfcore-panel .qbw-tabs::-webkit-scrollbar{display:none}',
   '.surfcore-panel .qbw-body{flex:1;min-height:0;max-height:none;overflow:auto;padding:16px 22px 22px;overscroll-behavior:contain;scrollbar-gutter:stable}',
