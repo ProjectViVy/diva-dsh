@@ -199,9 +199,17 @@ async function start() {
     // 新插件进了 componentPackages()，已经装好的 profile 不会自己长出来；
     // 少了就当场说清缺哪个、跑哪条命令，别让人对着 404 猜（2026-11-25 E7 就是这么踩的）。
     try {
-      const { missing } = inspectComponents(profileDir(), componentPackages(ROOT))
+      const { missing, stale } = inspectComponents(profileDir(), componentPackages(ROOT), { complete: true })
       if (missing.length > 0) {
         console.error(`Profile ${PROFILE} is missing ${missing.map(([name]) => name).join(', ')}; stop the panel and run "node scripts/setup-components.mjs" (or "npm run setup") to register them.`)
+      }
+      /* The other direction, which used to be silent: a retired component keeps
+         its dependency and bundle entry, so every start logged
+         `skipping profile bundle "<name>"` with no hint that the fix is to
+         unregister it. Say what to do instead of letting it look like a load
+         failure. */
+      if (stale.length > 0) {
+        console.error(`Profile ${PROFILE} still registers ${stale.map(([name]) => name).join(', ')}, which nothing declares any more; stop the panel and run "node scripts/setup-components.mjs" to prune them.`)
       }
     } catch (error) {
       console.error(`Profile component check failed: ${error.message}; run "npm run setup" if a plugin seems to be missing.`)

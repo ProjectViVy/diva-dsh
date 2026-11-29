@@ -78,8 +78,22 @@ export function relocateProfileDependencies(root, profileName) {
   return resume()
 }
 
-/** Inspect a profile without rewriting its existing dependencies or other bundles. */
-export function inspectComponents(profile, packages) {
+/**
+ * Inspect a profile without rewriting its existing dependencies or other bundles.
+ *
+ * `missing` answers "what does the repo declare that the profile lacks". The
+ * converse matters just as much once a component is retired: the profile keeps
+ * its dependency, its bundle entry and its node_modules link forever, and every
+ * start logs `skipping profile bundle "<name>"` because the target directory is
+ * gone. `stale` reports those, but only when the caller passes the complete set
+ * — a caller inspecting a subset (third-party, user plugins) would otherwise
+ * see every other component as stale.
+ *
+ * @param profile Absolute profile directory.
+ * @param packages Pairs of [package name, target directory].
+ * @param options.complete Set true only when `packages` is the whole registry.
+ */
+export function inspectComponents(profile, packages, { complete = false } = {}) {
   const manifest = JSON.parse(readFileSync(join(profile, 'package.json'), 'utf8'))
   const bundles = manifest.dsh?.profile?.bundles ?? []
   const missing = []
@@ -96,7 +110,54 @@ export function inspectComponents(profile, packages) {
     }
     if (!linked || !manifest.dependencies?.[name] || !bundles.includes(name)) missing.push([name, target])
   }
-  return { missing }
+  const stale = complete ? staleComponents(profile, manifest, new Set(packages.map(([name]) => name))) : []
+  return { missing, stale }
+}
+
+/**
+ * Components the profile still registers although nothing declares them.
+ *
+ * Only project-owned packages count: `@deepseek-ai/*` and `surfcore*` come from
+ * the launcher itself, and the third-party set is registered by its own setup,
+ * so neither is this registry's business.
+ *
+ * @returns Pairs of [package name, reason] for a caller to report or prune.
+ */
+function staleComponents(profile, manifest, expected) {
+  const stale = []
+  for (const name of Object.keys(manifest.dependencies ?? {})) {
+    if (expected.has(name) || name.startsWith('@') || name.startsWith('surfcore')) continue
+    let linked = false
+    try { linked = existsSync(join(profile, 'node_modules', name)) } catch { linked = false }
+    /* A dependency whose target is gone is the case that produces the startup
+       warning, and is the one worth acting on. A dependency that still resolves
+       is registered on purpose by a setup this call knows nothing about. */
+    if (!linked) stale.push([name, 'target is gone'])
+  }
+  return stale
+}
+
+/**
+ * Drop retired components' bundle entries from a profile manifest.
+ *
+ * `dsh plugin remove` forwards to pnpm, which owns the dependency, the lockfile
+ * and the node_modules link but knows nothing about `dsh.profile.bundles`. Left
+ * alone that entry is what keeps the startup warning alive, so it is removed
+ * here, in place, after the dependency is gone.
+ *
+ * @returns Names actually dropped.
+ */
+export function pruneProfileBundles(profile, names) {
+  const file = join(profile, 'package.json')
+  const manifest = JSON.parse(readFileSync(file, 'utf8'))
+  const bundles = manifest.dsh?.profile?.bundles
+  if (!Array.isArray(bundles)) return []
+  const drop = new Set(names)
+  const kept = bundles.filter(name => !drop.has(name))
+  if (kept.length === bundles.length) return []
+  manifest.dsh.profile.bundles = kept
+  writeFileSync(file, `${JSON.stringify(manifest, null, 2)}\n`)
+  return bundles.filter(name => drop.has(name))
 }
 
 export function componentMigrationReady(root) {

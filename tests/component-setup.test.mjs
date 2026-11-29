@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, 
 import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import * as componentSetup from '../scripts/lib/component-setup.mjs'
-const { inspectComponents, componentCutoverReady, componentMigrationReady } = componentSetup
+const { inspectComponents, componentCutoverReady, componentMigrationReady, pruneProfileBundles } = componentSetup
 
 test('default registration includes every local plugin bundle', () => {
   const root = resolve('.')
@@ -43,6 +43,39 @@ test('component registration is idempotent and refuses to replace unrelated depe
   assert.equal(componentCutoverReady(root, profile, packages), false)
   symlinkSync(memory, join(profile, 'node_modules', 'dsh-local-voice'), process.platform === 'win32' ? 'junction' : 'dir')
   assert.throws(() => inspectComponents(profile, packages), /points elsewhere/i)
+})
+
+/* Registering is only half of convergence. A retired component keeps its
+   dependency and its bundle entry, and every start logs
+   `skipping profile bundle "<name>"`. This is the guard that notices. */
+test('a retired component is reported as stale only when the caller asks about the whole registry', t => {
+  const base = resolve('.artifacts/test-tmp'); mkdirSync(base, { recursive: true })
+  const root = mkdtempSync(join(base, 'stale-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const profile = join(root, 'profile'); const kept = join(root, 'kept'); const retired = join(root, 'retired')
+  mkdirSync(join(profile, 'node_modules'), { recursive: true }); mkdirSync(kept)
+  /* `retired` is declared in the profile but its directory is already gone —
+     exactly what removing a submodule leaves behind. */
+  writeFileSync(join(profile, 'package.json'), JSON.stringify({
+    dependencies: { 'dsh-kept': 'link:kept', 'dsh-retired': 'link:retired', '@deepseek-ai/dsh-base': '0.2.2-rc.5', surfcore: 'link:sc' },
+    dsh: { profile: { bundles: ['dsh-kept', 'dsh-retired'] } },
+  }))
+  symlinkSync(kept, join(profile, 'node_modules', 'dsh-kept'), process.platform === 'win32' ? 'junction' : 'dir')
+
+  const whole = inspectComponents(profile, [['dsh-kept', kept]], { complete: true })
+  assert.deepEqual(whole.missing, [], 'the live component is registered')
+  assert.deepEqual(whole.stale, [['dsh-retired', 'target is gone']], 'the retired one is named')
+
+  /* A caller inspecting a subset must not see every other component as stale. */
+  assert.deepEqual(inspectComponents(profile, [['dsh-kept', kept]]).stale, [])
+
+  /* The bundle entry is what keeps the startup warning alive, so pruning has to
+     touch it — pnpm owns the dependency but has never heard of this list. */
+  assert.deepEqual(pruneProfileBundles(profile, ['dsh-retired']), ['dsh-retired'])
+  const after = JSON.parse(readFileSync(join(profile, 'package.json'), 'utf8'))
+  assert.deepEqual(after.dsh.profile.bundles, ['dsh-kept'])
+  assert.deepEqual(after.dependencies['dsh-kept'], 'link:kept', 'other dependencies are untouched')
+  assert.deepEqual(pruneProfileBundles(profile, ['dsh-retired']), [], 'pruning twice is a no-op')
 })
 
 test('moving a project rewrites only its own pinned profile links and matching lock specifiers', t => {
