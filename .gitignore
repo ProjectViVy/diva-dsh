@@ -8,6 +8,10 @@ reference/
 .oil-ui/
 .superpowers/
 docs/superpowers/
+# Same class as .artifacts/: measurement screenshots and probe reports.
+# `artifacts/` (no dot) was never ignored, so 66 probe files sat untracked.
+artifacts/
+*.tmp.mjs
 
 # 本地备份包
 *.tgz
