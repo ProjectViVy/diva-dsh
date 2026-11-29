@@ -62,3 +62,35 @@
 1. 主人 `npm run stop && npm start`，让 3082 载入本轮代码；Ctrl+F5 后确认侧栏 `相遇` 已退场、无死 bundle 告警。
 2. PENS 的 `apps/stage-app` 仍是 39 文件旧快照——要同步本轮这 5819 行，需另做一次快照更新（本轮口径是只移除接线）。
 3. `dsh-vivy-studio` 的 `feat/sidebar-panel-entry-on-upstream` 分支该不该合回 main，待主人定。
+
+## 追加：子模块层收敛（2026-11-29 09:4x–09:5x）
+
+主人口径：「卡点1以当前你的为准，卡点2 dsh-vivy-studio 以当前分支为准。总之就是以当前运行节点为准。」
+
+| 子仓 | 前 → 后 | 内容 |
+| --- | --- | --- |
+| `dsh-daily` | `cadd9dc..a0716d7` | 2 个新修复 + 2 个既有未推提交（macOS 作用域解析、rc.5 凭据形状） |
+| `plugins/_shared` | `bf620be..a4af26b` | 非 JSON 二进制通道 `rawResponse` / `callComponentRaw` |
+| `plugins/memory` | `33c9d03..f0c25c7` | 皮肤修复 + 群记忆互通圈 |
+| `plugins/dsh-see-now` | `2070f77..6e6d550` | 皮肤修复 |
+| `plugins/dsh-mempalace` | `0729a0f..b43ddfe` | 皮肤修复 |
+| `plugins/dsh-laputa` | `3a02a5a..2e7f94b` | 皮肤修复 + `dsh-home-paths` rc.3 |
+| `plugins/dsh-evolution` | `8a5d763..7b10a56` | 皮肤修复 + 失败计划检查留痕 |
+| `plugins/dsh-actmem-recap` | `42d139a..4e4c6a1` | 临时记忆卡账本 |
+| `plugins/dsh-continual-harness` | `a497b74..f75fba7` | rc.5 session/tool API 适配 + `dsh-home-paths` rc.3 |
+| 根仓 | `b3f2a2c..4cea974` | 9 个 gitlink 指针更新 |
+
+全部纯快进，无强推。26 个子模块工作树现全干净。
+
+### 6 个「与 origin/main 不一致」都是有意为之
+
+| 子模块 | 实情 |
+| --- | --- |
+| `deepseek-harness` | 钉在 `dsh-v0.2.2-rc.5` tag；上游只读，无 `origin/main` |
+| `plugins/surfcore` | `7dc3888` 已推 `feat/surfcore-fork-wip-20261117`；**未改 fork main** 是既定策略（`TODOLIST:537` 有记录） |
+| `plugins/dsh-vivy-studio` | 按主人决定留在 `feat/sidebar-panel-entry-on-upstream` |
+| `third-party/{dsh-context,dsh-oil-ui,genui}` | 按 `third-party/pins.json` 的 tag 钉死 |
+
+### 遗留
+
+`dsh-continual-harness` 的 `plugin.spec.ts` 仍有 4 例红：「没有 Evolution 时要 fail-closed」那组拿到 `Dream request skipped: in_progress`，而断言期望 summary 点名 `DSH_HOME`。基线是 23 红，本轮适配后 4 红。这属于 `coordinator.ts` 的行为问题，不是 fixture 缺陷，未在本轮深究。

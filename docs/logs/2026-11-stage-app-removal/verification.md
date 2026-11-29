@@ -94,3 +94,54 @@ git push origin main → 6a96e26..bce4db3
 - PENS 的 `apps/stage-app` 仍是 39 文件旧快照，**不含**本轮这 5819 行。
 - 舞台在 PENS 下从未启动（缺 Cubism Core 与模型）。
 - 深色皮肤下 `相遇` 移除后的侧栏观感。
+
+## 7. 子模块层收敛（追加）
+
+### 推送前逐个确认可快进
+
+9 个待提交子仓全部检查 `git merge-base --is-ancestor origin/main HEAD` → 全部 `yes`，即纯快进，无冲突风险。
+
+### 各仓测试（推送前跑）
+
+| 仓 | 结果 |
+| --- | --- |
+| `dsh-daily` | `node --test tests/daily-*.test.mjs` → 147 项 / 143 过 / **0 失败** |
+| `plugins/memory` | `tests/memory-*.test.mjs` → **326 / 326** |
+| `plugins/dsh-laputa` | `tests/laputa-*.test.mjs` → **31 / 31** |
+| `plugins/dsh-evolution` | `tests/evolution.test.mjs` → **16 / 16** |
+| `plugins/dsh-actmem-recap` | `tests/actmem-recap.test.mjs` → **34 / 34** |
+| `plugins/dsh-continual-harness` | `npx vitest run` → 685 / 689（4 红，见下） |
+
+### 根仓全量（gitlink 更新后）
+
+```
+npm test → 1765 项 / 1758 过 / 0 失败 / 7 跳过
+```
+
+与更新前完全一致，说明 9 个指针的移动没有引入集成回归。
+
+### `continual-harness` 那 4 个红的取证
+
+| 步骤 | 结果 |
+| --- | --- |
+| 应用改动后 | **685 / 689**，4 红 |
+| `git stash` 回基线 | **3 / 26**，同文件 23 红 |
+| 结论 | 改动是大幅改善（23 红 → 4 红），不是引入 |
+
+失败断言原文：
+
+```
+AssertionError: expected 'Dream request skipped: in_progress' to contain 'DSH_HOME'
+  at tests/plugin.spec.ts:781:26
+```
+
+这 4 例是 `it.each` 的同一个动作用四组参数跑。期望 summary 点名 `DSH_HOME`（控制面缺失），实际返回 `skipped: in_progress`（请求被当成已跳过）。属 `coordinator.ts` 的行为问题，本轮按「以当前运行节点为准」不动它，已在提交信息与 TODOLIST 里留档。
+
+### 最终一致性核对
+
+```
+根仓 local / diva / origin  →  4cea974   （双向 0 0）
+26 个子模块工作树          →  全部干净
+与各自 origin/main 一致    →  20 个
+不一致                     →  6 个，全部有意为之（见 release.md 表）
+```
