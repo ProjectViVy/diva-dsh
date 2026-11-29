@@ -13,6 +13,7 @@
     "superagent-voice-closeout.patch",
     "superagent-persona.patch",
     "superagent-worker-today.patch",
-    "superagent-genui.patch"
+    "superagent-genui.patch",
+    "superagent-schedule-failure.patch"
   ]
 }
