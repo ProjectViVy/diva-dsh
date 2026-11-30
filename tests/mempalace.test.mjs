@@ -211,7 +211,7 @@ test('manual memory and diary write surfaces are retired', () => {
   assert.doesNotMatch(clientSource, /diary\.write|diaryWrite|写一条日记|writeDiary/)
   assert.doesNotMatch(serviceSource, /saveMemory|deleteMemory|diaryWrite/)
   assert.match(httpSource, /'\/diary' && req.method === 'GET'/)
-  assert.match(toolsSource, /name: 'memory_diary_read'/)
+  assert.match(toolsSource, /name: 'memory_diary'/)
   assert.match(storeSource, /async store\(/)
   assert.match(storeSource, /async diaryWrite\(/)
   assert.match(storeSource, /\n  delete\(id\) \{/)
@@ -230,9 +230,7 @@ test('tools expose complete schemas and validate missing arguments', async () =>
   }
   const definitions = createTools(service)
   assert.deepEqual(definitions.map(definition => definition.name), [
-    'memory_search', 'memory_recall', 'memory_status', 'memory_graph', 'memory_tunnel',
-    'knowledge_add', 'knowledge_query', 'knowledge_status', 'memory_list_rooms', 'memory_taxonomy',
-    'memory_check_duplicate', 'knowledge_invalidate', 'knowledge_timeline', 'memory_diary_read',
+    'memory_search', 'memory_browse', 'memory_fact', 'memory_diary',
   ])
   for (const tool of definitions) {
     assert.equal(tool.parameters.type, 'object')
@@ -251,10 +249,15 @@ test('tools expose complete schemas and validate missing arguments', async () =>
     )
   }
   const search = definitions.find(tool => tool.name === 'memory_search')
+  // `action` 是必填的：缺它、或给了未知值，都必须报错而不是静默成功。
   await assert.rejects(search.execute({}, {}), /INVALID_ARGS/)
-  const found = await search.execute({ query: 'anything' }, {})
+  await assert.rejects(search.execute({ action: 'nope' }, {}), /INVALID_ARGS.*unknown action/)
+  // search 缺 query 也要报错。
+  await assert.rejects(search.execute({ action: 'search' }, {}), /INVALID_ARGS/)
+  const found = await search.execute({ action: 'search', query: 'anything' }, {})
   assert.equal(found.text.includes('No memories found'), true)
-  assert.deepEqual(found.data, { mode: 'semantic', count: 0 })
+  assert.equal(found.data.action, 'search')
+  assert.deepEqual([found.data.mode, found.data.count], ['semantic', 0])
 })
 
 test('memory store round trip covers search, pagination, duplicates and wake-up', { skip: !nativeReady && 'native mempalace dependencies are not installed' }, async t => {
@@ -712,5 +715,89 @@ test('explicit warmup is bounded by the configured load timeout', async () => {
     assert.equal(service.status().embedding, 'error')
   } finally {
     await service.dispose()
+  }
+})
+
+// ── DV-MEM-006：14 个记忆工具合并为 4 个（action 分派）──────────────────────
+// 目标不是省 token，而是消掉「14 个长得很像的工具」之间的选择歧义。
+// 这组测试钉死：每个 action 都真的分派到对应的 service 方法，
+// 且未知 action 一律报错（不静默成功）。
+
+test('memory_browse dispatches every action to its own service call', async () => {
+  const calls = []
+  const service = {
+    getSessionProject: () => 'demo',
+    statusSnapshot: async () => { calls.push('statusSnapshot'); return { state: 'ready', stats: { total: 3, storageSizeKb: 1, sessions: 1, projects: {} }, store: {}, models: { embedding: 'x' }, fts: { enabled: true }, config: {} } },
+    taxonomy: async () => { calls.push('taxonomy'); return [] },
+    rooms: async () => { calls.push('rooms'); return [] },
+    palace: async () => { calls.push('palace'); return { nodes: [], edges: [] } },
+    tunnel: async () => { calls.push('tunnel'); return [] },
+    checkDuplicate: async () => { calls.push('checkDuplicate'); return { isDuplicate: false } },
+    knowledgeStats: async () => ({ entityCount: 0, tripleCount: 0, activeTriples: 0 }),
+  }
+  const browse = createTools(service).find(tool => tool.name === 'memory_browse')
+  await browse.execute({ action: 'status' }, {})
+  await browse.execute({ action: 'taxonomy' }, {})
+  await browse.execute({ action: 'rooms' }, {})
+  await browse.execute({ action: 'graph' }, {})
+  await browse.execute({ action: 'tunnel', topic: 't', project_a: 'a', project_b: 'b' }, {})
+  await browse.execute({ action: 'duplicate', content: 'x' }, {})
+  // status 内部也会读一次 palace()（用于统计隧道数），所以 palace 出现两次。
+  assert.deepEqual(calls, ['statusSnapshot', 'palace', 'taxonomy', 'rooms', 'palace', 'tunnel', 'checkDuplicate'])
+})
+
+test('memory_fact dispatches every action and never swallows an unknown one', async () => {
+  const calls = []
+  const service = {
+    addTriple: async () => { calls.push('addTriple'); return { id: 1, revision: 1 } },
+    queryEntity: async () => { calls.push('queryEntity'); return { entity: { name: 'Alice', type: 'person' }, facts: [] } },
+    invalidateFact: async () => { calls.push('invalidateFact'); return { id: 2, revision: 2 } },
+    timeline: async () => { calls.push('timeline'); return [] },
+    knowledgeStats: async () => { calls.push('knowledgeStats'); return { entityCount: 0, tripleCount: 0, activeTriples: 0, entityTypes: {}, predicates: {} } },
+  }
+  const fact = createTools(service).find(tool => tool.name === 'memory_fact')
+  await fact.execute({ action: 'add', subject: 'a', predicate: 'b', object: 'c' }, {})
+  await fact.execute({ action: 'query', entity: 'Alice' }, {})
+  await fact.execute({ action: 'invalidate', subject: 'a', predicate: 'b', object: 'c' }, {})
+  await fact.execute({ action: 'timeline' }, {})
+  await fact.execute({ action: 'status' }, {})
+  assert.deepEqual(calls, ['addTriple', 'queryEntity', 'invalidateFact', 'timeline', 'knowledgeStats'])
+
+  // 未知 action 必须报错，且带上可用候选——静默成功会让模型以为写成功了。
+  await assert.rejects(fact.execute({ action: 'delete' }, {}), /unknown action "delete".*add, query, invalidate, timeline, status/)
+  await assert.rejects(
+    createTools(service).find(tool => tool.name === 'memory_browse').execute({ action: 'memory_recall' }, {}),
+    /unknown action "memory_recall"/,
+    'old tool names must not be accepted as actions',
+  )
+})
+
+test('the merged surface keeps every capability the retired tools had', () => {
+  const service = {
+    getSessionProject: () => 'demo',
+    search: async () => ({ mode: 'semantic', results: [] }),
+    recall: async () => ({ results: [] }),
+    statusSnapshot: async () => ({ state: 'ready', stats: { total: 0, storageSizeKb: 0, sessions: 0, projects: {} }, store: {}, models: {}, fts: {}, config: {} }),
+    taxonomy: async () => [], rooms: async () => [], palace: async () => ({ nodes: [], edges: [] }),
+    tunnel: async () => [], checkDuplicate: async () => ({ isDuplicate: false }),
+    addTriple: async () => ({ id: 1, revision: 1 }),
+    queryEntity: async () => ({ entity: null, facts: [] }),
+    invalidateFact: async () => ({ id: 1, revision: 2 }),
+    timeline: async () => [],
+    knowledgeStats: async () => ({ entityCount: 0, tripleCount: 0, activeTriples: 0, entityTypes: {}, predicates: {} }),
+    diaryRead: async () => [],
+  }
+  const defs = createTools(service)
+  const actions = new Set(defs.flatMap(tool => tool.parameters.properties?.action?.enum ?? []))
+  // 老 14 个工具对应的能力，一个都不能丢。
+  for (const capability of ['search', 'recall', 'status', 'taxonomy', 'rooms', 'graph',
+    'tunnel', 'duplicate', 'add', 'query', 'invalidate', 'timeline']) {
+    assert.ok(actions.has(capability), `capability "${capability}" disappeared in the merge`)
+  }
+  // 老工具名不得再作为工具出现。
+  for (const retired of ['memory_recall', 'memory_graph', 'memory_tunnel', 'memory_taxonomy',
+    'memory_list_rooms', 'memory_check_duplicate', 'knowledge_add', 'knowledge_query',
+    'knowledge_status', 'knowledge_invalidate', 'knowledge_timeline', 'memory_diary_read']) {
+    assert.ok(!defs.some(tool => tool.name === retired), `${retired} should be merged, not kept`)
   }
 })

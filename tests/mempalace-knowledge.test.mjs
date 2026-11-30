@@ -223,12 +223,11 @@ test('service writes entities, triples and invalidations through one ledger', { 
 test('knowledge tools write through the ledger and report the revision', { skip: !nativeReady && 'native mempalace dependencies are not installed' }, async t => {
   const service = await openService(t)
   const definitions = createTools(service)
-  const add = definitions.find(tool => tool.name === 'knowledge_add')
-  const invalidate = definitions.find(tool => tool.name === 'knowledge_invalidate')
-  const added = await add.execute({ subject: 'Alice', predicate: 'likes', object: 'tea', project: 'persona:vivy:soul' }, {})
+  const fact = definitions.find(tool => tool.name === 'memory_fact')
+  const added = await fact.execute({ action: 'add', subject: 'Alice', predicate: 'likes', object: 'tea', project: 'persona:vivy:soul' }, {})
   assert.match(added.text, /r1\b/)
   assert.equal(added.data.revision, 1)
-  const ended = await invalidate.execute({ subject: 'Alice', predicate: 'likes', object: 'tea' }, {})
+  const ended = await fact.execute({ action: 'invalidate', subject: 'Alice', predicate: 'likes', object: 'tea' }, {})
   assert.match(ended.text, /r2\b/)
   assert.equal(ended.data.revision, 2)
 

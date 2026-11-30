@@ -8,6 +8,53 @@
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
+- [ ] **DV-MEM-008 recap 契约加 facts[]：卡装事实，不装流水账** `sev-P2`
+  状态: waiting-user（代码、测试完成；**需重启 3082 载入新代码**）｜ owner: lead ｜ 开始: 2026-11-30 09:5x ｜ 完成: 2026-11-30 10:1x ｜ Scope: plugins/dsh-actmem-recap/src/{parse.mjs,prompt.mjs,index.mjs,remember.mjs}、plugins/dsh-actmem-recap/{cordis.patch.yml,README.md}、tests/{actmem-recap-facts,actmem-recap}.test.mjs、docs/logs/2026-11-memory-card-context/v0.7.0-recap-facts/
+  目标：主人 2026-11-30「你说 recap 带一个 facts，啥意思」（追问后认可）。
+  容量矛盾（实测）：单条摘要 ≈236 字 × `recent` 板块 8 位 = 1888 字，注入预算 2200 只剩 312 字——**摘要与 facts 都进卡则 facts 无处安放**。决策 **D-a**：摘要不再进卡（仍写 `recaps.jsonl` + MemPalace，`/recap last` 照旧可看），卡只收 facts。卡的定义是「记得的事」，不是「工作日志」。
+  已做：①`parse.mjs` 加 `facts` 契约 + `normalizeFact()`（text/importance/source_turn 校验）；②`prompt.mjs` 加整段防编造说明；③`remember.mjs` 加 `rememberFacts()`/`factTitle()`，逐条写卡带 `session:` 锚点；④`index.mjs` facts 逐条进卡、`writeSummaries=false` 时摘要跳过；⑤配置 `card.writeSummaries/maxFacts/factImportance` + 校验。
+  **防编造主闸门**：`source_turn` 必填——给不出「来自第几轮用户原话」的 fact 直接丢弃（与 DV-MEM-003 的会话锚点是一条思路的两端：一条管写到哪个会话，一条管来自哪一轮）。宽容原则：坏一条丢一条，绝不让整份简报失败。
+  验证：`npm test` **1828 项 1821 过 0 失败 7 跳过**（上一轮 1816/1809，+12 用例）；`actmem-recap-facts` 12/12，含两条真组件 IPC + 真记忆服务端到端（模板：两条 fact → 两条独立记录、带锚点、幂等跳过）。
+  改到的旧测试均为预期内契约变更：`parseRecap` 返回形状补 `facts: []`；三条验「摘要写卡」的用例**显式**打开 `writeSummaries: true`（路径仍存在，只是不再默认走，不是放宽断言）。
+  得记的坑：`registerMemoryInternal()` **返回的是清理函数不是请求处理器**，它把 handler 交给 `ctx.webServer.register`；写测试要自己接住。失败现象是 `memory component is unavailable`，很迷惑。
+  下一步：重启 → 按 acceptance.md 验 A（摘要不再进卡）、B（facts 带 `session:` 锚点与轮次标题）、E（注入卡里流水账是否让位给事实）。
+  未验证：真机无新 recap 故无真实 facts；**模型可能编造「有轮次号但不真来自那轮」的事实**——提示词拦不住，需抽查，这是本设计的剩余风险。
+  日志：docs/logs/2026-11-memory-card-context/v0.7.0-recap-facts/
+
+- [ ] **DV-MEM-007 记忆卡工具 + 常驻提案（自建 pending，不碰进化链路）** `sev-P1`
+  状态: waiting-user（代码、测试完成；**需重启 3082 载入新代码**）｜ owner: lead ｜ 开始: 2026-11-30 07:5x ｜ 完成: 2026-11-30 08:0x ｜ Scope: plugins/memory/src/{pending-pins.mjs,tools.mjs,service.mjs,internal.mjs,index.mjs}、plugins/memory/README.md、tests/{memory-card-tools,memory-pending-pins,actmem-recap}.test.mjs、docs/logs/2026-11-memory-card-context/v0.5.0-card-tools/、TODOLIST.md
+  目标：主人 2026-11-30「手动 pin 应该有（已经有了）。然后模型也可以自己去调用一个提案生成的东西」＋「不用走自动了，多快好省，直接作为提案让人批吧」。
+  决策：常驻（`pinned`）**只能提议、必须人批**；模型不得自批；不做自动评分（老设计踩过「一句 111 占永久位」的坑，`card-engine.mjs:1773` 有记录）；提案走自建 `pending-pins.json`，**不接 Evolution**（避开 T4 checks 无产出方 + DV-EVO-001 未真机验收）；`anchors` 配额保持 5。
+  已做：①`pending-pins.mjs` 账本（理由必填≥10 字、同 recordId 幂等、30 天 stale 保留、损坏降级、原子写）；②`tools.mjs` 4 个工具（`remember` 固定 `scope:'local'`、`propose_pin` 明说「现在还不是常驻」）；③service `pendingPins/proposePin/decidePin` + `api.actmem` 门面；④`internal.mjs` 4 条 IPC；⑤`index.mjs` `ctx.inject(['tools'])` 接线（tools/inject 缺失时降级）。
+  **本轮抓到三个真 bug**：①`decidePin` 在 `serial()` 队列内又调 `action()`（也排队）→ **死锁**（测试 60s 挂死才发现），已把 `action()` 实现抽成 `runManualAction` 供队列内复用；②`service.mjs` 的 `safeManualPayload` scope 白名单漏了 `local`，被**静默降级成 qq**（阶段 A 只改了 card-engine，写入口漏了）；③`recall` 的过滤写成 `retiredAt === undefined || null`，而实际值是**空字符串** → 永远返回空，改为 `!record.retiredAt`。
+  验证：`npm test` **1807 项 1800 过 0 失败 7 跳过**（阶段 B 结束时 1781/1774，+26 用例）；card-tools 12/12、pending-pins 14/14；架构不变量测试拦下我在注释里写跨组件路径，已改。顺带修了 `actmem-recap` 一条阶段 A 遗留的过期断言（scope 仍写 qq）。
+  下一步：重启 3082 → 按 acceptance.md 过 A/B/C：A2 四个工具、C2「提议后 pinned 仍为 0」、C4 批准后才变 true、D1 拒绝不可翻转。
+  未验证：真机工具可见性；面板「待确认常驻」UI **本轮没做**（靠 agent 读 `pendingPins()`）；真实人在环的提案流；`anchors` 5 个位目前全空。
+  日志：docs/logs/2026-11-memory-card-context/v0.5.0-card-tools/
+
+- [ ] **DV-MEM-005 归队简报落错板块 + 记忆卡投递对非 QQ 会话全断** `sev-P1`
+  状态: waiting-user（代码、测试、端到端渲染完成；**需重启 3082 载入新代码**）｜ owner: lead ｜ 开始: 2026-11-30 03:2x ｜ 完成: 2026-11-30 03:5x ｜ Scope: plugins/memory/src/{card-engine.mjs,card-prompt.mjs,service.mjs}、plugins/dsh-actmem-recap/src/{index.mjs,remember.mjs}、plugins/dsh-actmem-recap/{README.md,cordis.patch.yml}、tests/{memory-context-isolation,memory-card-prompt,actmem-recap}.test.mjs、docs/logs/2026-11-memory-card-context/v0.3.0-local-scope/、TODOLIST.md
+  目标：主人 2026-11-30「1.归档简报不能放在qq板块而是普通写入板块 2.这些应该全都是非常明确的bug」。
+  根因 A：归队简报 `scope:'qq', source:'manual', conversationKey:''`，命中 `card-engine.mjs:2104` 私聊分支的 `record.source === 'manual'` → 无条件 `return false`。实测私聊渲染可见 1 条、群聊 55 条，即简报在私聊完全看不到，落位等于 qq 板块而非「最近」。
+  根因 B：`memory-card-prompt-qq.md` 恒为 0 字节。`cardPromptConversationKey` 只从 `plugins/surfcore/state/sessions.json`（仅 1 条映射）反查 key，非 QQ 会话拿不到 → `card-prompt.mjs:100` `isQqConversationKey('')` 为假 → 直接返回空串。写入链路是通的（01:17 仍写入成功），断的是读取。
+  已做：①新增 `scope:'local'`（本机可见、绝不进 B 站上下文），B 站分支显式排除、`sectionize` 落「最近记得的」；②recap 默认 scope 改 `local`（`qq` 仍可配，但那时只有 QQ 会话读得回）；③`filterMemoryRecords` 三支隔离语义重写——无 key 只放行「不绑会话的 local」，有 key 则 local 按自己的 key 隔离；④`cardInjection.genericFallback`（默认 true），无 key 时以空 key 渲染而非直接返回空串。
+  验证：`npm test` **1778 项 1771 过 0 失败 7 跳过**（基线 1763 过，本轮 +8 用例）；三个受影响测试文件 8/11/39 全过；真实卡数据端到端渲染无 key 会话 1953 字含简报、B 站 0 条。
+  抓到并修掉一个真 bug：第一版把 `local` 判断放在群分支 `source === 'manual'` 之后，导致「绑了 101 的 local 记录」泄漏进 202 会话，被新增测试当场抓住，已改为优先判定。
+  下一步：重启 3082 → `wc -c memory-card-prompt-qq.md` 不再是 0 → 按 acceptance.md 过 A/B/C。
+  重启后复查（2026-11-30 07:08 新进程 PID 38067）：`DEFAULTS.card.scope` 已是 `local`，代码生效。但 `memory-card-prompt-qq.md` **仍为 0 字节**——原因是卡里 58 条 recap 全是旧 `qq` scope 且 `conversationKey` 为空，`local` 记录数 **0**，所以「无 key 会话」渲染出 0 字。**这不是 bug 复现，是新默认只对重启后新写入的简报生效**（03:37 后无新对话）。待有一次新 recap 后复验 A2。
+  未验证：真机注入效果（需一次新 recap 触发）；**历史 58 条 recap 仍是 `scope:'qq'`，不会自动迁移**——是否写一次性迁移等主人拍板；QQ 链路（sessions.json 仅 1 条映射）归主人说的后续大更新。
+  日志：docs/logs/2026-11-memory-card-context/v0.3.0-local-scope/
+
+- [ ] **DV-MEM-006 记忆工具合并 14 → 4（action 分派）** `sev-P2`
+  状态: waiting-user（代码、测试完成；**需重启 3082 载入新代码**）｜ owner: lead ｜ 开始: 2026-11-30 07:1x ｜ 完成: 2026-11-30 07:2x ｜ Scope: plugins/dsh-mempalace/src/{tools.mjs,index.mjs}、plugins/dsh-mempalace/README.md、tests/{mempalace,mempalace-knowledge}.test.mjs、docs/logs/2026-11-memory-card-context/v0.4.0-tool-merge/
+  目标：主人 2026-11-30「记忆手动整理工具已经太多了……缩小记忆工具的暴露面」。
+  依据（实测 58 会话 14571 次调用）：记忆工具仅占 0.7%；`memory_tunnel`/`memory_check_duplicate`/`knowledge_query` **各 0 次**，而 `knowledge_add` 57 次 —— 只写不读，且 14 个相似名字造成选择歧义（这才是真问题，不是 token）。
+  已做：合并为 `memory_search`(search|recall)、`memory_browse`(status|taxonomy|rooms|graph|tunnel|duplicate)、`memory_fact`(add|query|invalidate|timeline|status)、`memory_diary`；新增 `requireAction` 使未知 action 报 `INVALID_ARGS` 并列出候选；**同步改 `index.mjs` 的 POLICY 系统提示文本**（不同步会让模型被教去调已不存在的工具）。
+  验证：`npm test` **1781 项 1774 过 0 失败 7 跳过**（+3 用例）；mempalace 27/27、mempalace-knowledge 14/14；schema 1861→1276 tokens。新增测试按「能力名」核对，确保 12 项能力一个不丢。
+  下一步：重启 3082 → 按 acceptance.md 验 A1–A3（工具清单只剩 4 个）、B2（`memory_fact action:"query"` 能被真正用起来）。
+  未验证：真机工具清单；合并后模型是否真的更少挑错工具（需几轮真实使用观察）。
+  日志：docs/logs/2026-11-memory-card-context/v0.4.0-tool-merge/
+
 - [ ] **DV-EVO-001 进化链路从未跑通：stale build 让每条 Dream 都在 staging 被拒** `sev-P1`
   状态: waiting-user（代码与测试完成，**需重启 3082 载入新 `lib/`**，再用真机跑通一次 AutoDream）｜ owner: lead ｜ 开始: 2026-11-29 23:2x ｜ 完成: 2026-11-30 00:0x ｜ Scope: plugins/{dsh-continual-harness,dsh-laputa,dsh-actmem-recap}、scripts/lib/source.mjs、scripts/setup-{continual-harness,laputa}.mjs、tests/{source-runtime,actmem-recap}.test.mjs
   根因：① 两个 setup 脚本「`lib` 存在就不重建」，`dsh-continual-harness` 与 `dsh-laputa` 都跑着改名前的 `ticketId` 契约，而 `dream.mjs` 送 `requestId` → 技能与人格候选必被拒，run 记 `blocked`；② 临时记忆卡不挡根会话，Dream 的提示词被当成「主人说的话」投给所有新会话。
@@ -170,14 +217,16 @@
   下一步：等主人回答 Q1–Q6 后再谈实施；本次明确不建仓、不改 `laputa-garden`、不做 watcher、不自动 push、不给 agent 发布/回退能力。
   日志：无（决策记录，未到交付门槛）
 
-- [ ] **DV-MEM-003 记忆溯源接线：recap 的 sessionId 落进记忆卡（约 4 行，未开工）** `sev-P1`
-  状态: todo（**未开工，等主人授权**）｜ owner: 待认领 ｜ Scope: plugins/dsh-actmem-recap/src/{index.mjs,remember.mjs}、plugins/memory/src/{service.mjs,card-engine.mjs}、tests/、TODOLIST.md、docs/research/agent-memory-wiring-and-representations.md
-  目标：主人 2026-11-21「让这个过程只记录 sessionid，然后关键是 dsh 在搜索的时候能够快速找到这个会话的全量历史记录我们就算成功了」。
-  方案（四步，不改 schema / 不迁移）：①`dsh-actmem-recap/src/index.mjs:97` 调用处传 `sessionId: String(session.id)`；②`src/remember.mjs:75-83` 的 body 加 `sessionId`；③`memory/src/service.mjs:618-624` 的 `safeManualPayload('add')` 白名单放行；④`card-engine.mjs:2466-2483` 的 `addManualMemory` 落 `provenance.externalId = "session:<id>"`（`contracts.mjs:34-36` 允许任意文本）。
-  红线的红线：**不要写 `conversationKey`**——那里有 `group:\d+` / `private:\d+` 分区语义（`card-engine.mjs:2062`、`:2039-2043`），DSH 的 `session-<uuid>` 落在这套规则之外。
-  验收：触发一次 recap，卡上该条 `provenance.externalId` 等于真实 sessionId；用该 id 走定位链（扫 `sessions/*/<id>/` → `zstd -dc`）打印目录、事件总数、首条用户消息，计时 < 0.2 秒；既有 49 条旧记录不受影响（无 externalId 的仍可读）。
-  未验证：读活跃会话时 transcript 仍在写，Dream 的做法是先 `sessionPersistence.flush()`（`dream.mjs:112`）——查找工具是否也需 flush 未实测。
-  日志：待建
+- [x] **DV-MEM-003 记忆溯源接线：recap 的 sessionId 落进记忆卡** `sev-P1`
+  状态: done（代码、测试、**真实链路验收**完成；需重启 3082 让新写入生效）｜ owner: lead ｜ 开始: 2026-11-30 08:4x ｜ 完成: 2026-11-30 09:0x ｜ Scope: plugins/dsh-actmem-recap/src/{index.mjs,remember.mjs}、plugins/memory/src/{service.mjs,card-engine.mjs}、tests/{memory-provenance,actmem-recap}.test.mjs、docs/logs/2026-11-memory-card-context/v0.6.0-provenance/
+  目标：主人 2026-11-30「我觉得要溯源。这个特别重要。以后所有 actmem 是能够索引到原会话的」＋「dsh 自身有索引 session 的能力，加个 sessionid 自动索引不就完了？」
+  关键判断：**不打开全文搜索**。`ctx.sessionQuery` 的 `readSession/readEvent/listEvents` 是精确读取，本 profile 可用；`searchSessions`（FTS5）因 `session-query-sqlite` 的 `openAt: never` 而关闭。主人要的是「按 id 取回原会话」，不是「搜关键词」，所以没动那一行配置。
+  已做：①`index.mjs` 调用传 `sessionId: String(session.id)`；②`remember.mjs` 转发；③`service.mjs` 的 `safeManualPayload` 放行并校验 `/^[A-Za-z0-9_-]{1,128}$/`；④`card-engine.mjs` 新增导出 `sessionAnchor()` 并把锚点落进 `provenance.externalId`（形如 `session:session-<uuid>`）。
+  设计：用 `session:` 前缀（卡上已有 `manual:<hash>` 与裸 uuid，带前缀才分得清「会话引用」与「内容哈希」）；**不写 `conversationKey`**（它有 `group:`/`private:` 分区语义，DSH 的 `session-<uuid>` 会破坏可见性判断）；非法/缺失 id 一律降级回 `manual:<hash>`，**不抛错**（记不住出处的记忆仍有价值）。
+  验收（真实链路）：用本会话 id 实测 —— 卡片锚点 → 裸 id → 会话目录 → **3979 个事件、43ms、追回首条用户消息**（正是本次对话第一句）。
+  验证：`npm test` **1816 项 1809 过 0 失败 7 跳过**（上一轮 1807/1800，+9 用例）；`memory-provenance` 9/9；`actmem-recap` 39/39（真起回环 HTTP + 真 service 的端到端，新增锚点断言）；持久化往返（关服务重开锚点仍在）已覆盖。
+  未验证：3082 真机**新写入**是否带锚点（当前进程是旧代码）；进程内 `ctx.sessionQuery.readSession` 调用（我用等价磁盘数据验的）。**历史 59 条无法补锚点**——当时没记录，属信息从未存在。
+  日志：docs/logs/2026-11-memory-card-context/v0.6.0-provenance/
 
 - [ ] **DV-MEM-004 临时记忆卡 v2：按轮次补齐 recap 覆盖不到的近期对话（已重启验收通过）** `sev-P1`
   状态: done（2026-11-28 22:0x 重启后验收通过）｜ owner: lead ｜ 开始: 2026-11-28 09:45 +0800 ｜ 完成: 2026-11-28 22:1x ｜ Scope: plugins/dsh-actmem-recap/src/{temp.mjs,index.mjs}、plugins/dsh-actmem-recap/{cordis.patch.yml,README.md}、tests/actmem-recap.test.mjs、.artifacts/upstream-checkout/ 对应镜像、docs/logs/2026-11-memory-card-context/v0.2.0-temp-card/

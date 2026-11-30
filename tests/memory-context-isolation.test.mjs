@@ -147,3 +147,43 @@ test('bridge context cache and IPC request are keyed by QQ conversation', async 
     { method: 'POST', body: { conversationKey: 'group:202' } },
   ])
 })
+
+// ── DV-MEM-005：归队简报落位与投递 ───────────────────────────────────────────
+// 简报的历史形态是 `scope:'qq', source:'manual', conversationKey:''`，
+// 它命中了私聊分支的 `record.source === 'manual'` 被无条件排除，
+// 于是「写进卡里」和「读得到」成了两件事。这一组测试钉死新语义。
+
+function localRecap(id = '归队简报 · 2026-11-30 01:17 · 第 3 轮') {
+  const base = record(id, '')
+  return {
+    ...base, scope: 'local', platform: 'local', manual: true, tags: ['manual', 'recap'],
+    importance: 45, source: 'manual', private: false,
+  }
+}
+
+test('a local recap is visible in every local conversation, including private and keyless', () => {
+  const card = makeCard(localRecap(), record('群 101 的约定', 'group:101'))
+  for (const conversationKey of ['private:1136523089', 'group:101', '']) {
+    const text = renderMemoryCard(card, { platform: 'qq', conversationKey })
+    assert.match(text, /归队简报/, `local recap must be visible for "${conversationKey}"`)
+  }
+})
+
+test('a local recap never reaches the Bilibili context', () => {
+  const card = makeCard(localRecap(), record('B站的公开记忆', 'group:101', { source: 'bili-dynamic' }))
+  const bili = renderMemoryCard(card, { platform: 'bili' })
+  assert.doesNotMatch(bili, /归队简报/, 'local records are machine-scoped and must never cross platforms')
+})
+
+test('a local record still honours its own conversation key when it has one', () => {
+  const scoped = { ...localRecap('绑定 101 的本机记录'), conversationKey: 'group:101' }
+  const card = makeCard(scoped)
+  assert.match(renderMemoryCard(card, { platform: 'qq', conversationKey: 'group:101' }), /绑定 101 的本机记录/)
+  assert.doesNotMatch(renderMemoryCard(card, { platform: 'qq', conversationKey: 'group:202' }), /绑定 101 的本机记录/)
+})
+
+test('a keyless QQ record from another session stays hidden when no key resolves', () => {
+  // 隔离语义没有被放宽：只有 local 才享受「无 key 也可见」。
+  const card = makeCard({ ...record('无归属的 qq 记录', ''), scope: 'qq', platform: 'qq' })
+  assert.doesNotMatch(renderMemoryCard(card, { platform: 'qq', conversationKey: '' }), /无归属的 qq 记录/)
+})

@@ -11,7 +11,7 @@ import { registerMemoryInternal } from '../plugins/memory/src/internal.mjs'
 import { EXCERPT_MARKER, OMITTED_HISTORY, PENDING_LABEL, recapHistory, recentExchanges } from '../plugins/dsh-actmem-recap/src/history.mjs'
 import { parseRecap, RecapParseError, renderRecap } from '../plugins/dsh-actmem-recap/src/parse.mjs'
 import { buildRecapPrompt, RECAP_INSTRUCTION } from '../plugins/dsh-actmem-recap/src/prompt.mjs'
-import { apply, visibleCells } from '../plugins/dsh-actmem-recap/src/index.mjs'
+import { apply, DEFAULTS, normalizeCardConfig, visibleCells } from '../plugins/dsh-actmem-recap/src/index.mjs'
 import {
   composeTempEntry, createTempProvider, createTempStore, isInternalSessionId, isSubagentSession,
   normalizeTempConfig, renderTempBlock, selectTempEntries, shortSessionId,
@@ -93,7 +93,8 @@ test('prompt carries the transcript under its budget and the JSON contract', () 
 })
 
 test('parser accepts the contract, rejects unknown fields, truncates overlong text', () => {
-  assert.deepEqual(parseRecap('{"summary":"做了 A","next_action":null}'), { summary: '做了 A', nextAction: null, truncated: false })
+  // DV-MEM-008：契约多了 `facts`，没有 facts 时是空数组。
+  assert.deepEqual(parseRecap('{"summary":"做了 A","next_action":null}'), { summary: '做了 A', nextAction: null, facts: [], truncated: false })
   assert.equal(parseRecap('```json\n{"summary":"做了 B","next_action":"跑测试"}\n```').nextAction, '跑测试')
   assert.equal(parseRecap('{"summary":"A"}').nextAction, null)
   assert.throws(() => parseRecap('{"summary":"A","extra":1}'), RecapParseError)
@@ -316,7 +317,9 @@ test('a recap lands in the decaying card and never in the Bilibili context', asy
 
   const directory = join(home, 'actmem-recap')
   const { ctx, commands } = fakeCtx('{"summary":"把 recap 接进记忆卡了","next_action":"观察衰减"}')
-  apply(ctx, { stateDir: directory, card: { enabled: true } })
+  // 这条专门验「摘要进卡」的旧路径：D-a 之后默认 writeSummaries=false，
+  // 所以这里显式要它，确保这条路径没被拆掉、并且行为与改动前一致。
+  apply(ctx, { stateDir: directory, card: { enabled: true, writeSummaries: true } })
   const invocation = {
     agent: { session: {
       id: 'session-card',
@@ -341,8 +344,12 @@ test('a recap lands in the decaying card and never in the Bilibili context', asy
   const stored = records.find(record => record.text.includes('把 recap 接进记忆卡了'))
   assert.ok(stored !== undefined)
   assert.equal(stored.source, 'manual')
-  assert.equal(stored.scope, 'qq')
-  assert.equal(stored.platform, 'qq')
+  // DV-MEM-005：默认 scope 已从 qq 改为 local —— 本机所有会话可见、绝不进 B 站。
+  assert.equal(stored.scope, 'local')
+  assert.equal(stored.platform, 'local')
+  // DV-MEM-003：每条简报都要带上产生它的会话，卡片才能反查回原话
+  // （`ctx.sessionQuery.readSession('<id>')`）。
+  assert.equal(stored.provenance.externalId, 'session:session-card')
   assert.ok(stored.tags.includes('recap'))
   // No 'owner' tag: otherwise refreshInitialState promotes the earliest
   // owner-tagged record to 「和主人初次相遇」 — pinned, importance 100, no decay.
@@ -412,7 +419,9 @@ test('an unreachable memory component degrades to the JSONL store', async t => {
   t.after(() => { process.env.DSH_HOME = previousHome; rmSync(home, { recursive: true, force: true }) })
   const directory = join(home, 'actmem-recap')
   const { ctx, commands } = fakeCtx('{"summary":"没有记忆卡也要能出简报","next_action":null}')
-  apply(ctx, { stateDir: directory })
+  // 这条验的是「卡的写入失败要降级、简报本身仍成功」。D-a 之后摘要默认不写卡，
+  // 所以显式打开 writeSummaries，否则它测的是一个不再存在的路径。
+  apply(ctx, { stateDir: directory, card: { enabled: true, writeSummaries: true } })
   const result = await commands.get('recap').handler({
     agent: { session: {
       id: 'session-nocard',
@@ -866,4 +875,26 @@ test('an empty full tier still renders the index tier alone', () => {
   assert.ok(text.startsWith(TEMP_INDEX_INTRO))
   assert.match(text, /aaaa1111 · 第 1 轮 · 主人：第一句/)
   assert.match(text, /bbbb2222 · 第 2 轮 · 主人：第二句/)
+})
+
+// ── DV-MEM-005：简报必须落在「本机」而不是 QQ 板块 ──────────────────────────
+// 旧默认 `qq` 的后果：qq 记录只有在拿到 QQ 会话 key 时才可见，而
+// cardPromptConversationKey 只能反查 surfcore 的 sessions.json，
+// 于是简报一直写进卡里、绝大多数会话却读不到（memory-card-prompt-qq.md 长期 0 字节）。
+test('a recap card entry defaults to the local scope, not the QQ board', () => {
+  assert.equal(DEFAULTS.card.scope, 'local',
+    'local = visible to every local session and never to Bilibili; qq would hide it from keyless sessions')
+})
+
+test('a recap accepts local and qq but still refuses the leaking scopes', () => {
+  const card = { enabled: true, writeSummaries: false, maxFacts: 5, factImportance: 60, importance: 45, tags: ['recap'], maxChars: 600, timeoutMs: 15_000 }
+  assert.doesNotThrow(() => normalizeCardConfig({ ...card, scope: 'local' }))
+  assert.doesNotThrow(() => normalizeCardConfig({ ...card, scope: 'qq' }))
+  for (const leaking of ['shared', 'bili']) {
+    assert.throws(
+      () => normalizeCardConfig({ ...card, scope: leaking }),
+      /card\.scope must be "local" or "qq"/,
+      `${leaking} reaches the Bilibili context and must stay refused`,
+    )
+  }
 })

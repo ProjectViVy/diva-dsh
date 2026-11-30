@@ -190,3 +190,34 @@ test('the live service renders the owner-facing card for injection', async t => 
   writeFileSync(resolve(dir, 'config.json'), JSON.stringify({ cardInjection: { enabled: false } }))
   assert.equal(cardProvider.text(agent({ agentPreset: 'standard' })), '')
 })
+
+// ── DV-MEM-005：无 QQ 会话 key 时的投递回退 ─────────────────────────────────
+// 修复前：拿不到 `group:`/`private:` key 就 return ''，于是所有非 QQ 会话
+// 永远读不到卡（`memory-card-prompt-qq.md` 长期是 0 字节的根因）。
+// 修复后：无 key 时以 `conversationKey: ''` 渲染，由 filterMemoryRecords
+// 放行无归属的 `local` 记录、继续挡住有会话归属的记录。
+
+test('a keyless session still receives local records, and only those', () => {
+  let asked = []
+  const generic = createCardPromptProvider({
+    resolveConversationKey: () => '',            // 不是 QQ 会话
+    read: (platform, key) => { asked.push(key); return '本机记忆' },
+    config: () => enabled(),
+  })
+  assert.equal(generic.text(agent({ agentPreset: 'standard' })), '本机记忆')
+  assert.deepEqual(asked, [''], 'renders with an empty conversation key instead of bailing out')
+
+  // genericFallback:false 恢复旧行为（完全不注入）。
+  const strict = createCardPromptProvider({
+    resolveConversationKey: () => '',
+    read: () => { throw new Error('must not read') },
+    config: () => enabled({ genericFallback: false }),
+  })
+  assert.equal(strict.text(agent({ agentPreset: 'standard' })), '')
+})
+
+test('genericFallback defaults to on and unknown values do not enable it accidentally', () => {
+  assert.equal(normalizeCardInjectionConfig({ enabled: true }).genericFallback, true)
+  assert.equal(normalizeCardInjectionConfig({ enabled: true, genericFallback: false }).genericFallback, false)
+  assert.equal(normalizeCardInjectionConfig({ enabled: true, genericFallback: 'yes' }).genericFallback, true)
+})
