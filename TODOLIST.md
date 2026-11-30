@@ -8,6 +8,19 @@
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
+- [ ] **DV-MEM-009 历史简报迁到 local + 面板「待确认常驻」+ 写卡补会话锚点** `sev-P1`
+  状态: 迁移已执行并验证；面板与锚点代码完成，**面板需重启 3082 + 硬刷新** ｜ owner: lead ｜ 开始: 2026-11-30 16:55 ｜ 完成: 2026-11-30 17:10 ｜ Scope: plugins/memory/scripts/migrate-scope.mjs、plugins/memory/src/{tools.mjs,http.mjs,client.js}、tests/{memory-card-tools,memory-plugin}.test.mjs、docs/logs/2026-11-memory-card-context/v0.8.0-scope-migration-and-pin-panel/
+  目标：主人 2026-11-30 四项决策「1、59 条历史简报，做所有的迁移。2、面板要做 3、全局肯定要修 4、你先不管。」
+  ①迁移：判据 `scope==='qq' && conversationKey 为空`（可证明的 QQ 侧不可达，不猜内容）→ 59 条改 `local`，复查 `{"local":62,"qq":1}`；剩下那 1 条绑 `private:1136523089`，该留。派生渲染 `memory-card-prompt-qq.md` 1420B → **4133B**，bili 仍 0B（`local` 不进 B 站）。审计写 `card.meta.scopeMigration`（record 是字段白名单，自定义字段会被丢）。
+  ②迁移工具：`scripts/migrate-scope.mjs` 复用 `loadMemoryCard`/`saveMemoryCardOutputs`；先备份再动、幂等、`--dry-run`/`--revert`，回滚前也留现场。
+  ③面板：`GET /actmem/proposals` + `POST /actmem/decide-pin`，「记忆卡」页新增「常驻提案」卡（待批数、已常驻 N/5、理由、recordId、超 30 天标记、批准/拒绝）。面板**只能列和裁决，不能造提案**；满 5 置灰；`decidedBy:'panel'` 可与模型自批区分。
+  ④顺手补真漏洞：卡里 63 条**零条** `session:` 锚点——`tools.mjs` 的 `execute(args)` 少接了第二个参数。改为 `execute(args, exec)` + `sessionIdOf(exec)`（取 `exec.agent.id`，形状不合法就丢，不抛错不造假锚点）。修前模型写的卡全是 `manual:<hash>`，「来自哪次会话」从未记录、事后补不回来，等于打穿 DV-MEM-003 的不变式。
+  验证：`npm test` **1831 项 1824 过 0 失败 7 跳过**（基线 1828/1821，+3 用例，0 回归）；card-tools 14/14、memory-plugin 235/235、记忆相关 508/508；三个改动文件 `node --check` 全过。
+  自己返工一次：往 `http.mjs` 插路由时把 `owner-alert` 处理体整块替换掉了，`node --check` 不报，靠回读发现。教训：密集 `if` 链只拿锚点行做 `old_string`。
+  下一步：主人重启 3082 + 硬刷新 → 按 acceptance.md 过 A1–A6（面板）与 B1–B2（锚点反查原话）。C 段是观感确认。
+  未验证：面板真机观感与真实点击；迁移脚本无独立单测（一次性数据操作，用真跑+备份+dry-run+revert 兜底）；历史 59 条**永远补不上**锚点（信息从未存在）；59 条虽有资格渲染，但单次注入只放得下 12 条，按新近度轮换。
+  日志：docs/logs/2026-11-memory-card-context/v0.8.0-scope-migration-and-pin-panel/
+
 - [ ] **DV-MEM-008 recap 契约加 facts[]：卡装事实，不装流水账** `sev-P2`
   状态: waiting-user（代码、测试完成；**需重启 3082 载入新代码**）｜ owner: lead ｜ 开始: 2026-11-30 09:5x ｜ 完成: 2026-11-30 10:1x ｜ Scope: plugins/dsh-actmem-recap/src/{parse.mjs,prompt.mjs,index.mjs,remember.mjs}、plugins/dsh-actmem-recap/{cordis.patch.yml,README.md}、tests/{actmem-recap-facts,actmem-recap}.test.mjs、docs/logs/2026-11-memory-card-context/v0.7.0-recap-facts/
   目标：主人 2026-11-30「你说 recap 带一个 facts，啥意思」（追问后认可）。
@@ -22,18 +35,18 @@
   日志：docs/logs/2026-11-memory-card-context/v0.7.0-recap-facts/
 
 - [ ] **DV-MEM-007 记忆卡工具 + 常驻提案（自建 pending，不碰进化链路）** `sev-P1`
-  状态: waiting-user（代码、测试完成；**需重启 3082 载入新代码**）｜ owner: lead ｜ 开始: 2026-11-30 07:5x ｜ 完成: 2026-11-30 08:0x ｜ Scope: plugins/memory/src/{pending-pins.mjs,tools.mjs,service.mjs,internal.mjs,index.mjs}、plugins/memory/README.md、tests/{memory-card-tools,memory-pending-pins,actmem-recap}.test.mjs、docs/logs/2026-11-memory-card-context/v0.5.0-card-tools/、TODOLIST.md
+  状态: waiting-user（后端与测试完成；**面板「待确认常驻」已由 DV-MEM-009 补上**，需重启 3082 + 硬刷新人眼验）｜ owner: lead ｜ 开始: 2026-11-30 07:5x ｜ 完成: 2026-11-30 08:0x ｜ Scope: plugins/memory/src/{pending-pins.mjs,tools.mjs,service.mjs,internal.mjs,index.mjs}、plugins/memory/README.md、tests/{memory-card-tools,memory-pending-pins,actmem-recap}.test.mjs、docs/logs/2026-11-memory-card-context/v0.5.0-card-tools/、TODOLIST.md
   目标：主人 2026-11-30「手动 pin 应该有（已经有了）。然后模型也可以自己去调用一个提案生成的东西」＋「不用走自动了，多快好省，直接作为提案让人批吧」。
   决策：常驻（`pinned`）**只能提议、必须人批**；模型不得自批；不做自动评分（老设计踩过「一句 111 占永久位」的坑，`card-engine.mjs:1773` 有记录）；提案走自建 `pending-pins.json`，**不接 Evolution**（避开 T4 checks 无产出方 + DV-EVO-001 未真机验收）；`anchors` 配额保持 5。
   已做：①`pending-pins.mjs` 账本（理由必填≥10 字、同 recordId 幂等、30 天 stale 保留、损坏降级、原子写）；②`tools.mjs` 4 个工具（`remember` 固定 `scope:'local'`、`propose_pin` 明说「现在还不是常驻」）；③service `pendingPins/proposePin/decidePin` + `api.actmem` 门面；④`internal.mjs` 4 条 IPC；⑤`index.mjs` `ctx.inject(['tools'])` 接线（tools/inject 缺失时降级）。
   **本轮抓到三个真 bug**：①`decidePin` 在 `serial()` 队列内又调 `action()`（也排队）→ **死锁**（测试 60s 挂死才发现），已把 `action()` 实现抽成 `runManualAction` 供队列内复用；②`service.mjs` 的 `safeManualPayload` scope 白名单漏了 `local`，被**静默降级成 qq**（阶段 A 只改了 card-engine，写入口漏了）；③`recall` 的过滤写成 `retiredAt === undefined || null`，而实际值是**空字符串** → 永远返回空，改为 `!record.retiredAt`。
   验证：`npm test` **1807 项 1800 过 0 失败 7 跳过**（阶段 B 结束时 1781/1774，+26 用例）；card-tools 12/12、pending-pins 14/14；架构不变量测试拦下我在注释里写跨组件路径，已改。顺带修了 `actmem-recap` 一条阶段 A 遗留的过期断言（scope 仍写 qq）。
   下一步：重启 3082 → 按 acceptance.md 过 A/B/C：A2 四个工具、C2「提议后 pinned 仍为 0」、C4 批准后才变 true、D1 拒绝不可翻转。
-  未验证：真机工具可见性；面板「待确认常驻」UI **本轮没做**（靠 agent 读 `pendingPins()`）；真实人在环的提案流；`anchors` 5 个位目前全空。
+  未验证：真机工具可见性；~~面板「待确认常驻」UI 本轮没做~~ → 已由 DV-MEM-009 补上（待重启后人眼验）；真实人在环的提案流；`anchors` 5 个位目前全空。
   日志：docs/logs/2026-11-memory-card-context/v0.5.0-card-tools/
 
 - [ ] **DV-MEM-005 归队简报落错板块 + 记忆卡投递对非 QQ 会话全断** `sev-P1`
-  状态: waiting-user（代码、测试、端到端渲染完成；**需重启 3082 载入新代码**）｜ owner: lead ｜ 开始: 2026-11-30 03:2x ｜ 完成: 2026-11-30 03:5x ｜ Scope: plugins/memory/src/{card-engine.mjs,card-prompt.mjs,service.mjs}、plugins/dsh-actmem-recap/src/{index.mjs,remember.mjs}、plugins/dsh-actmem-recap/{README.md,cordis.patch.yml}、tests/{memory-context-isolation,memory-card-prompt,actmem-recap}.test.mjs、docs/logs/2026-11-memory-card-context/v0.3.0-local-scope/、TODOLIST.md
+  状态: **done（2026-11-30 17:00 复核后置完成）**——11:36 那次重启已载入新代码：`memory-card-prompt-qq.md` 从恒为 0 变成 4133B，bili 那份仍 0（`local` 本就该排除）；历史简报迁移见 DV-MEM-009 ｜ owner: lead ｜ 开始: 2026-11-30 03:2x ｜ 完成: 2026-11-30 03:5x ｜ Scope: plugins/memory/src/{card-engine.mjs,card-prompt.mjs,service.mjs}、plugins/dsh-actmem-recap/src/{index.mjs,remember.mjs}、plugins/dsh-actmem-recap/{README.md,cordis.patch.yml}、tests/{memory-context-isolation,memory-card-prompt,actmem-recap}.test.mjs、docs/logs/2026-11-memory-card-context/v0.3.0-local-scope/、TODOLIST.md
   目标：主人 2026-11-30「1.归档简报不能放在qq板块而是普通写入板块 2.这些应该全都是非常明确的bug」。
   根因 A：归队简报 `scope:'qq', source:'manual', conversationKey:''`，命中 `card-engine.mjs:2104` 私聊分支的 `record.source === 'manual'` → 无条件 `return false`。实测私聊渲染可见 1 条、群聊 55 条，即简报在私聊完全看不到，落位等于 qq 板块而非「最近」。
   根因 B：`memory-card-prompt-qq.md` 恒为 0 字节。`cardPromptConversationKey` 只从 `plugins/surfcore/state/sessions.json`（仅 1 条映射）反查 key，非 QQ 会话拿不到 → `card-prompt.mjs:100` `isQqConversationKey('')` 为假 → 直接返回空串。写入链路是通的（01:17 仍写入成功），断的是读取。
@@ -42,7 +55,7 @@
   抓到并修掉一个真 bug：第一版把 `local` 判断放在群分支 `source === 'manual'` 之后，导致「绑了 101 的 local 记录」泄漏进 202 会话，被新增测试当场抓住，已改为优先判定。
   下一步：重启 3082 → `wc -c memory-card-prompt-qq.md` 不再是 0 → 按 acceptance.md 过 A/B/C。
   重启后复查（2026-11-30 07:08 新进程 PID 38067）：`DEFAULTS.card.scope` 已是 `local`，代码生效。但 `memory-card-prompt-qq.md` **仍为 0 字节**——原因是卡里 58 条 recap 全是旧 `qq` scope 且 `conversationKey` 为空，`local` 记录数 **0**，所以「无 key 会话」渲染出 0 字。**这不是 bug 复现，是新默认只对重启后新写入的简报生效**（03:37 后无新对话）。待有一次新 recap 后复验 A2。
-  未验证：真机注入效果（需一次新 recap 触发）；**历史 58 条 recap 仍是 `scope:'qq'`，不会自动迁移**——是否写一次性迁移等主人拍板；QQ 链路（sessions.json 仅 1 条映射）归主人说的后续大更新。
+  未验证：真机注入效果（需一次新 recap 触发）；**历史 58 条 recap 已由 DV-MEM-009 一次性迁到 `local`**（主人 2026-11-30 拍板全部迁移）；QQ 链路（sessions.json 仅 1 条映射）归主人说的后续大更新。
   日志：docs/logs/2026-11-memory-card-context/v0.3.0-local-scope/
 
 - [ ] **DV-MEM-006 记忆工具合并 14 → 4（action 分派）** `sev-P2`

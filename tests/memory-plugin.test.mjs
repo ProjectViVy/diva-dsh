@@ -3873,3 +3873,35 @@ test('memory panel reports when maintenance is skipped because memory is disable
   await button.props.onClick()
   assert.match(state[20], /记忆已关闭，未进行整理/)
 })
+
+test('the panel can list and decide permanent-pin proposals, but cannot mint one', async () => {
+  let handler, decided = null, listed = 0
+  const service = {
+    pendingPins: async () => { listed++; return { ok: true, proposals: [{ id: 'pin_1', recordId: 'mem_1', reason: '主人明确说过这条要永远记住' }], total: 1, stale: 0, pinnedCount: 2, pinned: [] } },
+    decidePin: async payload => { decided = payload; return { ok: true, proposal: { id: payload.id }, pinned: payload.decision === 'approved' } },
+  }
+  registerMemoryHttp({ webServer: { register: route => { handler = route.handler; return () => {} } }, get: () => ({ requestRejection: () => null }) }, service)
+  async function call(path, method = 'GET', body, contentType = 'application/json') {
+    const req = Readable.from(body === undefined ? [] : [JSON.stringify(body)])
+    Object.assign(req, { url: `/dsh-memory/api${path}`, method, headers: { host: '127.0.0.1:3082', ...(contentType ? { 'content-type': contentType } : {}) } })
+    let status, payload
+    await handler(req, { writeHead: code => { status = code }, end: text => { payload = text ? JSON.parse(text) : undefined } })
+    return { status, payload }
+  }
+
+  const list = await call('/actmem/proposals')
+  assert.equal(list.status, 200)
+  assert.equal(listed, 1)
+  assert.equal(list.payload.proposals[0].id, 'pin_1')
+  assert.equal(list.payload.pinnedCount, 2)
+
+  const approved = await call('/actmem/decide-pin', 'POST', { id: 'pin_1', decision: 'approved' })
+  assert.equal(approved.status, 200)
+  assert.deepEqual(decided, { id: 'pin_1', decision: 'approved', decidedBy: 'panel' })
+  assert.equal(approved.payload.pinned, true)
+
+  // 非 JSON 请求必须挡掉：这条路由会真的改卡的常驻位。
+  const refused = await call('/actmem/decide-pin', 'POST', { id: 'pin_1', decision: 'approved' }, 'text/plain')
+  assert.equal(refused.status, 415)
+  assert.equal(decided.decision, 'approved')
+})

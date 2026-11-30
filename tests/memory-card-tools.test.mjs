@@ -66,6 +66,43 @@ test('remember writes a local-scoped entry and recall reads it back', async t =>
   assert.equal(stored.importance, 75)
 })
 
+test('remember stamps the calling session, so the entry traces back to that conversation', async t => {
+  const { service } = await makeService(t)
+  const defs = createCardTools(service)
+  const sessionId = 'session-21a00f3a-f529-47b1-914f-52043253baa7'
+
+  const written = await tool(defs, 'memory_card_remember').execute(
+    { text: '这条要能查回原会话' },
+    { agent: { id: sessionId } },
+  )
+  assert.equal(written.data.sessionId, sessionId)
+
+  const stored = (await service.snapshot()).records.find(record => record.text.includes('查回原会话'))
+  assert.equal(
+    stored.provenance.externalId,
+    `session:${sessionId}`,
+    '模型写入的卡必须带 session 锚点，否则溯源不变式在这条路径上是空的',
+  )
+})
+
+test('remember degrades to a content hash when no usable session id is available', async t => {
+  const { service } = await makeService(t)
+  const defs = createCardTools(service)
+
+  // 没有 exec（夹具或别处直接调用）：不该抛错，退回历史的 `manual:<hash>`。
+  await tool(defs, 'memory_card_remember').execute({ text: '没有会话上下文的写入' }, {})
+  const fallback = (await service.snapshot()).records.find(record => record.text.includes('没有会话上下文'))
+  assert.match(fallback.provenance.externalId, /^manual:/)
+
+  // 形状不合法的 id 一律丢掉，绝不能凭它编出一个假锚点。
+  await tool(defs, 'memory_card_remember').execute(
+    { text: '会话 id 形状不对的写入' },
+    { agent: { id: 'bad id with spaces/' } },
+  )
+  const bogus = (await service.snapshot()).records.find(record => record.text.includes('形状不对'))
+  assert.match(bogus.provenance.externalId, /^manual:/)
+})
+
 test('recall filters by keyword and honours the limit', async t => {
   const { service } = await makeService(t)
   const defs = createCardTools(service)
