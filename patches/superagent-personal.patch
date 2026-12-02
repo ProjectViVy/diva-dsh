@@ -247,7 +247,7 @@ index 120f5a4..49df514 100644
      return schema.parse(await this.gh(['api', this.path(path), ...flags]))
    }
 diff --git a/src/infra/environment.ts b/src/infra/environment.ts
-index b6d92c3..6101b56 100644
+index b6d92c3..d095b79 100644
 --- a/src/infra/environment.ts
 +++ b/src/infra/environment.ts
 @@ -7,7 +7,7 @@ import { lstat, mkdir, readdir, readFile, rename, unlink, writeFile } from 'node
@@ -284,7 +284,7 @@ index b6d92c3..6101b56 100644
    }
    for (const name of before) if (!kept.has(name)) await unlink(join(dir, name))
    await own(workerGitConfig(stateDir), [
-@@ -108,8 +109,8 @@ export async function writeEnvironment(deployment: Pick<Deployment, 'stateDir' |
+@@ -108,8 +109,12 @@ export async function writeEnvironment(deployment: Pick<Deployment, 'stateDir' |
      // Make git refuse to commit without an explicit identity set by the worker instead of guessing from the operator's OS user.
      '[user]', '\tuseConfigOnly = true',
      '[credential]', '\thelper =',
@@ -292,10 +292,14 @@ index b6d92c3..6101b56 100644
 -    '[url "https://github.com/"]', '\tinsteadOf = git@github.com:', '\tinsteadOf = ssh://git@github.com/',
 +    ...github ? ['[credential "https://github.com"]', `\thelper = ${gitQuote(credentialHelper(github.cli))}`,
 +      '[url "https://github.com/"]', '\tinsteadOf = git@github.com:', '\tinsteadOf = ssh://git@github.com/'] : [],
++    // Personal deployments have no GitHub source to delegate to, but the operator still expects the agent to be able to push
++    // (the system helper is ignored here because GIT_CONFIG_NOSYSTEM=1). Keep the platform's own credential store as the
++    // fallback so the agent authenticates as the operator instead of failing with "could not read Username".
++    ...!github && process.platform === 'darwin' ? ['[credential "https://github.com"]', '\thelper = osxkeychain'] : [],
      // Include Git LFS filters because the operator's global gitconfig (which usually holds them) is ignored.
      '[filter "lfs"]', '\tclean = git-lfs clean -- %f', '\tsmudge = git-lfs smudge -- %f', '\tprocess = git-lfs filter-process', '\trequired = true',
    ].join('\n') + '\n')
-@@ -135,7 +136,8 @@ export async function runAsWorker(subprocess: SubprocessRuntime, argv: string[],
+@@ -135,7 +140,8 @@ export async function runAsWorker(subprocess: SubprocessRuntime, argv: string[],
  }
  
  /** Verifies that worker git invocations resolve the deployment's GitHub credential helper. */
@@ -546,7 +550,7 @@ index 532b40b..079cc3f 100644
    it('names what setup needs and where it is set', async () => {
      const needs = (place: string, code: string, values: Record<string, unknown>, github: unknown) =>
 diff --git a/tests/environment.spec.ts b/tests/environment.spec.ts
-index db2bf3e..cdd2df7 100644
+index db2bf3e..9f0dfe4 100644
 --- a/tests/environment.spec.ts
 +++ b/tests/environment.spec.ts
 @@ -5,10 +5,10 @@ import { join } from 'node:path'
@@ -562,7 +566,7 @@ index db2bf3e..cdd2df7 100644
  import { gitEnv } from './fixtures/git.ts'
  
  // Git and shell subprocesses can exceed the 5s default timeout when the test suite runs in parallel.
-@@ -38,6 +38,21 @@ describe('worker shims', () => {
+@@ -38,6 +38,24 @@ describe('worker shims', () => {
      await expect(exec(join(bin, 'lark-cli'), ['im', '+chat-list'])).rejects.toMatchObject({ code: 1, stderr: 'lark-cli is unavailable: this installation has no Feishu bot.\n' })
      await expect(exec(join(bin, 'personal-gh'), [])).rejects.toMatchObject({ code: 1, stderr: 'personal-gh is blocked in this installation; use gh, which acts as agent-bot.\n' })
    })
@@ -573,7 +577,10 @@ index db2bf3e..cdd2df7 100644
 +    const bin = workerBin(dir)
 +    expect(readdirSync(bin).sort()).toEqual(['lark-cli', 'personal-gh'])
 +    const config = readFileSync(workerGitConfig(dir), 'utf8')
-+    expect(config).not.toContain('credential "https://github.com"')
++    // Personal mode has no GitHub source, so the gh shim and the URL rewrite stay absent. The platform's own
++    // credential store is still wired in as a fallback, otherwise a personal deployment's agent cannot push at all.
++    if (process.platform === 'darwin') expect(config).toContain('[credential "https://github.com"]\n\thelper = osxkeychain')
++    else expect(config).not.toContain('credential "https://github.com"')
 +    expect(config).not.toContain('insteadOf')
 +    expect(readFileSync(join(bin, 'personal-gh'), 'utf8')).toContain('personal-gh is blocked in this installation.')
 +    const spawn = vi.fn()

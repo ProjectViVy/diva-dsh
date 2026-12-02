@@ -8,6 +8,16 @@
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
+- [ ] **DV-OPS-023 personal 模式下 agent 无法 git push：worker-gitconfig 把凭据清空且没有兜底** `sev-P1`
+  状态: fixed-in-tree（补丁已改并重建 `superagent/lib`；**需重启 3082 才生效**）｜ owner: lead ｜ 开始: 2026-12-02 23:30 ｜ 完成: 2026-12-02 23:40 ｜ Scope: patches/superagent-personal.patch、superagent/lib/（构建产物，不入库）、TODOLIST.md
+  现象：本会话内 `git push` 恒报 `fatal: could not read Username for 'https://github.com': terminal prompts disabled`，而操作者终端里同一命令能推。`gh auth status` 也一直显示未登录。
+  根因：启动器把 `GIT_CONFIG_GLOBAL` 指向 `.artifacts/dsh-home/state/superagent-local/worker-gitconfig` 并设 `GIT_CONFIG_NOSYSTEM=1`；该文件在 **personal 模式**（未配置 GitHub Source）下只有 `[credential] helper =`（清空），而 `superagent-personal.patch` 当初把 GitHub 那段做成可选后，**personal 分支没有任何替代凭据源** → git 既看不到系统 osxkeychain，也没有 helper，只能失败。`gh` 看似“没登录”是同一件事的另一面：真正缺的是凭据链路，不是登录动作。
+  修复：在 `superagent-personal.patch` 的 personal 分支加一段平台兜底——`process.platform === 'darwin'` 时写入 `[credential "https://github.com"] helper = osxkeychain`（仅 macOS；其它平台行为不变），并把 `tests/environment.spec.ts` 里“personal 模式不得出现该段”的断言改成按平台判断。
+  验证：`patches/superagent-personal.patch` 重新生成后，全部 15 个补丁在干净上游按序 `git apply` 成功；`pnpm run build` 通过，`superagent/lib/poll-*.js` 含 `osxkeychain`；`tests/environment.spec.ts` **13 passed / 1 failed**，唯一失败（`ignores the operator's global and system git configuration…`）在**未打补丁的干净上游同样失败**，属既有环境问题，非本次引入。另：gh 已用钥匙串里那条 40 位 PAT 重新登录（keyring），`gh auth status` 正常。
+  下一步：主人重启 3082 → `grep osxkeychain .artifacts/dsh-home/state/superagent-local/worker-gitconfig` 应命中 → agent 侧 `git push --dry-run` 不再要求用户名。
+  未验证：其它平台（Windows/Linux）的兜底未做；`pnpm run setup` 全量重跑未执行（只重建了 superagent）。
+  日志：docs/logs/2026-12-dsh-runtime/git-credentials-personal/
+
 - [ ] **DV-MEM-011 recap 生命周期四修：面板取数、空闲补简报、内部会话过滤、temp 写侧退役** `sev-P1`
   状态: waiting-user（代码、测试、文档完成；**需重启 3082 + 面板硬刷新**，然后按 acceptance.md 过 A1/A2/A4，A3 转观察）｜ owner: lead ｜ 开始: 2026-12-02 22:35 ｜ 完成: 2026-12-02 22:50 ｜ Scope: plugins/memory/src/{service.mjs,client.js}、plugins/dsh-actmem-recap/src/{index.mjs,temp.mjs,README.md,cordis.patch.yml}、tests/{actmem-recap,actmem-temp-retire,memory-actmem}.test.mjs、TODOLIST.md、docs/logs/2026-11-memory-card-context/v0.9.1-recap-lifecycle-fixes/
   来源：主人 2026-12-02「我看最后一条：记忆 · 09:31 第 3 轮，改之后好像一条都没进」→ 核实是面板取数错，不是写入失败（18:39 的 4 条已进卡，在数组末尾）。
