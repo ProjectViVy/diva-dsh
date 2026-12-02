@@ -23,6 +23,15 @@ if (!existsSync(join(PLUGIN, 'client.js'))) {
 }
 if (!existsSync(PATCH)) throw new Error(`patch missing: ${PATCH}`)
 
+// This revision contains all seven patch changes and updates the panel CSS
+// inside a patch hunk, so the old patch cannot be reverse-applied verbatim.
+const patchedRevision = '6e6d550e162fd59e18c7520330cc09356ef7856a'
+const head = git(['rev-parse', 'HEAD'])
+if (head.status === 0 && head.stdout.trim() === patchedRevision && git(['diff', '--quiet', 'HEAD', '--']).status === 0) {
+  console.log('dsh-see-now: VIVY心核 panel patch is included in this revision')
+  process.exit(0)
+}
+
 const already = git(['apply', '--reverse', '--check', PATCH])
 if (already.status === 0) {
   console.log('dsh-see-now: VIVY心核 panel patch already applied')
