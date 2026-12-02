@@ -261,7 +261,10 @@ test('the approval tab sits directly after 概览 and before AutoDream', () => {
   const start = source.indexOf('const TABS = [')
   const block = source.slice(start, start + 400)
   const ids = [...block.matchAll(/\['([a-z]+)', '([^']+)'\]/g)].map(match => match[1])
-  assert.deepEqual(ids.slice(0, 3), ['overview', 'approval', 'dream'])
+  // New tabs may sit in between (the aggregate approval board does); the relative order of the three
+  // original tabs is what this pins.
+  const original = ids.filter(id => ['overview', 'approval', 'dream'].includes(id))
+  assert.deepEqual(original, ['overview', 'approval', 'dream'])
 })
 
 test('the evolution CSS keeps every selector prefixed and only animates evo-in', () => {
@@ -342,19 +345,14 @@ test('the plugin mounts a lazy record store and still renders /overview when it 
   for (const dispose of disposers) await dispose()
 })
 
-test('the records tab browses Evolution records through GET-only endpoints', () => {
+test('the dead records page is gone while the record read API stays GET-only', () => {
+  // DV-EV-020 chose B: the cross-domain candidate producer and the empty page it fed are deleted, not
+  // wired up. The append-only store and its read routes stay — they are a contract, not dead wiring.
   const source = readFileSync(CLIENT, 'utf8')
-  assert.match(source, /\['records', '进化记录'\]/)
-  assert.match(source, /function RecordsTab\(/)
-  assert.match(source, /else if \(tab === 'records'\) content = h\(RecordsTab, \{ refreshKey \}\)/)
-  const region = source.slice(source.indexOf('function RecordsTab('), source.indexOf('function SessionsTab('))
-  assert.ok(region.length > 0)
-  assert.ok((region.match(/request\(`/g) ?? []).length >= 2, 'list and detail each read through request')
-  assert.equal((region.match(/, undefined, controller\.signal\)/g) ?? []).length, 2)
-  assert.match(region, /encodeURIComponent/)
-  assert.doesNotMatch(region, /method: 'POST'|body:/)
-  // /proposal and /publication answer { ok, record: { id, kind, record, history } }.
-  assert.match(region, /setDetail\(result\.record\)/)
-  assert.doesNotMatch(region, /setDetail\(result\)/)
-  assert.match(region, /kind === 'proposal' \|\| selected\.kind === 'publication'|selected\.kind === 'proposal' \|\| selected\.kind === 'publication'/)
+  assert.doesNotMatch(source, /\['records', '进化记录'\]/)
+  assert.doesNotMatch(source, /function RecordsTab\(/)
+  const http = readFileSync(new URL('../plugins/dsh-evolution/src/http.mjs', import.meta.url), 'utf8')
+  assert.match(http, /route === '\/records' && req\.method === 'GET'/, '/records must stay readable')
+  assert.match(http, /route === '\/evidence' && req\.method === 'GET'/, '/evidence must stay readable')
+  assert.match(http, /route === '\/proposal' \|\| route === '\/publication'\) && req\.method === 'GET'/, 'a record and its history must stay readable')
 })
