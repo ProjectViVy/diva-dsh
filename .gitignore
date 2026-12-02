@@ -16,6 +16,10 @@ artifacts/
 # 本地备份包
 *.tgz
 
+# dsh-oil-ui 从 submodule 摘除后仍本地保留（profile 用 link: 依赖它提供 oil-ui 技能），
+# 不再跟踪，也不要让它作为未跟踪嵌套仓库出现在 git status 里。
+third-party/dsh-oil-ui/
+
 # 私人插件源码（第三档源码级安装）：只有说明书进仓库，规则见 user-plugins/README.md
 user-plugins/*
 !user-plugins/README.md
