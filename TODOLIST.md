@@ -9,12 +9,12 @@
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
 - [ ] **DV-OPS-023 personal 模式下 agent 无法 git push：worker-gitconfig 把凭据清空且没有兜底** `sev-P1`
-  状态: fixed-in-tree（补丁已改并重建 `superagent/lib`；**需重启 3082 才生效**）｜ owner: lead ｜ 开始: 2026-12-02 23:30 ｜ 完成: 2026-12-02 23:40 ｜ Scope: patches/superagent-personal.patch、superagent/lib/（构建产物，不入库）、TODOLIST.md
+  状态: **done（2026-12-03 00:0x 重启后验证）**——`worker-gitconfig` 已出现 `helper = osxkeychain`，agent 侧 `git push --dry-run` 对 origin/diva/子仓均返回 up-to-date｜ owner: lead ｜ 开始: 2026-12-02 23:30 ｜ 完成: 2026-12-02 23:40 ｜ Scope: patches/superagent-personal.patch、superagent/lib/（构建产物，不入库）、TODOLIST.md
   现象：本会话内 `git push` 恒报 `fatal: could not read Username for 'https://github.com': terminal prompts disabled`，而操作者终端里同一命令能推。`gh auth status` 也一直显示未登录。
   根因：启动器把 `GIT_CONFIG_GLOBAL` 指向 `.artifacts/dsh-home/state/superagent-local/worker-gitconfig` 并设 `GIT_CONFIG_NOSYSTEM=1`；该文件在 **personal 模式**（未配置 GitHub Source）下只有 `[credential] helper =`（清空），而 `superagent-personal.patch` 当初把 GitHub 那段做成可选后，**personal 分支没有任何替代凭据源** → git 既看不到系统 osxkeychain，也没有 helper，只能失败。`gh` 看似“没登录”是同一件事的另一面：真正缺的是凭据链路，不是登录动作。
   修复：在 `superagent-personal.patch` 的 personal 分支加一段平台兜底——`process.platform === 'darwin'` 时写入 `[credential "https://github.com"] helper = osxkeychain`（仅 macOS；其它平台行为不变），并把 `tests/environment.spec.ts` 里“personal 模式不得出现该段”的断言改成按平台判断。
   验证：`patches/superagent-personal.patch` 重新生成后，全部 15 个补丁在干净上游按序 `git apply` 成功；`pnpm run build` 通过，`superagent/lib/poll-*.js` 含 `osxkeychain`；`tests/environment.spec.ts` **13 passed / 1 failed**，唯一失败（`ignores the operator's global and system git configuration…`）在**未打补丁的干净上游同样失败**，属既有环境问题，非本次引入。另：gh 已用钥匙串里那条 40 位 PAT 重新登录（keyring），`gh auth status` 正常。
-  下一步：主人重启 3082 → `grep osxkeychain .artifacts/dsh-home/state/superagent-local/worker-gitconfig` 应命中 → agent 侧 `git push --dry-run` 不再要求用户名。
+  已验证（重启后）：`worker-gitconfig`（23:42:32 重建）含 `[credential "https://github.com"] helper = osxkeychain`；`git push --dry-run diva main` 与 `git -C plugins/memory push --dry-run origin main` 均 `Everything up-to-date`。
   未验证：其它平台（Windows/Linux）的兜底未做；`pnpm run setup` 全量重跑未执行（只重建了 superagent）。
   日志：docs/logs/2026-12-dsh-runtime/git-credentials-personal/
 
@@ -24,7 +24,8 @@
   四件：①面板「最近记忆」`records.slice(0,5)` 取的是**按重要度排序**的前 5（第 5 条正好是 09:31 第 3 轮），改由 `snapshot().recent` 按时间倒序给；②自动简报只在 `turn/end` 评估，会话在 30 分钟门槛前结束就永不 recap（实测 20:59–21:21 那段 27 轮 0 份），加 60s 空闲扫描复用现有门槛；③内部会话只被挡在临时卡外、没挡在 recap 外（`orchestrator-5e3d…` 已写 6 条进卡），触发口补守卫；④temp 已覆盖条目读侧退役、写侧仍留盘（113 条中 70 条已退役），压实判据加「已覆盖即丢」。
   已做：①`service.snapshot()` 增 `recent`（createdAt 倒序 5 条）+ `client.js` 改用它，`records` 排序不动；②`DEFAULTS.sweepIntervalMs=60s`（0 关闭，上限 10min）+ `sweepIdle()`（原有三门槛 + 空闲判据 + `lastAttemptAt` 失败节流）+ `ctx.effect` 注册 `unref` 定时器；③`onSessionEvent`/`sweepIdle` 双补 `isSubagentSession`/`isInternalSessionId` 守卫；④`temp.mjs` 新增 `COVERED_PRUNE_MIN=32`，`append()` 收 `isCovered` 并在压实时删已覆盖条目，读写共用 `index.mjs` 的 `coveredByRecap`。
   验证：`npm test` **1872 项 1865 过 0 失败 7 跳过**；recap 43/43（+4 例：空闲补简报、中途不插播、内部会话与子 agent 不产简报、失败节流）、temp 退役 3/3、memory-actmem 18/18（+1 例 snapshot.recent）。真实卡离线核对：`recent` 首条 = `18:39 第 4 轮`；`temp.jsonl` 113 行中含 70 行已覆盖，下次写入预计压到 44 行。
-  下一步：主人重启 3082 → 硬刷新面板 → A1「最近记忆」首条为 18:39 那批、A2 temp 行数降到 40 余、A4 `orchestrator-*` 不再增长；A3 空闲 30 分钟后应自动出现一条 `trigger=auto`。
+  重启后已验证（23:42 重启）：**A1** 面板 API `/dsh-memory/api/card` 返回 `recent`，首条是 `记忆 · 23:26` 那批（按时间倒序 5 条）；**A2** `temp.jsonl` 125 行 → **13 行**（真实卡上一次 append 触发压实，与副本模拟的 13 一致）。
+  仍待观察：**A3** 空闲 30 分钟后的自动补简报；**A4** 下次 AutoDream 后 `orchestrator-*` 计数（当前仍为 6，未再增长）。
   未验证：真机面板渲染（client.js 需硬刷新）；空闲扫描的真实触发（要等 30 分钟，单测用 `delayMs:20` 覆盖同一路径）；失败节流的真机频率。历史 4 条 `orchestrator-*` 简报仍在卡上（本轮不删数据）。
   日志：docs/logs/2026-11-memory-card-context/v0.9.1-recap-lifecycle-fixes/
 
