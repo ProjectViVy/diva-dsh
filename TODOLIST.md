@@ -8,6 +8,26 @@
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
+- [ ] **DV-OPS-025 根仓 origin 指向已删除仓 AgentFederation：push/pull 默认目标全部失效** `sev-P1`
+  状态: **done（2026-12-03 00:5x）**｜ owner: lead ｜ 开始: 2026-12-03 00:4x ｜ 完成: 2026-12-03 00:5x ｜ Scope: `.git/config`（不改代码）
+  现象：主人「我把 agentfedora 那边的删掉了。现在以后只锚定 diva 就好。这个是个非常严重的 bug。」
+  根因：根仓有 **两个** remote——`diva`（ProjectViVy/diva-dsh，活）与 `origin`（AgentFederation/dsh-superagent-template，已被主人删除）。`main` 跟踪的是 **`origin/main`**，所以裸 `git push` / `git pull` / `git fetch` 的默认目标全是那条死链；`git ls-remote origin` 实测 `remote: Repository not found`。
+  影响面（已核实）：①子仓全部指向 `vivy-dsh`/上游/第三方，**无一处**引用 AgentFederation；②`.gitmodules` 无 AgentFederation 条目；③脚本无硬编码 `origin`（唯一命中是测试里的局部目录名，无关）。问题只在根仓 `.git/config`。
+  修复：`git remote remove origin` + `git branch --set-upstream-to=diva/main main`；随后核对 `refs/remotes/` 只剩 `diva/*`，`git config` 只剩 `branch.main.remote=diva`。
+  安全性（动前核实）：本地 HEAD `5053b51` 与 `diva/main` **完全一致**，`diva/main..HEAD` 为空，无提交会丢；三个本地分支（`backup/pre-merge-diva-20261118`、`backup/pre-sync-20261113`、`feat/dsh-mempalace`）的独有提交数均为 0，全部已在 main 历史内。
+  验证：`git push --dry-run` → `Everything up-to-date`；`git fetch --dry-run` 正常；`git remote -v` 只有 diva；`git branch -vv` 显示 `[diva/main]`。
+  备注：动前配置已留档 `.artifacts/cleanup-archive/remote-fix/before.txt`。今后只锚定 diva。
+
+- [ ] **DV-OPS-024 本地工作区减重：24G → 6.3G** `sev-P3`
+  状态: **done（2026-12-03 00:35）**｜ owner: lead ｜ 开始: 2026-12-02 23:5x ｜ 完成: 2026-12-03 00:35 ｜ Scope: `.artifacts/`（不改代码）
+  目标：主人「帮本地工作整理一下，各种东西都太乱了。既然已经上传，那么没必要的缓存可以直接删了」。
+  已做：`.artifacts/upstream-checkout`（8.8G 旧部署副本，3082 cwd 已在主仓）、`dsh-rc5-check`（2.7G，工作区干净）、`pnpm-store`（2.8G）、`tmp`（897M，TMPDIR 已外置）、`xdg-cache`（438M）、`npm-cache`（30M）、`backups/*` 除被引用 88K（1.0G）、`pnpm-home`（841M）、782 个历史日志（16M）、一次性探测目录与根目录 `.oil-ui/ artifacts/` 均已归档或删除。归档留在 `.artifacts/cleanup-archive/`（60M，含 README 与 MANIFEST）。
+  保留：`dsh-home`（573M 运行态）、被 `component-migration.json` 引用的 88K 备份、`tools/`、`surfcore-adapter/`、`fixtures/`、`test-tmp/`、`xdg-config/`（含 gh 凭据）、`proxy.json`/`*setup.json`/`stage-token`、`review/`、`reference/`。
+  验证：`npm test` 1872 项 / 1865 通过 / 0 失败 / 7 跳过（与清理前基线一致）；3082 HTTP 401 鉴权正常、PID 39955 存活；`git status` 干净。
+  失误与修复：①`review/` 是 git 跟踪的 68 个 UI 截图，误删后 `git checkout` 恢复；②`.artifacts/control/` 是运行态（PID 与 launched-proxy），误归档后已从归档恢复 `launched-proxy`。教训：判缓存要同时满足「不在 git 跟踪内」且「不被运行态脚本读写」。
+  未做：`reference/`（127M，三个上游参考仓）未处理；`pnpm-home`/`tmp` 等空目录会被启动器在下次运行时按需重建，属正常。
+  记录：`.artifacts/cleanup-archive/README.md`
+
 - [ ] **DV-OPS-023 personal 模式下 agent 无法 git push：worker-gitconfig 把凭据清空且没有兜底** `sev-P1`
   状态: **done（2026-12-03 00:0x 重启后验证）**——`worker-gitconfig` 已出现 `helper = osxkeychain`，agent 侧 `git push --dry-run` 对 origin/diva/子仓均返回 up-to-date｜ owner: lead ｜ 开始: 2026-12-02 23:30 ｜ 完成: 2026-12-02 23:40 ｜ Scope: patches/superagent-personal.patch、superagent/lib/（构建产物，不入库）、TODOLIST.md
   现象：本会话内 `git push` 恒报 `fatal: could not read Username for 'https://github.com': terminal prompts disabled`，而操作者终端里同一命令能推。`gh auth status` 也一直显示未登录。
