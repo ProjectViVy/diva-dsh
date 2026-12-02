@@ -250,3 +250,35 @@ test('the public action route exposes update and the facade delegates to the sam
   assert.equal((await service.actmem.status()).cardSubjectId, SUBJECT)
   assert.equal((await service.actmem.snapshot()).records[0].text, '面板修改后的记忆')
 })
+
+test('the snapshot exposes a time-ordered recent list beside the card ordering', async t => {
+  const dir = fixture(t, 'memory-actmem-recent-')
+  mkdirSync(join(dir, 'data'), { recursive: true })
+  // 9 条：一条很旧但重要度极高，其余按时间递增、重要度低。
+  // 直接 slice 卡片顺序会先拿到那条旧的，而「最近记忆」必须按时间。
+  const seeded = [
+    { id: 'mem_old_important', source: 'manual', text: '旧的但重要', title: '旧的但重要', createdAt: '2026-01-01T00:00:00.000Z', importance: 95 },
+    ...Array.from({ length: 8 }, (_, index) => ({
+      id: `mem_recent_${index}`,
+      source: 'manual',
+      text: `第 ${index} 条新记忆`,
+      title: `第 ${index} 条新记忆`,
+      createdAt: `2026-11-${String(index + 10).padStart(2, '0')}T00:00:00.000Z`,
+      importance: 50,
+    })),
+  ]
+  writeFileSync(join(dir, 'data', 'memory-card.json'), JSON.stringify({ version: 2, records: seeded }))
+
+  const service = createMemoryService({ stateDir: dir, subject: async () => SUBJECT })
+  const snapshot = await service.snapshot()
+
+  assert.equal(snapshot.recent.length, 5)
+  assert.deepEqual(
+    snapshot.recent.map(record => record.id),
+    ['mem_recent_7', 'mem_recent_6', 'mem_recent_5', 'mem_recent_4', 'mem_recent_3'],
+    'recent 必须按 createdAt 倒序，不能按重要度',
+  )
+  // 卡片自己的排序（重要度优先）不受影响：那是「记忆列表」分页用的。
+  assert.equal(snapshot.records[0].id, 'mem_old_important')
+  assert.ok(snapshot.records.length >= seeded.length)
+})

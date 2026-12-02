@@ -8,6 +8,16 @@
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
+- [ ] **DV-MEM-011 recap 生命周期四修：面板取数、空闲补简报、内部会话过滤、temp 写侧退役** `sev-P1`
+  状态: waiting-user（代码、测试、文档完成；**需重启 3082 + 面板硬刷新**，然后按 acceptance.md 过 A1/A2/A4，A3 转观察）｜ owner: lead ｜ 开始: 2026-12-02 22:35 ｜ 完成: 2026-12-02 22:50 ｜ Scope: plugins/memory/src/{service.mjs,client.js}、plugins/dsh-actmem-recap/src/{index.mjs,temp.mjs,README.md,cordis.patch.yml}、tests/{actmem-recap,actmem-temp-retire,memory-actmem}.test.mjs、TODOLIST.md、docs/logs/2026-11-memory-card-context/v0.9.1-recap-lifecycle-fixes/
+  来源：主人 2026-12-02「我看最后一条：记忆 · 09:31 第 3 轮，改之后好像一条都没进」→ 核实是面板取数错，不是写入失败（18:39 的 4 条已进卡，在数组末尾）。
+  四件：①面板「最近记忆」`records.slice(0,5)` 取的是**按重要度排序**的前 5（第 5 条正好是 09:31 第 3 轮），改由 `snapshot().recent` 按时间倒序给；②自动简报只在 `turn/end` 评估，会话在 30 分钟门槛前结束就永不 recap（实测 20:59–21:21 那段 27 轮 0 份），加 60s 空闲扫描复用现有门槛；③内部会话只被挡在临时卡外、没挡在 recap 外（`orchestrator-5e3d…` 已写 6 条进卡），触发口补守卫；④temp 已覆盖条目读侧退役、写侧仍留盘（113 条中 70 条已退役），压实判据加「已覆盖即丢」。
+  已做：①`service.snapshot()` 增 `recent`（createdAt 倒序 5 条）+ `client.js` 改用它，`records` 排序不动；②`DEFAULTS.sweepIntervalMs=60s`（0 关闭，上限 10min）+ `sweepIdle()`（原有三门槛 + 空闲判据 + `lastAttemptAt` 失败节流）+ `ctx.effect` 注册 `unref` 定时器；③`onSessionEvent`/`sweepIdle` 双补 `isSubagentSession`/`isInternalSessionId` 守卫；④`temp.mjs` 新增 `COVERED_PRUNE_MIN=32`，`append()` 收 `isCovered` 并在压实时删已覆盖条目，读写共用 `index.mjs` 的 `coveredByRecap`。
+  验证：`npm test` **1872 项 1865 过 0 失败 7 跳过**；recap 43/43（+4 例：空闲补简报、中途不插播、内部会话与子 agent 不产简报、失败节流）、temp 退役 3/3、memory-actmem 18/18（+1 例 snapshot.recent）。真实卡离线核对：`recent` 首条 = `18:39 第 4 轮`；`temp.jsonl` 113 行中含 70 行已覆盖，下次写入预计压到 44 行。
+  下一步：主人重启 3082 → 硬刷新面板 → A1「最近记忆」首条为 18:39 那批、A2 temp 行数降到 40 余、A4 `orchestrator-*` 不再增长；A3 空闲 30 分钟后应自动出现一条 `trigger=auto`。
+  未验证：真机面板渲染（client.js 需硬刷新）；空闲扫描的真实触发（要等 30 分钟，单测用 `delayMs:20` 覆盖同一路径）；失败节流的真机频率。历史 4 条 `orchestrator-*` 简报仍在卡上（本轮不删数据）。
+  日志：docs/logs/2026-11-memory-card-context/v0.9.1-recap-lifecycle-fixes/
+
 - [ ] **DV-MEM-010 摘要回卡 + facts 分区：把 recap 三份产物各归其位** `sev-P1`
   状态: waiting-user（代码、测试、文档完成；**需重启 3082 载入新代码**，然后按 acceptance.md 过 A1–A4）｜ owner: lead ｜ 开始: 2026-12-02 09:35 ｜ 完成: 2026-12-02 09:45 ｜ Scope: plugins/memory/src/card-engine.mjs、plugins/dsh-actmem-recap/{src/index.mjs,README.md,cordis.patch.yml}、tests/{memory-card-briefs,actmem-recap,assistant-scheduler}.test.mjs、TODOLIST.md、docs/logs/2026-11-memory-card-context/v0.9.0-recap-summary-back/
   目标：主人 2026-12-02「让摘要重新进卡退役重新进宫吧，因为实际上这已经长期管用了，实测好用」＋对 facts 给出 A/B 两案。

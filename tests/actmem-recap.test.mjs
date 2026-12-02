@@ -147,6 +147,7 @@ function fakeCtx(reply) {
   const requests = []
   const listeners = []
   const commands = new Map()
+  const disposers = []
   const stream = async function* (request) {
     requests.push(request)
     yield { type: 'text-delta', index: 0, text: reply.slice(0, 4) }
@@ -161,12 +162,24 @@ function fakeCtx(reply) {
     commands: { register: definition => { commands.set(definition.name, definition); return () => {} } },
     agents: { get: () => undefined },
     on: (type, handler) => { listeners.push({ type, handler }); return () => {} },
+    // cordis 的 effect 两种写法都支持：返回清理函数，或 yield 清理函数。
+    // 空闲扫描用的是后者（生成器里 yield），所以替身必须把 yield 出来的函数收好。
     effect: factory => {
-      const iterator = factory()
-      for (let step = iterator.next(); step.done !== true; step = iterator.next()) { /* drain registrations */ }
+      const value = factory()
+      if (typeof value === 'function') { disposers.push(value); return value }
+      if (value !== null && typeof value === 'object' && typeof value.next === 'function') {
+        for (let step = value.next(); step.done !== true; step = value.next()) {
+          if (typeof step.value === 'function') disposers.push(step.value)
+        }
+      }
+      return () => {}
     },
   }
-  return { ctx, requests, listeners, commands }
+  return {
+    ctx, requests, listeners, commands,
+    /** 停掉插件注册的定时器，避免跨用例串味。 */
+    dispose: () => { for (const dispose of disposers.splice(0)) { try { dispose() } catch { /* 清理失败不影响断言 */ } } },
+  }
 }
 
 test('the /recap command generates, stores, and renders a recap', async t => {
@@ -898,4 +911,110 @@ test('a recap accepts local and qq but still refuses the leaking scopes', () => 
       `${leaking} reaches the Bilibili context and must stay refused`,
     )
   }
+})
+
+// ── 空闲扫描 / 内部会话过滤（DV-MEM-011）────────────────────────────────────
+// 自动简报原先只在 `turn/end` 那一刻看表：门槛要 30 分钟，而一段话常常十几分钟
+// 就说完，之后不再有 turn/end，那份简报永远不会生成（2026-12-02 实测：一段 27 轮
+// 的会话产出 0 份）。这里把「时间到了」也变成触发点。
+
+/** 带真实可见对话与 turn/end 的会话，供扫描用（`latestTurn` 读 snapshotEvents）。 */
+function liveSession(id, turns, header = undefined) {
+  const log = []
+  for (const cell of cells) {
+    log.push(cell.kind === 'user'
+      ? { type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: cell.text }] } }
+      : { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: cell.text }] } } })
+  }
+  for (const turn of turns) log.push({ type: 'turn/end', data: { turn, reason: 'success' } })
+  return {
+    id,
+    header,
+    surface: { nodes: log.map((_, index) => index) },
+    eventAt: seq => log[seq],
+    requestHeader: () => ({ config: { provider: 'p', model: 'm' } }),
+    snapshotEvents: () => log,
+  }
+}
+
+const emitTurn = (listeners, session, turn) => listeners
+  .filter(item => item.type === 'session/event')
+  .forEach(item => item.handler(session, { type: 'turn/end', data: { turn, reason: 'success' } }))
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+test('an idle session gets a recap without waiting for another turn', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'actmem-recap-idle-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const { ctx, listeners, dispose } = fakeCtx('{"summary":"空闲补一份","next_action":null}')
+  t.after(dispose)
+  apply(ctx, { stateDir: dir, auto: true, delayMs: 20, sweepIntervalMs: 5, minCompletedTurns: 3, minTurnsBetweenRecaps: 2 })
+
+  const session = liveSession('session-idle', [4, 5, 6])
+  emitTurn(listeners, session, 4) // 播种基线
+  emitTurn(listeners, session, 5)
+  emitTurn(listeners, session, 6)
+  const file = join(dir, 'recaps.jsonl')
+  assert.deepEqual(storedRecords(file), [], 'turn 路径被时间门槛挡住')
+
+  await sleep(80)
+  const records = storedRecords(file)
+  assert.equal(records.length, 1, '空闲扫描应该补上一份')
+  assert.equal(records[0].trigger, 'auto')
+  assert.equal(records[0].summary, '空闲补一份')
+
+  await sleep(60)
+  assert.equal(storedRecords(file).length, 1, '补完之后轮次门槛挡住重复触发')
+})
+
+test('the idle sweep does not fire while a conversation is still active', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'actmem-recap-busy-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const { ctx, listeners, dispose } = fakeCtx('{"summary":"不该出现","next_action":null}')
+  t.after(dispose)
+  apply(ctx, { stateDir: dir, auto: true, delayMs: 60_000, sweepIntervalMs: 5, minCompletedTurns: 3, minTurnsBetweenRecaps: 2 })
+
+  const session = liveSession('session-busy', [4, 5, 6])
+  emitTurn(listeners, session, 4)
+  emitTurn(listeners, session, 5)
+  emitTurn(listeners, session, 6)
+  await sleep(60)
+  assert.deepEqual(storedRecords(join(dir, 'recaps.jsonl')), [], '还没到 delayMs 就不该扫出简报')
+})
+
+test('internal and subagent sessions never produce a recap', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'actmem-recap-internal-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const { ctx, listeners, dispose } = fakeCtx('{"summary":"不该进卡","next_action":null}')
+  t.after(dispose)
+  apply(ctx, { stateDir: dir, auto: true, delayMs: 0, sweepIntervalMs: 5, minCompletedTurns: 3, minTurnsBetweenRecaps: 2 })
+
+  // Dream / 执行器 / 路由器：第一条「用户消息」是演化器写给执行模型的指令，不是人话。
+  for (const id of ['dream-abc123', 'worker-abc123', 'orchestrator-abc123']) {
+    const internal = liveSession(id, [1, 2, 3, 4])
+    for (const turn of [1, 2, 3, 4]) emitTurn(listeners, internal, turn)
+  }
+  const subagent = liveSession('session-sub', [1, 2, 3, 4], { origin: 'subagent', delegationDepth: 1 })
+  for (const turn of [1, 2, 3, 4]) emitTurn(listeners, subagent, turn)
+
+  await sleep(60)
+  assert.deepEqual(storedRecords(join(dir, 'recaps.jsonl')), [], '内部会话与子 agent 都不该写简报')
+})
+
+test('a failed idle attempt is throttled instead of hammering the model every tick', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'actmem-recap-throttle-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const { ctx, listeners, requests, dispose } = fakeCtx('这不是 JSON')
+  t.after(dispose)
+  apply(ctx, { stateDir: dir, auto: true, delayMs: 100, sweepIntervalMs: 5, minCompletedTurns: 3, minTurnsBetweenRecaps: 2 })
+
+  const session = liveSession('session-fail', [4, 5, 6])
+  emitTurn(listeners, session, 4)
+  emitTurn(listeners, session, 5)
+  emitTurn(listeners, session, 6)
+
+  await sleep(130)
+  assert.equal(requests.length, 1, '第一次尝试失败后应该只调用一次模型')
+  await sleep(40)
+  assert.equal(requests.length, 1, 'delayMs 内不重试（扫描每 5ms 一次，若没节流这里会涨到 8 次）')
 })
