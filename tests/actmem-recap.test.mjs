@@ -317,9 +317,10 @@ test('a recap lands in the decaying card and never in the Bilibili context', asy
 
   const directory = join(home, 'actmem-recap')
   const { ctx, commands } = fakeCtx('{"summary":"把 recap 接进记忆卡了","next_action":"观察衰减"}')
-  // 这条专门验「摘要进卡」的旧路径：D-a 之后默认 writeSummaries=false，
-  // 所以这里显式要它，确保这条路径没被拆掉、并且行为与改动前一致。
-  apply(ctx, { stateDir: directory, card: { enabled: true, writeSummaries: true } })
+  // DV-MEM-010：摘要默认重新进卡，**这里故意不传 writeSummaries**——这条测的就是
+  // 默认值。11-30 的 D-a 注释说「D-a 之后默认 false，所以显式要它」，那个默认已经翻回来了；
+  // 留着显式开关会让默认值再次无声漂走。
+  apply(ctx, { stateDir: directory, card: { enabled: true } })
   const invocation = {
     agent: { session: {
       id: 'session-card',
@@ -419,9 +420,9 @@ test('an unreachable memory component degrades to the JSONL store', async t => {
   t.after(() => { process.env.DSH_HOME = previousHome; rmSync(home, { recursive: true, force: true }) })
   const directory = join(home, 'actmem-recap')
   const { ctx, commands } = fakeCtx('{"summary":"没有记忆卡也要能出简报","next_action":null}')
-  // 这条验的是「卡的写入失败要降级、简报本身仍成功」。D-a 之后摘要默认不写卡，
-  // 所以显式打开 writeSummaries，否则它测的是一个不再存在的路径。
-  apply(ctx, { stateDir: directory, card: { enabled: true, writeSummaries: true } })
+  // 这条验的是「卡的写入失败要降级、简报本身仍成功」。摘要现在默认写卡，
+  // 所以不需要额外打开 writeSummaries（默认就是 true）。
+  apply(ctx, { stateDir: directory, card: { enabled: true } })
   const result = await commands.get('recap').handler({
     agent: { session: {
       id: 'session-nocard',

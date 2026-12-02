@@ -220,7 +220,9 @@ const upsertBody = (overrides = {}) => JSON.stringify({
   action: 'upsert',
   input: {
     kind: 'reminder', title: '提醒交材料', instruction: '提醒主人交材料',
-    timeZone: 'Asia/Shanghai', rule: { type: 'at', at: '2026-12-01T01:00:00.000Z' },
+    // `at` 规则必须是「未来时刻」；写死日期会在当天过期（2026-12-02 实测：上一个写死的
+    // 2026-12-01 一过零点，这套用例就开始以 400 失败）。按当前时间往后推一天，免得再烂一次。
+    timeZone: 'Asia/Shanghai', rule: { type: 'at', at: new Date(Date.now() + 86_400_000).toISOString() },
     adapter: { sessionId: 'session-host' },
     ...overrides,
   },

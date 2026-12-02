@@ -8,6 +8,17 @@
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
+- [ ] **DV-MEM-010 摘要回卡 + facts 分区：把 recap 三份产物各归其位** `sev-P1`
+  状态: waiting-user（代码、测试、文档完成；**需重启 3082 载入新代码**，然后按 acceptance.md 过 A1–A4）｜ owner: lead ｜ 开始: 2026-12-02 09:35 ｜ 完成: 2026-12-02 09:45 ｜ Scope: plugins/memory/src/card-engine.mjs、plugins/dsh-actmem-recap/{src/index.mjs,README.md,cordis.patch.yml}、tests/{memory-card-briefs,actmem-recap,assistant-scheduler}.test.mjs、TODOLIST.md、docs/logs/2026-11-memory-card-context/v0.9.0-recap-summary-back/
+  目标：主人 2026-12-02「让摘要重新进卡退役重新进宫吧，因为实际上这已经长期管用了，实测好用」＋对 facts 给出 A/B 两案。
+  决策：摘要 `writeSummaries` 默认改回 `true`，但**另开 section「最近的归队简报」限 3 条**（priority 32），不占 `recent` 名额；facts 仍在 `recent`，名额 8→10。理由：D-a 的容量前提是「8 条摘要占满 8 位」，实测 3 条摘要（≈600 字）+ 10 条 facts（≈320 字）在 2200 预算内。facts 否决独立模块（temp 式账本无衰减/退役/归档，会重现「写进去没人读得到」）；否决第二张卡（双份维护+双份预算，衰减差异已由 importance 覆盖）。
+  已做：①`isRecapBrief()` + `sectionize` 简报分流（不受 recentDays 限制，排除 retiredAt/fuzzy）；②`limits` 加 `briefs`（9999/1/3），qq `recent` 8→10；③`calls` 插「最近的归队简报」（priority 32）；④recap `writeSummaries` 默认 true + 注释/README/cordis 重写；⑤修掉三处「摘要直接写 MemPalace」的错误表述（源码注释、README、本文件 DV-MEM-008 条目）；⑥新增 `tests/memory-card-briefs.test.mjs` 7 例，`actmem-recap` 两条用例改验默认值。
+  验证：`npm test` **1834 项 1827 过 0 失败 7 跳过**；记忆相关批量 288/288；recap 两文件 51/51；真实卡离线渲染 **1605/2200 字**，简报区自动收进 3 条历史摘要（无需迁移）。
+  顺带修复（与本任务无关但挡住全量绿灯）：`tests/assistant-scheduler.test.mjs` 的 `upsertBody()` 写死 `at:'2026-12-01T01:00Z'`，过零点后必 400；改为按当前时间推一天。
+  下一步：主人重启 3082 → A1 注入 ≤2200 且含「最近的归队简报」、A3 `/recap` 后 `cardStored:true`、A4 facts 仍进 `recent`。
+  未验证：真机注入与真实 recap 写卡（重启后才可能）；退役→归档的真实回执（摘要约 7–14 天才会模糊，只能靠既有用例）；`/recap` 仍无 `list`，摘要的人可读回看还没做。
+  日志：docs/logs/2026-11-memory-card-context/v0.9.0-recap-summary-back/
+
 - [ ] **DV-MEM-009 历史简报迁到 local + 面板「待确认常驻」+ 写卡补会话锚点** `sev-P1`
   状态: 迁移已执行并验证；面板与锚点代码完成，**面板需重启 3082 + 硬刷新** ｜ owner: lead ｜ 开始: 2026-11-30 16:55 ｜ 完成: 2026-11-30 17:10 ｜ Scope: plugins/memory/scripts/migrate-scope.mjs、plugins/memory/src/{tools.mjs,http.mjs,client.js}、tests/{memory-card-tools,memory-plugin}.test.mjs、docs/logs/2026-11-memory-card-context/v0.8.0-scope-migration-and-pin-panel/
   目标：主人 2026-11-30 四项决策「1、59 条历史简报，做所有的迁移。2、面板要做 3、全局肯定要修 4、你先不管。」
@@ -24,13 +35,14 @@
 - [ ] **DV-MEM-008 recap 契约加 facts[]：卡装事实，不装流水账** `sev-P2`
   状态: waiting-user（代码、测试完成；**需重启 3082 载入新代码**）｜ owner: lead ｜ 开始: 2026-11-30 09:5x ｜ 完成: 2026-11-30 10:1x ｜ Scope: plugins/dsh-actmem-recap/src/{parse.mjs,prompt.mjs,index.mjs,remember.mjs}、plugins/dsh-actmem-recap/{cordis.patch.yml,README.md}、tests/{actmem-recap-facts,actmem-recap}.test.mjs、docs/logs/2026-11-memory-card-context/v0.7.0-recap-facts/
   目标：主人 2026-11-30「你说 recap 带一个 facts，啥意思」（追问后认可）。
-  容量矛盾（实测）：单条摘要 ≈236 字 × `recent` 板块 8 位 = 1888 字，注入预算 2200 只剩 312 字——**摘要与 facts 都进卡则 facts 无处安放**。决策 **D-a**：摘要不再进卡（仍写 `recaps.jsonl` + MemPalace，`/recap last` 照旧可看），卡只收 facts。卡的定义是「记得的事」，不是「工作日志」。
+  容量矛盾（实测）：单条摘要 ≈236 字 × `recent` 板块 8 位 = 1888 字，注入预算 2200 只剩 312 字——**摘要与 facts 都进卡则 facts 无处安放**。决策 **D-a**：摘要不再进卡（当时以为仍写 `recaps.jsonl` + MemPalace，`/recap last` 照旧可看），卡只收 facts。卡的定义是「记得的事」，不是「工作日志」。
+  **2026-12-02 更正**：MemPalace 是只读归档，没有插件写入接口；不进卡就不会退役、也就进不了归档——那段时间摘要只存在于 `recaps.jsonl`。D-a 已由 DV-MEM-010 取代（摘要回卡，单独 section + 退役进宫）。
   已做：①`parse.mjs` 加 `facts` 契约 + `normalizeFact()`（text/importance/source_turn 校验）；②`prompt.mjs` 加整段防编造说明；③`remember.mjs` 加 `rememberFacts()`/`factTitle()`，逐条写卡带 `session:` 锚点；④`index.mjs` facts 逐条进卡、`writeSummaries=false` 时摘要跳过；⑤配置 `card.writeSummaries/maxFacts/factImportance` + 校验。
   **防编造主闸门**：`source_turn` 必填——给不出「来自第几轮用户原话」的 fact 直接丢弃（与 DV-MEM-003 的会话锚点是一条思路的两端：一条管写到哪个会话，一条管来自哪一轮）。宽容原则：坏一条丢一条，绝不让整份简报失败。
   验证：`npm test` **1828 项 1821 过 0 失败 7 跳过**（上一轮 1816/1809，+12 用例）；`actmem-recap-facts` 12/12，含两条真组件 IPC + 真记忆服务端到端（模板：两条 fact → 两条独立记录、带锚点、幂等跳过）。
   改到的旧测试均为预期内契约变更：`parseRecap` 返回形状补 `facts: []`；三条验「摘要写卡」的用例**显式**打开 `writeSummaries: true`（路径仍存在，只是不再默认走，不是放宽断言）。
   得记的坑：`registerMemoryInternal()` **返回的是清理函数不是请求处理器**，它把 handler 交给 `ctx.webServer.register`；写测试要自己接住。失败现象是 `memory component is unavailable`，很迷惑。
-  下一步：重启 → 按 acceptance.md 验 A（摘要不再进卡）、B（facts 带 `session:` 锚点与轮次标题）、E（注入卡里流水账是否让位给事实）。
+  下一步：验收项 A（摘要不再进卡）已作废——DV-MEM-010 恢复摘要进卡；B（facts 带 `session:` 锚点与轮次标题）、E 仍有效。
   未验证：真机无新 recap 故无真实 facts；**模型可能编造「有轮次号但不真来自那轮」的事实**——提示词拦不住，需抽查，这是本设计的剩余风险。
   日志：docs/logs/2026-11-memory-card-context/v0.7.0-recap-facts/
 
