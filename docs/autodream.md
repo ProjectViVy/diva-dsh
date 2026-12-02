@@ -1,5 +1,10 @@
 # AutoDream 与手动 refine
 
+> **本文描述的节拍与门槛已被 2026-12-02 的决定取代**：24 小时冷却 → **滚动 12 小时 + 有新证据才跑**；
+> 空计划不再占用周期；候选类型收敛为 skill/persona（记忆不经 AutoDream）。
+> 现行设计见 [autodream-cadence.md](autodream-cadence.md)（为什么不这么跑）与
+> [daydream.md](daydream.md)（高频那一半）。下面保留作现状说明，实现以新文档为准。
+
 AutoDream 由 `dsh-evolution` 在运行时启动就绪后检查一次，之后每 15 分钟再检查。默认要求距离上次精炼尝试（成功的或失败的）至少 24 小时，并且有至少 5 个新增会话、10 条去重的一手事件。设置位于「进化 → AutoDream」。插件热重载不会重复起定时器。
 
 满足条件后不经过任何准入：插件先冻结材料、写入请求日志，再用与上游 webhook 相同的方式自建一个会话（解析 preset → 建 Workspace 并挂载 → `agents.create` → 只读权限 → 命名 → 下发首条消息）。会话跑在自己的 agent preset「自动精炼」（`dsh-autodream`）里，没有 shell、没有文件工具，只用 `dream_refine` 读冻结材料并提交计划（见 [Dream 执行器](dream-executor.md)）。手动 refine 跳过数量和冷却门槛，但使用同一候选与批准流程；两种请求同一时刻只允许一个在跑。

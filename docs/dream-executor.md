@@ -1,5 +1,9 @@
 # Dream executor
 
+> **注意**：本文里的 "Read all of it before planning" 与"一次内联提交整个计划"已被判定为缺陷
+> （实测计划在 8.4 KB 处被截断），修法与验收见 [autodream-cadence.md](autodream-cadence.md) §7.1。
+> 白日梦不走这条路径（它没有会话、没有工具），见 [daydream.md](daydream.md)。
+
 AutoDream's refinement runs in its own Session type, not as an ordinary repository worker: it reads
 frozen evidence and submits candidates for human approval, and it cannot touch the workspace.
 

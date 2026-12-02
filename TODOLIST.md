@@ -85,9 +85,63 @@
   根因：① 两个 setup 脚本「`lib` 存在就不重建」，`dsh-continual-harness` 与 `dsh-laputa` 都跑着改名前的 `ticketId` 契约，而 `dream.mjs` 送 `requestId` → 技能与人格候选必被拒，run 记 `blocked`；② 临时记忆卡不挡根会话，Dream 的提示词被当成「主人说的话」投给所有新会话。
   已做：两个插件 `lib` 重建；`buildOutputIsStale()` 接入 setup 脚本根治；记忆卡按 `dream-`/`worker-`/`orchestrator-` 前缀写读双挡并清理历史行；`DV-TEST-013` 改为断言期摘掉 `DSH_HOME`（原判断是误判，那 4 例红是测试真连上了生产 Evolution）。
   验证：根仓 1763 过 0 失败 7 跳过；continual-harness 690/690；laputa 287/287 且 0 unhandled；层内端到端候选可入库、`pending()` 可见、重投幂等。
-  下一步：重启 → 按 `docs/logs/2026-11-evolution-chain-repair/acceptance.md` 过 A/B/C；重点看下次 Dream 后 `harness/skill-owner/candidates/` 是否出现目录。
+  下一步：本条的验收条件改为「AutoDream 跑完一次后 `harness/skill-owner/candidates/` 出现至少 1 个真实候选，并经人工批准发布」；白日梦/审批面板已冻结（主人 2026-12-02「不要加新功能」），不再作为本条的验收前提。
   未验证：真机一次完整 Dream；人格候选真审批流。测试曾污染生产数据，已清理并记在日志 verification.md §5。
   日志：docs/logs/2026-11-evolution-chain-repair/
+
+- [ ] **DV-EVO-002 修复 AutoDream 产不出候选：计划形状 + 载荷 + 空计划出口** `sev-P1`
+  状态: **waiting-user（本机部署已完成，待一次真机精炼）** ｜ owner: lead ｜ 开始: 2026-12-02 09:07 ｜ 完成: 2026-12-02 09:35 ｜ Scope: plugins/dsh-evolution/src/{dream.mjs,dream-tool.mjs,index.mjs,client.js}、plugins/dsh-evolution/{scripts/compact-manifest.mjs,tests/}、plugins/dsh-continual-harness/src/{coordinator-types.ts,owner-candidates.ts}、skills/diva-dream/SKILL.md、tests/{evolution,harness-owner-candidates}.test.mjs、docs/{autodream-cadence.md,evolution-chain-gaps.md,logs/2026-12-evolution-autodream-repair/}
+  **不在本次范围**：白日梦、进化审批面板（设计已存档，等修复落地、真的有过几次候选之后再评估；它们的文档保留，不删不改）。
+  目标：让 AutoDream 真的能交出候选。逐条复盘 2026-11-30 那次运行（12 次 `plan` 调用）：**11 次被拒，其中 8 次是同一类错**——`Fact card #N cites event:X which belongs to session-A, not session-B`；**所有提交的 `candidates` 都是空数组**，一次都没走到候选校验。所以死因不是"候选被严规则拦掉"，而是 ① 把"id→会话"的机械映射派给了模型，② 载荷 8.3 KB 又畸形一次，③ 空计划是最省事的出口（工具回 `No candidates: the run is settled here`，当场结案）。
+  已做（设计）：R1 工具按 ref 反查会话（卡片不再要 `sessionId`，或改成分次追加由工具盖章）｜R2 载荷改短别名/分次追加，一次提交 ≤2 KB｜R3 空计划要举证（每会话一句为什么无可改 + 覆盖率），工具先回缺口列表而不是结案｜六项接口修复（plan 载荷、`completed_empty`、错误立刻收敛、plan 后无 execute 的 grace、删 "Read all of it"、settle 后摘 snapshot）｜12h 滚动 + watermark 增量｜manifest 存量压缩｜`lastCheck` 不覆盖统计｜失败指数退避。
+  并入（2026-12-02 主人拍板）：**`T1a` 产率可观测**（每次运行记 `{sessions, refsRead, coverage, candidates, steps, tokens, elapsedMs, outcome}`，步数上限 120）｜**`DV-EV-020` 选 B：删除 `owner-candidates.ts` 与其单测、`CANDIDATE_OWNERS` 入口、记录页**｜**缺口 1（baseline 加只读技能目录 + 拒重名，见 `DV-EVO-003`）**。
+  已做：①R1 归属由工具按 ref 反查（含 `planRepairs`）；②R2 短别名 `#<seq>` / `s<index>#<seq>`；③R3 空计划必须"每会话有卡或 deferred"，结算为新 phase `completed_empty`；④六项接口修复（空计划 2h 短周期、`failSession`+watcher、5 分钟 execute grace、删 "Read all of it"、`DEFAULT_REFS` 80、settle 去快照 + `compact-manifest.mjs`）；⑤`T1a` 每次运行记 `{sessions,refs,refsRead,coverage,candidates,deferred,steps,tokens,elapsedMs,outcome}`；⑥`baseline.catalog` + 拒绝与已安装技能同名的候选（原来要人批准后才被发布拒绝）；⑦12h 滚动 + `boundSnapshot` 6 会话/300 refs FIFO；⑧按 B 删除 `owner-candidates.ts`、其 spec、根仓用例、`OwnerCandidateReport` 与面板「进化记录」页，保留 `records.mjs` 与只读路由。
+  验证：`node --test plugins/dsh-evolution/tests/*.test.mjs` **43/43**；`npm test` **1827 项 1819 过 7 跳过 1 失败**（失败为预先存在的时间炸弹，见 `DV-TEST-014`）；`compact-manifest --dry-run` 实测 39,174,801 → 44,172 字节。
+  下一步：按 `docs/logs/2026-12-evolution-autodream-repair/v0.1.0-candidates/acceptance.md` 跑一次手动精炼；A3（候选 ≥1）通过后本条转 done。
+  未验证：真机一次完整精炼；面板新标签的浏览器观感。
+  日志：docs/logs/2026-12-evolution-autodream-repair/v0.1.0-candidates/
+
+  日志：暂无（仅设计，无交付）
+
+- [ ] **DV-TEST-014 预先存在的时间炸弹：assistant-scheduler 用例写死已过去的时间** `sev-P2`
+  状态: **fixed-in-tree（不是本会话改的；2026-12-02 发现后，工作树里已被另一会话改为 `Date.now()+24h`，本地 `npm test` 已 0 失败，尚未提交）** ｜ owner: 另一方 ｜ 开始: — ｜ 完成: — ｜ Scope: tests/assistant-scheduler.test.mjs
+  事实：`tests/assistant-scheduler.test.mjs:223` 的 `upsertBody()` 写死 `rule: { type: 'at', at: '2026-12-01T01:00:00.000Z' }`，该时刻已过去，路由按设计返回 400「at 规则的时刻必须晚于当前时刻」，于是整条 `路由：state / schedules 读得到…` 用例恒红。文件自 `8229dcc` 起未改动。
+  影响：`npm test` 无法再给出"0 失败"基线，每次都要人工排除该条。
+  修法（已被另一会话实施）：把写死时间改成 `new Date(Date.now() + 86_400_000).toISOString()`，并留了注释说明为什么写死日期会过期。**本会话没有改这个文件**——发现时它还是红的，收工前工作树里已经绿了；本条只记录，不重复认领。
+  日志：—
+
+- [ ] **DV-EVO-004 白日梦：高频技能小步审阅（无会话、两段式调用）** `sev-P1`
+  状态: **waiting-user（代码 + 8 例单测完成；需重启 3082 后跑一次真机窗口）** ｜ owner: lead ｜ 开始: 2026-12-02 09:40 ｜ 完成: 2026-12-02 10:05 ｜ Scope: plugins/dsh-evolution/src/{daydream.mjs,index.mjs,internal.mjs,dream.mjs,http.mjs}、plugins/dsh-evolution/tests/daydream.test.mjs、tests/daydream-evolution.test.mjs、docs/daydream.md、docs/logs/2026-12-evolution-daydream/
+  目标：主人 2026-12-02「开始做白日梦设计吧，我批准加这个新功能」。设计见 [daydream.md](docs/daydream.md)：高频、2–5 秒、只产技能候选、不新建会话、不碰记忆、不自动发布。
+  关键前提（已核实）：recap 的 `ctx.llm.stream` 形态可直接复用；`session.snapshotEvents()` 给带 `seq` 的事件，ref 用 `event:`+`sha256({type,data})`；**harness 的 owner 永远调 `POST /dream/authorize`**（`skill-owner-runtime.ts:19`），所以接缝 A 只需 evolution 按 `requestId` 前缀分派，harness 零改动。
+  阶段：①journal + 窗口材料 → ②两段式调用 → ③冻结与授权 → ④调度与生命周期 → ⑤可观测 → ⑥测试 → ⑦真机验收。
+  已做：⓪面板（v0.2.0）：进化面板新 tab「白日梦」，状态/设置/最近窗口三张卡，配置活读（保存后下一次判据即生效）；测试 `tests/evolution-daydream-client.test.mjs` 4 例。
+  已做：①`DAYDREAM_DEFAULTS` + `DaydreamJournal`（独立 manifest，锁与原子写复用 `DreamJournal` 的 `root` 参数）；②`windowCells` 只取人话/助手正文 + 工具名与成败 + 工具结果首行 ≤200 字，ref 用 `event:`+`sha256({type,data})`；③两段式调用（no-op 1 次、命中 2 次）；④接缝 A：窗口冻 `{requestId,skillId,entryDigest,expectedDigest,refs}`，`internal.mjs` 按 `requestId` 前缀把 `/dream/authorize` 分派到 `daydream.authorize`，**harness 零改动**；⑤调度：≥10 工具调用或 ≥3 用户轮 → 90s 节流 → 延迟 20s 让 recap → 起窗口，用户发言撤待发窗口并 abort 在跑调用，连续 5 no-op 节流翻倍，日上限；⑥`GET /daydream` / `POST /daydream/config`，配置活读（调度器下一次判据即生效）。
+  顺手修回归：上一轮 `baseline.catalog` 把 `$DSH_HOME/skills` 下所有目录标成 `user`，而**已发布的 harness 技能也住在那里** → AutoDream 永远改不了自己的技能；改为按 owner `/status` 区分（`catalogEntries()` 与白日梦 `catalog()` 同一判据）。
+  验证：插件 **54/54**（白日梦 8 例 + 信号 3 例）；根仓 `npm test` **1862 项 1855 过 7 跳过 0 失败**（含面板 4 例、审批面板 13 例）。
+  下一步：按 `docs/logs/2026-12-evolution-daydream/v0.1.0-window/acceptance.md` 重启后跑 W1–W7。
+  未验证：真机窗口、真实流式分块、与 recap 的实际错开；没有 UI（按之前的要求不加界面）。
+  日志：docs/logs/2026-12-evolution-daydream/v0.1.0-window/
+
+- [ ] **DV-EVO-005 进化审批面板：一个只读聚合 + 两个挂载点** `sev-P1`
+  状态: **waiting-user（代码与测试完成；需重启 + 重建 harness lib）** ｜ owner: lead ｜ 开始: 2026-12-02 10:10 ｜ 完成: 2026-12-02 10:30 ｜ Scope: plugins/dsh-evolution/src/{approvals.mjs,http.mjs,client.js}、plugins/dsh-continual-harness/src/skill-owner-runtime.ts、plugins/dsh-laputa/internal.mjs、tests/{evolution-approvals,evolution-approval-board-client}.test.mjs、docs/evolution-approval-panel.md
+  目标：把「进化 → 审批」和「人格 → 提案」两个二级页里的待批事项收到一处；对话页编队右侧一个 tab（单会话），进化面板一个页（全局）。
+  已做：①`approvals.mjs`：`sourceOf`（按 `requestId` 前缀判 `daydream_`/`dream_`/manual）、skill/persona/memory 三个 normalizer、`markSuperseded`（聚合层取代，不落 owner 库）、`filterScope`（技能按 `evidenceRefs[].sessionId`、记忆按 `session:` 锚；**人格不参与会话过滤**）、`collectApprovals`（3 源并行 + 单源 2 秒超时 + `partial` 降级）；②`GET /approvals?scope=global|session:<id>`，整体失败也回 200 空列表；③客户端 `ApprovalBoard`：未展开材料不显示批准按钮、会话页底部显示全局余量、部分失败只提示不整页报错；④挂载：进化面板 `['approvals','进化审批']` + `conversation.view`（`id:'evolution-approvals'`、`order:40`）；⑤owner 只读口：harness 组件通道 `/pending`、laputa 内部通道 `/candidates`，**memory 无需改动**（`GET /actmem/proposals` 本就在）。
+  写路径：一律不动——批准仍打各自 owner 的路由，摘要回传原样。
+  验证：`tests/evolution-approvals.test.mjs` 8 例、`tests/evolution-approval-board-client.test.mjs` 5 例；根仓 `npm test` **1862 项 1855 过 0 失败**。
+  下一步：重启后看「进化 → 进化审批」与会话头的「进化审批」tab；harness 的 `/pending` 是 TS 改动，**必须 `node scripts/setup-continual-harness.mjs` 重建 lib**（要停面板）。
+  未验证：`/approvals` 没有 HTTP 级测试（路由 12 行，逻辑在纯函数里）；真机观感与徽标位置；记忆提案没有 TOCTOU 摘要（A3 对它不成立，已在文档记为剩余缺口）。
+  日志：docs/logs/2026-12-evolution-approval-panel/v0.1.0/
+
+- [ ] **DV-EVO-003 进化链路六处缺口：先补"判断得对不对"** `sev-P1`
+  状态: **doing（缺口 1、2 已实现并测试；缺口 3/4/5/6 未开工）**｜ owner: lead ｜ 开始: 2026-12-02 10:00 ｜ 完成: 2026-12-02 10:22（缺口 1+2）｜ Scope: plugins/dsh-evolution/src/{dream.mjs,dream-tool.mjs,client.js}、tests/dream.test.mjs、docs/evolution-chain-gaps.md、TODOLIST.md
+  来源：[evolution-chain-gaps.md](docs/evolution-chain-gaps.md) 的分段体检。链路 12 段里 5 段是空的/断的。
+  **本次随 `DV-EVO-002` 一起做**：缺口 1——`dream_refine` 的 `baseline` 只返回 `SkillOwner.status()`（仅自有技能，`skill-owner.ts:404`），看不见 `$DSH_HOME/skills/` 下的人写/插件技能，于是会提出重名候选；人批了之后才被 `skill-owner.ts:313` 拒绝（`A user-owned skill now occupies this name`）——**白批一次人。** 修法：`baseline` 加只读 `catalog[{id,description,owner,loadedThisSession}]`，`planDefect()` 直接拒"与 user 技能同名的新建"。
+  **下一步（依赖缺口 1）**：缺口 2 信号标注——`primaryEvidence` 给 ref 打 `signal: correction|failure|preference|none`（用户消息否定词 / 工具 error），gate 改为"至少 1 条非 none"，条数降为次要；现在 100 条顺利对话就能触发，三句话的纠正反而触发不了。
+  **之后**：缺口 4 静态验证生产者（frontmatter/大小/引用，把 validation 从 0 变 >0，行为验证仍不做）→ 缺口 3 效果测量（每技能 `{injections,loads,patches,rollbacks,lastUsedAt}`，面板显示"自发布以来加载 N 次"）→ 缺口 5 stale 只显示不自动归档 → 缺口 6 拒绝回流（plan 读最近 10 条被拒的 target+summary）。
+  **主人 2026-12-02 收紧范围**：缺口 5（stale 显示）与缺口 6（拒绝回流）属于新增能力，**不排期**，等修复落地后再评估；成本上限细化、发布后自检、人格-技能耦合、"记住/别这样"即时通道同样不排期。
+  验收：缺口 1 = `baseline.skills` 里没有 user 技能时，提交同名新建计划被 `planDefect` 拒；缺口 2 = 只有 3 条纠正事件、2 条普通事件时会话仍 eligible；缺口 4 = `/validation` 出现真实记录；缺口 3 = 面板显示注入计数。
+  日志：暂无
 
 - [ ] **DV-UI-026 侧边栏收起态：心核/工具改成「文件夹」，点开在右侧出卡** `sev-P1`
   状态: waiting-user（代码、单测、隔离实例 3099 真 Chrome 121 断言全过；**3082 已于 2026-11-29 重启两次（PID 79804），rail 功能已随 `f1436a1` 载入，只差人眼看一眼**）｜ owner: lead ｜ 开始: 2026-11-20 07:0x ｜ 完成: 2026-11-20 08:4x ｜ Scope: plugins/dsh-vivy-studio/{sidebar-core.js,theme.css,verify-skin.mjs}、tests/{vivy-skin-css,vivy-sidebar-core}.test.mjs、TODOLIST.md、docs/logs/2026-11-diva-skin/v0.0.2-rail-folders/
@@ -1367,6 +1421,8 @@
 - `plugins/surfcore` → [docs/HANDOFF.md](plugins/surfcore/docs/HANDOFF.md)
 
 ## Archive Index
+
+- **AutoDream 部署重启（done，2026-12-02）** → [部署日志](docs/logs/2026-12-evolution-autodream-repair/v0.1.0-candidates/release.md)。owner: 01a2347c-dee5-77f0-b995-d58d4bbb5a80。下一步见 DV-EVO-002。
 
 
 - **DV-SYNC-002 把 diva/main 并进唯一那条线，并把 stage-app 退出本仓（done，2026-11-29）** → [日志](docs/logs/2026-11-stage-app-removal/summary.md)。owner: lead；把双向分叉（main 独有 17 / diva 独有 8）收敛成一条，11 处冲突逐个按证据判，四个 gitlink 全部保留本地（diva 指向 dsh rc.1 等旧提交）。diva 独有的 25 个测试、9 个脚本、95 件设计稿、127 张实机截图、~235 份日志全部收进主仓。合并暴露两个真 bug：`user-insight.js` 祖先链查符号链接（macOS 的 `/var` 本身就是链接，临时目录下所有作用域读不到且异常被吞）、`background-search.js` 给 rc.5 递旧凭据形状。stage-app 下架前先把仅存于工作树的 +5819 行推到 `vivy-dsh/dsh-stage-app@7737bff`，再退役 submodule 与只服务它的 `dsh-live2d`。收尾时 1766/1759/0/7，三方 main 同点 `fb6d28a`。**重启后发现并修复一个本轮引入的回归**：退役 `dsh-live2d` 只清了主仓没清 profile，启动报 `skipping profile bundle`；顺手补上 `inspectComponents` 的 `stale` 检测与 `pruneProfileBundles`，让任何插件退役都不会再留死条目。
