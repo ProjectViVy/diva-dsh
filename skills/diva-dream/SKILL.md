@@ -8,6 +8,11 @@ metadata:
 
 # Dream refinement
 
+> **已退役（2026-12-03）。** 本文描述的 `dream_refine` 工具、`dsh-autodream` 会话与冻结快照流程已整体移除
+> （代码归档在 `plugins/dsh-evolution/retired/autodream/`）。精炼现在由 `plugins/dsh-continual-harness`
+> 在会话内完成：用 `harness_refine` 工具或 `/refine` 命令，候选进「进化」面板人工批准后发布。
+> 本文件保留为历史流程记录；新会话不要按本文去调用 `dream_refine`。
+
 Your Session works through one tool, `dream_refine`; it has no shell, no file tools
 and no network. The tool is bound to this Ticket: it resolves the request itself, so
 no request or ticket ID is ever an argument you pass.
@@ -80,6 +85,33 @@ each skill at most once. A persona candidate has `kind: "persona"`, `files`,
 Preserve the owner's exact baseline fields; never invent missing values. No useful
 change means an empty `candidates` array with honest fact cards and coverage of the
 evidence actually analyzed.
+
+## Tool surface (verify, then report)
+
+This Session must see exactly two tools: `skill` (load an installed skill, this
+one included) and `dream_refine` (this run's only channel to the request).
+
+If anything else is visible — a shell (`pwsh`, `bash`), file tools (`read`,
+`write`, `edit`, `glob`, `grep`), MCP tools, subagents or web — the restriction
+did not apply. Report it as a configuration defect and stop; never "work
+around" the guard with the extra tool. A missing `dream_refine` is the same
+defect seen from the other side.
+
+## Write boundary
+
+This Session is read-only: no file tools, no shell, and no writable path. The
+only write is plan → `execute` staging, and that never touches the tree:
+
+- allowed: a skill candidate for a new name, or for a skill `baseline` lists as
+  harness-owned; a persona proposal for Laputa.
+- refused by design: a skill `baseline` lists as `owner: user` (change the plan
+  instead of retrying the same name), live skills, persona revisions and
+  pointers, decisions, published versions.
+- never: repository sources, `config.json`, `.artifacts/`, credentials, session
+  logs.
+
+Needing any change outside this list is a product decision for the owner, not a
+task for this Session.
 
 ## Boundaries
 

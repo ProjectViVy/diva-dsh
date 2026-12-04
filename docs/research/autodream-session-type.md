@@ -1,5 +1,11 @@
 # AutoDream 独立会话类型（「自动精炼模式」）调研
 
+> **已退役（2026-12-03）。** AutoDream 的独立精炼会话（`dsh-autodream` preset、`dream_refine` 工具、`/dream*` 路由、
+> 自动调度与 12 小时节拍）已全部移除；代码归档在 `plugins/dsh-evolution/retired/autodream/`，历史数据
+> `$DSH_HOME/evolution/dream/` 原地保留且只读。精炼现在由 `plugins/dsh-continual-harness` 在会话内完成
+> （`harness_refine` / `/refine`）。本文保留为**历史设计记录**，不再描述现行行为。
+> 执行记录：`docs/logs/2026-12-evolution-consolidation/`。
+
 - 状态：调研结论（§5.1 已补最终决策与落地结果）；调研时未改任何代码
 - 日期：2026-11-13
 - 调研对象：DSH agent preset（「模式」）机制、Superagent 建会话的方式、dsh-evolution 的 Dream 链路
@@ -87,7 +93,10 @@ appReady（一次）
 Dream 会话本身的事实：
 
 - 会话 id 固定 `worker-<ticketId>`，preset 是 `dsh-superagent-worker`（`WORKER_PRESET`，`superagent/src/app/sessions.ts:48,145`）。
-- 工具面由补丁 `patches/superagent-dream.patch` 的 `DREAM_TOOLS = ['skill','dream_refine']` 收窄（`docs/dream-executor.md:28-41`）。
+- 工具面由 `plugins/dsh-evolution/src/dream-session.mjs` 收窄：全局工具 `DREAM_TOOLS = ['skill']`，
+  `dream_refine` 在会话 scope 内注册，权限 `DREAM_PERMISSION = 'read-only'`。（2026-12-03 更正：
+  旧文引用的 `patches/superagent-dream.patch` 已不在 `patches/` 清单中，最后核对见
+  `docs/logs/2026-12-dream-frozen-empty/v0.0.2-skill-boundaries/verification.md`。）
 - **preset 本身不是工具边界**：profile/root 注册的工具对 preset 会话仍然可见，所以 superagent 还要在 `workOnly` 里
   `tools.restrict({ allow })`（`superagent/src/app/sessions.ts:283-297`）。新方案同样要有这一步，只是它可以由 evolution 自己拥有。
 

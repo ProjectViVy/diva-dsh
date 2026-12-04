@@ -10,9 +10,12 @@ import {
   assertSessionKey,
   emptyState,
   listEntries,
+  readArchive,
   readBenchmark,
   readHarnessState,
   readJsonlTail,
+  readLiveSkills,
+  readRefinements,
 } from '../plugins/dsh-evolution/src/harness.mjs'
 import { CONFIG_FIELDS, applyConfig, assertAllowedPatch, mergePatch, readConfig, resetConfig } from '../plugins/dsh-evolution/src/config.mjs'
 
@@ -256,19 +259,36 @@ test('the evolution client registers a main panel, sidebar entry, and settings r
   assert.equal(typeof row.options.inject().openPanel, 'function')
 })
 
-test('the approval tab sits directly after 概览 and before AutoDream', () => {
+test('the tab bar is the converged set: 概览, 白日梦, 审批, 条目, 基准, 设置', () => {
   const source = readFileSync(CLIENT, 'utf8')
   const start = source.indexOf('const TABS = [')
-  const block = source.slice(start, start + 400)
+  const block = source.slice(start, source.indexOf('\n    ]', start))
   const ids = [...block.matchAll(/\['([a-z]+)', '([^']+)'\]/g)].map(match => match[1])
-  // New tabs may sit in between (the aggregate approval board does); the relative order of the three
-  // original tabs is what this pins.
-  const original = ids.filter(id => ['overview', 'approval', 'dream'].includes(id))
-  assert.deepEqual(original, ['overview', 'approval', 'dream'])
+  // AutoDream is gone on purpose: the engine is retired, and 白日梦 is a read-only board now.
+  // The approval-only, session and history tabs were folded away: 审批 now shows the aggregate board,
+  // 会话 was a duplicate of the overview count, and 精炼记录 lives as a card inside 条目.
+  assert.deepEqual(ids, ['overview', 'daydream', 'approvals', 'entries', 'benchmark', 'settings'])
+})
+
+test('the retired approval, session and history components are gone from the client', () => {
+  const source = readFileSync(CLIENT, 'utf8')
+  for (const name of ['ApprovalTab', 'SessionsTab', 'HistoryTab']) {
+    assert.equal(source.includes(name), false, `${name} must not survive the tab merge`)
+  }
+})
+
+test('EntriesTab carries the 最近提交 card, fed by /history and capped at 20 rows', () => {
+  const source = readFileSync(CLIENT, 'utf8')
+  const start = source.indexOf('function EntriesTab(')
+  const block = source.slice(start, source.indexOf('\n    }', start))
+  assert.match(block, /title: '最近提交'/)
+  assert.match(block, /\/history\?limit=20/)
+  assert.match(block, /还没有提交记录/)
 })
 
 test('the evolution CSS keeps every selector prefixed and only animates evo-in', () => {
-  const source = readFileSync(CLIENT, 'utf8')
+  // Normalized so the CSS slice works on a checkout that keeps CRLF.
+  const source = readFileSync(CLIENT, 'utf8').replace(/\r\n/g, '\n')
   const start = source.indexOf('const EVO_CSS = `')
   const end = source.indexOf('`\n\n    const ROW_CSS')
   assert.ok(start >= 0 && end > start)
@@ -355,4 +375,60 @@ test('the dead records page is gone while the record read API stays GET-only', (
   assert.match(http, /route === '\/records' && req\.method === 'GET'/, '/records must stay readable')
   assert.match(http, /route === '\/evidence' && req\.method === 'GET'/, '/evidence must stay readable')
   assert.match(http, /route === '\/proposal' \|\| route === '\/publication'\) && req\.method === 'GET'/, 'a record and its history must stay readable')
+})
+
+test('the daydream readers merge the journals and count the retired archives', async t => {
+  const home = tempHome(t)
+  mkdirSync(join(home, 'sessions', 'session-a'), { recursive: true })
+  writeFileSync(join(home, 'refinements.jsonl'), `${JSON.stringify({
+    id: 'r1', summary: '全局精炼', scope: 'global', committedAt: '2026-12-01T00:00:00.000Z',
+    appliedEdits: [{ applied: true, before: 'x'.repeat(2048), after: 'y'.repeat(2048) }],
+  })}\n`)
+  writeFileSync(join(home, 'sessions', 'session-a', 'refinements.jsonl'), `${JSON.stringify({
+    id: 'r2', summary: '会话精炼', scope: 'session', committedAt: '2026-12-02T00:00:00.000Z',
+    appliedEdits: [{ applied: true }, { applied: false, error: 'protected' }],
+  })}\n`)
+
+  const rows = await readRefinements(home, 10)
+  assert.deepEqual(rows.map(row => row.id), ['r2', 'r1'], 'newest first, sessions merged')
+  assert.equal(rows[0].sessionKey, 'session-a')
+  assert.deepEqual([rows[0].applied, rows[0].rejected], [1, 1])
+  assert.equal(rows[1].scope, 'global')
+  assert.equal('appliedEdits' in rows[1], false, 'entry snapshots never reach the list')
+
+  mkdirSync(join(home, 'skill-owner'), { recursive: true })
+  writeFileSync(join(home, 'skill-owner', 'owner-state.json'), JSON.stringify({ live: {
+    'diva-x': { skillId: 'diva-x', version: 2, bundleDigest: 'digest', publicationId: 'pub', publishedAt: '2026-12-03T00:00:00.000Z' },
+  } }))
+  assert.deepEqual(await readLiveSkills(home), [{
+    skillId: 'diva-x', version: 2, bundleDigest: 'digest', publicationId: 'pub', publishedAt: '2026-12-03T00:00:00.000Z',
+  }])
+
+  const dshHome = join(home, 'dsh-home')
+  mkdirSync(join(dshHome, 'evolution', 'dream', 'subject-1'), { recursive: true })
+  writeFileSync(join(dshHome, 'evolution', 'dream', 'subject-1', 'manifest.json'), JSON.stringify({
+    requests: [
+      { createdAt: '2026-11-01T00:00:00.000Z' },
+      { createdAt: '2026-11-02T00:00:00.000Z', completedAt: '2026-11-02T01:00:00.000Z' },
+    ],
+  }))
+  mkdirSync(join(dshHome, 'evolution', 'daydream', 'subject-1'), { recursive: true })
+  writeFileSync(join(dshHome, 'evolution', 'daydream', 'subject-1', 'manifest.json'), JSON.stringify({
+    windows: [{ at: '2026-11-03T00:00:00.000Z' }],
+  }))
+  mkdirSync(join(dshHome, 'evolution', 'daydream', 'broken'), { recursive: true })
+  writeFileSync(join(dshHome, 'evolution', 'daydream', 'broken', 'manifest.json'), 'not json')
+  assert.deepEqual(await readArchive(home, dshHome), {
+    dream: { requests: 2, lastAt: '2026-11-02T01:00:00.000Z', oversized: false, sizeBytes: 0 },
+    daydream: { windows: 1, lastAt: '2026-11-03T00:00:00.000Z', oversized: false, sizeBytes: 0 },
+  })
+
+  // Nothing on disk is a legal answer for an archive, never an error.
+  const bare = tempHome(t)
+  assert.deepEqual(await readRefinements(bare), [])
+  assert.deepEqual(await readLiveSkills(bare), [])
+  assert.deepEqual(await readArchive(bare, bare), {
+    dream: { requests: 0, lastAt: null, oversized: false, sizeBytes: 0 },
+    daydream: { windows: 0, lastAt: null, oversized: false, sizeBytes: 0 },
+  })
 })

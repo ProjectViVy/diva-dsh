@@ -1,7 +1,18 @@
 # 白日梦（Daydream）
 
-> **状态：已实现 v0.1.0，待重启 + 真机验收。** 主人 2026-12-02「开始做白日梦设计吧，我批准加这个新功能」。
-> 实现见 §11；面板见 §12；验收见 `docs/logs/2026-12-evolution-daydream/v0.1.0-window/acceptance.md`。
+> **2026-12-03 改线：白日梦 = continual-harness 的会话内精炼。**
+> 本文 §2–§12 描述的「无会话两段式窗口引擎」已退役并归档到 `plugins/dsh-evolution/retired/daydream/`；
+> 现在的白日梦是 `plugins/dsh-continual-harness` 的 native planner：会话内一次模型调用、自动 gate（25 助手轮 /
+> compaction + 20 分钟冷却）、技能候选经 owner 面板人批后发布。面板的「白日梦」页读的是
+> `harness/{reviews.jsonl, refinements.jsonl, skill-owner/owner-state.json}`。
+> 改线原因与执行记录：`docs/evolution-one-line.md`、`docs/logs/2026-12-evolution-consolidation/`。
+> 以下保留为**历史设计记录**，其中的窗口、冻结条目、`daydream.authorize` 均已不存。
+>
+> **状态：v0.1.1 修复模型调用与失败可见（2026-12-03），待重启真机验收。** 主人 2026-12-02「开始做白日梦设计吧，我批准加这个新功能」。
+> v0.1.0 的窗口**一次都没跑起来**：`ask()` 引用了未定义的裸 `llm`（`ReferenceError`），且失败只进日志不写 journal，
+> 于是面板永远是空的。v0.1.1 改为 `ctx.get('llm')`、失败落盘为 `failed` 窗口、`minTurns` 改为跨轮累计。
+> 实现见 §11；面板见 §12；验收见 `docs/logs/2026-12-evolution-daydream/v0.1.0-window/acceptance.md`、
+> 修复记录见 `docs/logs/2026-12-daydream-runnable/v0.0.1-llm-and-failure/`。
 > 前置修复（AutoDream 产不出候选）见 [autodream-cadence.md](autodream-cadence.md) §9。
 > 相关：[AutoDream 频率分析](autodream-cadence.md) · [进化审批面板](evolution-approval-panel.md) · [Dream 执行器](dream-executor.md)
 > 决策来源：主人 2026-12-02「加一个白日梦系统：一两分钟一次整理技能；AutoDream 名字不变、频率改一天两次；
@@ -75,6 +86,9 @@ turn/end 且会话不是内部会话（worker-/orchestrator-/dream-/eval-/subage
 ```
 
 - 用户发来新消息 → **立刻取消**正在跑的白日梦（Hermes 是等 120 秒再抢占，我们直接取消更省）。
+- **计数口径**：`user/message` 只把**工具**计数归零，用户轮**跨轮累计**，直到窗口真的跑一次（成功或失败）才清零。
+  所以 `minTurns` 是「自上次窗口以来累计 N 个用户轮」，`minToolCalls` 是「同一轮内的工具调用」——两者是**或**关系。
+  v0.1.0 曾在 `user/message` 里把 `turns` 也清零，导致每轮恒为 1、`minTurns` 永不成立。
 - 连续 N（默认 5）个窗口都是 no-op → 节流下限翻倍（90s → 180s → …，上限 10 分钟），
   一旦命中一次立即复位。避免"安静聊天时一直在开会"。
 - 每个会话独立计时，重启后第一个 `turn/end` 只建立基线、不立刻补跑（沿用 recap 的做法）。
@@ -174,6 +188,8 @@ $DSH_HOME/evolution/daydream/<subjectId>/manifest.json
 - D5 未经 diff 展开的候选无法批准（与审批面板 A5 同一条）。
 - D6 一个窗口最坏情况只发 2 次模型请求；no-op 只发 1 次。
 - D7 白日梦从不产生会话，会话列表与证据扫描都不出现它的痕迹。
+- D8 任何窗口失败（模型服务缺失、调用失败、重载中断）都以 `failed` + `reason` 出现在「最近窗口」，
+  不会只留一行日志而让面板看起来像从未运行。
 
 ## 10. 已定与剩余未决
 
@@ -195,16 +211,19 @@ $DSH_HOME/evolution/daydream/<subjectId>/manifest.json
 | `plugins/dsh-evolution/src/daydream.mjs`（新） | `DAYDREAM_DEFAULTS`、`DaydreamJournal`、`windowCells`、两段式 `runWindow`、`freeze`/`authorize`、`record`、`status`/`config`、`startDaydreamSchedule` |
 | `plugins/dsh-evolution/src/dream.mjs` | `DreamJournal` 加 `root` 参数（`dream` / `daydream` 共用同一套锁与原子写）；导出 `assetDigest`（owner 的摘要契约必须一致） |
 | `plugins/dsh-evolution/src/internal.mjs` | `/dream/authorize` 按 `requestId` 前缀分派到 `daydream.authorize` —— **harness 侧零改动**，它本来就只调这一个回调 |
-| `plugins/dsh-evolution/src/index.mjs` | 构造 daydream service、挂 `startDaydreamSchedule`、把 service 传给 HTTP 与 IPC。**不把 `llm` 加进 inject**：模型服务缺失时只让白日梦静默，不让整个进化插件挂掉 |
+| `plugins/dsh-evolution/src/index.mjs` | 构造 daydream service、挂 `startDaydreamSchedule`、把 service 传给 HTTP 与 IPC。**不把 `llm` 加进 inject**：模型服务经 `ctx.get('llm')` 读取，缺失时只记一条 `failed` 窗口（`DAYDREAM_NO_LLM`），不让整个进化插件挂掉 |
 | `plugins/dsh-evolution/src/http.mjs` | `GET /daydream`（状态 + 最近 20 窗口 + 当日计数）、`POST /daydream/config`（白名单校验） |
-| 测试 | `plugins/dsh-evolution/tests/daydream.test.mjs` 8 例；`tests/daydream-evolution.test.mjs` 把它并入根仓套件 |
+| 测试 | `plugins/dsh-evolution/tests/daydream.test.mjs` 11 例（含真实 `ask` 路径、失败落盘、3 轮触发）；`tests/daydream-evolution.test.mjs` 把它并入根仓套件 |
 
-实现与上文设计的四处偏差（都更省或更稳）：
+实现与上文设计的五处偏差（都更省或更稳）：
 
 1. **不做会话**，也就没有 `daydream-` 前缀问题——只有 `windowCells` 里一条 `INTERNAL` 正则防未来回归。
 2. **`sessionId` 前缀分派**取代了"第二个 authorize 入口"：owner 的授权回调地址不变，改的是 evolution 的分派。
 3. **`expectedDigest` 来自 owner 的 `/status`**：patch 必须绑定它读到的那一版，否则发布时会被 `Skill baseline conflict` 拒。
 4. **配置是活的**：`/daydream/config` 改完后调度器下一次判据就读到（`settings()` 缓存），不是写死在常量里。
+5. **模型服务经 `ctx.get('llm')` 读取，失败窗口落盘**（v0.1.1，2026-12-03）：v0.1.0 的 `ask()` 引用了未定义的裸 `llm`，
+   任何窗口都会 `ReferenceError`；而 `.catch` 只 `logger.warn`、不写 journal，于是面板上「从未触发 / 跳过 / 失败」完全同形。
+   现在缺服务时抛 `DAYDREAM_NO_LLM`，失败也以 `failed` + `reason` 进「最近窗口」。
 
 一处必须记住的坑：**已发布的 harness 技能也住在 `$DSH_HOME/skills/`**，和手写技能同目录。判定归属只能靠 owner 的 `/status`，不能只看目录名——否则要么挡住改自己的技能，要么让人写技能被覆盖。AutoDream 的 `catalogEntries()` 与白日梦的 `catalog()` 都按这条实现。
 
@@ -218,6 +237,6 @@ $DSH_HOME/evolution/daydream/<subjectId>/manifest.json
 | 设置 | `enabled` / `minToolCalls` / `minTurns` / 节流（秒，保存时换算回毫秒）/ `dailyWindows`；只提交白名单字段 |
 | 最近窗口 | 时间 · verdict（无事可记/已产出候选/已拒绝/失败/跳过）· `skillId` · 调用次数 · 材料条数 · 耗时 · `candidateId` · `reason` |
 
-空态写明「正常聊到 10 次工具调用、停手 90 秒后这里会出现第一条」——一个没有条目的面板最该说清什么时候会有。
+空态写明「正常聊到 3 轮对话或 10 次工具调用、停手 90 秒后这里会出现第一条」——一个没有条目的面板最该说清什么时候会有。
 
 配置是活的：保存后调度器下一次判据即读到，不需要重启。

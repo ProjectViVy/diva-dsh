@@ -1,5 +1,11 @@
 # Dream executor
 
+> **已退役（2026-12-03）。** AutoDream 的独立精炼会话（`dsh-autodream` preset、`dream_refine` 工具、`/dream*` 路由、
+> 自动调度与 12 小时节拍）已全部移除；代码归档在 `plugins/dsh-evolution/retired/autodream/`，历史数据
+> `$DSH_HOME/evolution/dream/` 原地保留且只读。精炼现在由 `plugins/dsh-continual-harness` 在会话内完成
+> （`harness_refine` / `/refine`）。本文保留为**历史设计记录**，不再描述现行行为。
+> 执行记录：`docs/logs/2026-12-evolution-consolidation/`。
+
 > **注意**：本文里的 "Read all of it before planning" 与"一次内联提交整个计划"已被判定为缺陷
 > （实测计划在 8.4 KB 处被截断），修法与验收见 [autodream-cadence.md](autodream-cadence.md) §7.1。
 > 白日梦不走这条路径（它没有会话、没有工具），见 [daydream.md](daydream.md)。

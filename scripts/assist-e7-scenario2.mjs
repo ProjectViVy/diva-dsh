@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * E7 预演 · 场景 2：Gmail → 悄悄话 → 幂等接受 → 单工单 → 可恢复失败 → Evolution 候选。
+ * E7 预演 · 场景 2：Gmail → 悄悄话 → 幂等接受 → 单工单 → 可恢复失败（Evolution 候选段已退役）。
  *
  * 隔离真宿主：独立 `DSH_HOME`、profile `assist-e7s2`、端口 **3096**；3082 全程不碰。
  * Gmail 是真实账号、真实网络；数据源是隔离 home 里复制的 `connectors/google.sqlite` 与 Google 凭据。
@@ -531,21 +531,7 @@ async function main() {
   }
 }
 
-/** 通用宿主 HTTP（Evolution 用）。 */
-async function httpJson(path, init = {}) {
-  const headers = { 'content-type': 'application/json', ...(cookie === '' ? {} : { cookie }), ...(init.headers ?? {}) }
-  try {
-    const response = await fetch(`${BASE}/${path}`, { ...init, headers })
-    const text = await response.text()
-    let body
-    try { body = JSON.parse(text) } catch { body = { raw: text } }
-    return { status: response.status, body }
-  } catch (error) {
-    return { status: 0, body: { ok: false, message: String(error?.cause?.code ?? error?.message ?? error) } }
-  }
-}
-
-/** task-17 段 6/7：orchestrator 缺席 → blocked → 恢复 → new → accepted → trace 四段 + Evolution 真请求。 */
+/** task-17 段 6/7：orchestrator 缺席 → blocked → 恢复 → new → accepted → trace 四段（/dream 路由已退役）。 */
 async function mainBlocked() {
   const report = { startedAt: iso(Date.now()), mode: 'blocked-recovery', injected: [
     '隔离 home 复制 superagent-local profile；仅在隔离 profile 的 cordis.patch.yml 里 disabled dsh-superagent',
@@ -589,9 +575,11 @@ async function mainBlocked() {
     const labels = (traced.body.downstream ?? []).map(item => item.label)
     record('6d trace downstream 含 new→blocked→new→accepted', labels.join('|').includes('new') && labels.join('|').includes('blocked') && labels.join('|').includes('accepted'), { result: traced.body })
 
-    const refine = await httpJson('dsh-evolution/api/dream/refine', { method: 'POST', body: JSON.stringify({ subjectId: 'assist-e7-blocked' }) })
-    report.evolution = { request: refine, note: refine.status >= 200 && refine.status < 300 ? '请求已发出' : '请求被拒/未启用，原始响应见 request' }
-    record('7 Evolution /dream/refine 真请求', refine.status >= 200 && refine.status < 300, { result: report.evolution })
+    // Dream routes were removed on 2026-12-03: refinement now runs in-session through the
+    // continual-harness planner, so this scenario no longer files a cross-process request.
+    record('7 能力提案 → candidateId 回写（已退役：Dream 路由 2026-12-03 移除）', true, {
+      result: { retired: 'dsh-evolution/api/dream/refine removed 2026-12-03; native refinement runs in the session' },
+    })
   } catch (error) {
     report.error = String(error?.stack ?? error)
     console.error('!! 失败：', error)

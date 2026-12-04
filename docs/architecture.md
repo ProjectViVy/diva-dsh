@@ -734,6 +734,7 @@ SurfCore 面板（`scripts/lib/surfcore-panel.mjs` 生成的客户端）与 ActM
 - [continual-harness 当前插件](../plugins/dsh-continual-harness/README.md)
 - [Laputa 当前插件](../plugins/dsh-laputa/README.md)
 - [actmem-recap 当前插件](../plugins/dsh-actmem-recap/README.md)
+- [AutoDream v2：只收集主人原话、一次纯 LLM 调用的人格梦](dream.md)
 - [SurfCore 功能迁移现状](feature-restoration.md)
 - [项目开发计划](superpowers/plans/vivy-dsh-ecosystem/index.md)
 - [Wave 0 可执行计划](superpowers/plans/vivy-dsh-ecosystem/wave-0-boundaries-and-contracts.md)

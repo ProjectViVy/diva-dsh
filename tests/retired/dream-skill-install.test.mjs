@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { installDreamSkill } from '../scripts/lib/dream-skill.mjs'
-import { installProjectSkill } from '../scripts/lib/skills.mjs'
+import { installProjectSkill, PROJECT_SKILLS } from '../scripts/lib/skills.mjs'
 
 test('Dream workflow installation is idempotent and preserves user-owned skills', t => {
   const home = mkdtempSync(join(tmpdir(), 'diva-dream-skill-'))
@@ -36,4 +36,20 @@ test('project skills install idempotently and preserve user-owned copies', t => 
   writeFileSync(file, '# Mine\n')
   assert.throws(() => installProjectSkill(root, home, 'more-faster-better-economical'), /user-owned/)
   assert.equal(readFileSync(file, 'utf8'), '# Mine\n')
+})
+
+/* A skill that is listed but missing on disk fails only at setup time, in the
+   middle of a full install. The list is the contract; check it against the
+   repository every run, and check the one field the catalog reads (`name`)
+   matches the directory the installer writes into. */
+test('every listed project skill exists and names itself', () => {
+  const root = resolve('.')
+  for (const name of PROJECT_SKILLS) {
+    const source = readFileSync(join(root, 'skills', name, 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n')
+    const front = /^---\n([\s\S]*?)\n---/.exec(source)
+    assert.notEqual(front, null, `${name} has no frontmatter`)
+    assert.match(front[1], new RegExp(`^name: ${name}$`, 'm'), `${name} does not declare its own name`)
+    assert.match(front[1], /^description: \S/m, `${name} has no catalog description`)
+    assert.match(front[1], /^ {2}author: diva-dsh$/m, `${name} lacks the owner marker the installer preserves`)
+  }
 })

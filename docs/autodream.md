@@ -1,5 +1,14 @@
 # AutoDream 与手动 refine
 
+> **本文是 2026-12-03 退役的旧实现，仅作历史记录。现行实现见 [dream.md](dream.md)（AutoDream v2，2026-12-04）：
+> 触发时间点不变，执行器换成「只收主人原话 + 只带人格 + 一次纯 LLM 调用」的做梦链，产出至多一条人格提案。**
+>
+> **已退役（2026-12-03）。** AutoDream 的独立精炼会话（`dsh-autodream` preset、`dream_refine` 工具、`/dream*` 路由、
+> 自动调度与 12 小时节拍）已全部移除；代码归档在 `plugins/dsh-evolution/retired/autodream/`，历史数据
+> `$DSH_HOME/evolution/dream/` 原地保留且只读。精炼现在由 `plugins/dsh-continual-harness` 在会话内完成
+> （`harness_refine` / `/refine`）。本文保留为**历史设计记录**，不再描述现行行为。
+> 执行记录：`docs/logs/2026-12-evolution-consolidation/`。
+
 > **本文描述的节拍与门槛已被 2026-12-02 的决定取代**：24 小时冷却 → **滚动 12 小时 + 有新证据才跑**；
 > 空计划不再占用周期；候选类型收敛为 skill/persona（记忆不经 AutoDream）。
 > 现行设计见 [autodream-cadence.md](autodream-cadence.md)（为什么不这么跑）与
