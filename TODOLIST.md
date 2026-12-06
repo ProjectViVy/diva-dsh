@@ -8,6 +8,64 @@
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
+- [ ] **DV-FLOW-001 心流（Heartflow）设计定稿：吸收 surfcore 自主机制，surfchannel 降为纯渠道层** `sev-P1`
+  状态: **waiting-user（设计文档完成，代码未开始）**｜ owner: lead ｜ 开始: 2026-12-06 12:42 ｜ 完成: 2026-12-06 13:55 ｜ Scope: `docs/heartflow/`（新建）、`docs/logs/2026-12-heartflow/v0.0.1-design/`、TODOLIST.md
+  来源：主人 2026-12-05 给两份讨论稿 → 2026-12-06 一整天讨论，最后定：**surfcore 降级为纯渠道层，自主机制吸收进 diva**。
+  为什么不用 surfcore：不是上游跑路——上游 `dev` 正在做同一件事（`kernel/purpose/index.js` 自述「移植自旧的 purpose-engine.js（2,303 行）……去掉所有渠道相关内容」），但 dev 是完整重写，**452 文件 / 309,984 行**，其中 `kernel/` 22,326 行，我们要的只有约 800 行。文件数减半、行数涨 42%。
+  许可证：不靠口头许可。上游 `dev` 是非商业许可，但历史里有 **MIT 快照 `e0c591e`**（2026-12-01 05:44，早于换证 `6a1e87e` 06:27），且四个目标模块在两快照间**逐字节相同**。MIT 不可撤销；与 `plugins/memory` 移植时用的 v0.8.6 LICENSE 正文逐字相同。**风险：`e0c591e` 不在我们 remote 上，落地必须 vendor + PROVENANCE.md 记 sha256。**
+  已定 13 条决策（D1–D13，见 `docs/heartflow/README.md`）：回不回全由模型定（删 `skipProbability` 骰子 / `isDirectedAtAi` 正则 / `mustReplyKeywords` 词表）、可主动开新话题、世界池是文件、世界快照不进 systemPrompt 也不进对话、群聊完整落盘、`atMe` 标注其余 @ 原文照传、独立 session id、`idle` 不进会话日志、默认世界网关决策模型降级当前模型、一心流一人、B站生物钟暂不动、surfchannel 暂不动只写文档、心跳默认关 60s 起退避 15m。
+  验证：无代码；逐条结论都对应到仓库代码行，见 `verification.md`（体量数字、许可证时间线、三处判断代码的行号、actmem 不覆盖 `did` 的三条证据、DSH 无插件 hook 的查证）。
+  下一步：①三个纯函数 + 单测（`pool.mjs` / `parseDecisionReply` / surfchannel 标注函数），零依赖可离线验；②离线测「普通 LLM 决策 JSON 合法率」——`GenerateOptions` 无 jsonSchema 通道，这是所有接线的前提；③接线（时钟 + 闸门 + 分发），默认关闭。
+  未验证：真实 LLM 的 JSON 合法率、真机独立 session 可见性、`capability-hub` 的 `decision` 插槽（**只有声明，无 adapter、无 `/decision` 路由**，首版实际走降级路径）。
+  日志：docs/logs/2026-12-heartflow/v0.0.1-design/
+
+- [ ] **DV-EVO-017 人格提案基线过期一律拒绝：不同文件/不重叠的改动应自动重放** `sev-P1`
+  状态: **waiting-user（代码、测试、构建完成；需重启 3082 载入 lib）**｜ owner: lead ｜ 开始: 2026-12-05 13:30 ｜ 完成: 2026-12-05 13:48 ｜ Scope: plugins/dsh-laputa/{src/revision.ts,src/candidates.ts,tests/candidates.spec.ts}、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.5-rebased-approval/
+  来源：主人「发现一个bug：我点击了之后，显示：proposal base revision is no longer current……事实上只要不冲突都允许写？」
+  根因：`publishCandidate` 要求 expectedBaseRevision === 当前头的版本；两条提案同基 revision 2，批准第一条产生 r3 后第二条被拒，即使改的是不同文件、内容不重叠。决策层没有任何重放能力。
+  修复：新增 `publishCandidateChange`——提案自带 baseFiles，可把「自己的改动」重放到今天的文件上。纯追加 → 追加到今天文件末尾（并发追加都保留）；替换/删除行 → 必须在今天文件里唯一出现，否则拒绝；未碰的文件原样保留。另保留两条硬边界：草稿在**提案没碰的文件**上被改过则拒绝；决策记录写 `rebased`。`detail()` 改为对标今天版本出 diff 并标记 `rebased`。
+  验证：laputa 全量 **290/290**（新增：同基两条追加都批准；跨版本批准重放只替换提案自己的行、保留主人新增行；草稿改到未碰文件时拒绝）、`tsc` 干净、`npm run build` 通过；evolution 相关 152/152。
+  下一步：主人重启 → 批准 `e244560e…`（IDENTITY，基线 2）应成功，产生 revision 4；若仍报冲突说明命中"改动本身重叠"，需重新生成。
+  未验证：真机批准、多文件混合场景。
+  日志：docs/logs/2026-12-evolution-dream-queue/v0.0.5-rebased-approval/
+
+- [ ] **DV-EVO-016 做梦只追加一行 + 关于「你们俩」的话也算信号（重放 13 次 0 提案的根治）** `sev-P1`
+  状态: **waiting-user（代码、测试、文档完成；需重启 3082；提示词需主人切换）**｜ owner: lead ｜ 开始: 2026-12-05 13:10 ｜ 完成: 2026-12-05 13:20 ｜ Scope: plugins/dsh-evolution/src/{dream.mjs,dream-prompt.mjs,client.js}、plugins/dsh-evolution/tests/dream.test.mjs、docs/dream.md、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.4-append-only/
+  来源：主人 2026-12-05「我重新调整了策略……将这半个月的材料汇总一下丢autodream补一次」→ 把 11-01~12-05 全部 369 条原话重放 13 次：**0 提案**，12 次 `empty` + 1 次 `quote-mismatch`；梦话里读到了「真正的自由」「你像你姐姐」这些句子，却都止步于「没有一句能支撑改整份正文」。
+  根因：①旧契约 `rewrite` = 整份文件新正文，一句证据要换 1700 字全文，模型永远选「不改」；②信号门槛只认纠正/偏好，**关于你们俩**的话一条都不算信号。
+  修复：①`parseDreamReply` 改用 `{field, quote, sentence, why}`，候选正文 = 原文件 + `\n- sentence\n`（旧正文逐字保留由代码保证）；新增 `sentence-missing/too-long`、`quote-too-long`；②`signalOfText` 增 `about-us`（谁该是谁/怎么相处/往哪去/怕什么，排除「保护」「喜欢」等近工作词），gate 的 `signalRefs` 改为「非 none」；③重写内置 `DEFAULT_DREAM_PROMPT`（找什么 / 怎么写 / 什么时候不动）；④面板文案与「追加一行」标记。
+  验证：插件 37/37、evolution 相关 **152/152**；用真实人格 + 11-20 后 151 条原话（18,705 字）交给真实模型，**一次就返回提案**，对真实 turns 校验 `kind=proposal`、quote 逐字命中（旧契约下同材料 13 次 0 提案）。
+  下一步：主人重启 → 先换提示词（`prompt.md` 内嵌旧 `rewrite` 契约会报 `failed: sentence-missing`；可「恢复默认」或改 schema）→ 点「现在做一次梦」→ 人格面板看候选是否为「原文 + 末尾一行」。
+  已验证（13:27 追加）：提示词版本 D（`d9838d28215c`，主人亲笔 × 新契约，输出段仍写 `{{schema}}` 由代码注入）保存后真机跑一次即出提案——RELATIONSHIP 追加一行「他会采纳我提的改法…」；另一条早期候选（IDENTITY · slogan）也在待批。
+  未验证：真实自动链（等下个检查点）、面板渲染、批准后的版本递增。
+  日志：docs/logs/2026-12-evolution-dream-queue/v0.0.4-append-only/（含 prompt-d.md）
+
+- [ ] **DV-EVO-015 进化面板把 AutoDream（人格链）塞进「白日梦」（能力链）：两条链被读成一条** `sev-P2`
+  状态: **done（2026-12-05 12:45 重启后核对 bundle）**｜ owner: lead ｜ 开始: 2026-12-05 11:35 ｜ 完成: 2026-12-05 12:45 ｜ Scope: plugins/dsh-evolution/src/client.js、tests/{evolution,evolution-daydream-panel}.test.mjs、docs/dream.md、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.3-ui-split/
+  来源：主人 2026-12-05「现在和白日梦跑到一起去了……白日梦指的是进化板块，只管能力；autodream指的是仅改变人格的链路。我感觉可能ui放置有点问题。」
+  问题：v2 的「最近的梦」+「做梦提示词」被放进「白日梦」页，和 continual-harness 的能力数据同页，既没有边界说明也没有独立入口。
+  修复：新增「AutoDream」tab（概览 / 白日梦 / AutoDream / 审批 / 条目 / 基准 / 设置）。人格链独占：边界说明 + 最近的梦 + 现在做一次梦 + 做梦提示词 + 旧请求归档；「白日梦」只留能力三卡（运行状态 / 最近精炼 / 已发布技能）+ 旧窗口归档，并加一行指向 AutoDream。DreamTab 自读 `/dream` + `/daydream`（归档失败不拖垮页面）；状态行改「冷却 12h / 空梦 2h」。
+  验证：根仓 evolution/daydream 相关 **115/115**（新用例：白日梦切片不得含 `/dream`、`DreamPromptCard`、`最近的梦`；DreamTab 必须含 `/dream/run`）；插件 **37/37**；`node --check` 通过。
+  已验证（重启后）：`dsh-evolution/client.js&rev=` 由 `ee8908…` 变 `eb8c1b9…`，bundle 内含 `['dream','AutoDream']`、`DreamTab` 与边界文案。视觉观感待主人看一眼；若仍觉得它不该在「进化」里，可升为独立侧栏页或搬进「人格」（跨插件，另立条目）。
+  日志：docs/logs/2026-12-evolution-dream-queue/v0.0.3-ui-split/
+
+- [ ] **DV-EVO-014 空梦仍被 12 小时冷却压住：2 小时短冷却被 `lastCompletedAt` 吃掉** `sev-P1`
+  状态: **done（2026-12-05 12:45 重启后验证）**｜ owner: lead ｜ 开始: 2026-12-05 10:31 ｜ 完成: 2026-12-05 12:45 ｜ Scope: plugins/dsh-evolution/{src/dream.mjs,tests/dream.test.mjs}、docs/dream.md、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.2-empty-cooldown/
+  现象：主人 10:30 重启后，「进化 → 白日梦」显示「冷却中（一次完整的梦之后默认等 12 小时）」，下一次 20:22；而 08:22 的空梦按设计只该等 2 小时（10:22 早就过了）。
+  根因：`settle()` 对所有非失败结局都写 `lastCompletedAt`（空梦/跳过同时写 `lastEmptyAt`，两者相同）；`dreamGate` 的 12h 分支只看 `lastCompletedAt` → 2h 一过又被 12h 关上。单测构造的 `lastEmptyAt` 状态没有同时带 `lastCompletedAt`，所以一直绿。
+  修复：`dreamGate` 增 `empty`/`spent`——只有最近一次完成晚于最近一次空梦（真的出过提案）才吃 12h；空梦/跳过走 2h。单测补两断言（3h 前空梦 → eligible；3h 前出提案 → cooldown）；`docs/dream.md` 触发表同步。
+  验证：插件 37/37；10:30 真机 `lastCheck.reason=cooldown` 与新判定离线复算 `eligible` 对照见日志；10:33 手动梦真机跑通（6 会话/33 条、12-02~05、empty、无候选）。
+  已验证（重启后）：12:36:32 自动梦在 10:33 空梦后 2h 触发（旧 gate 会等到 22:33）；那次模型调用 `Request timed out.` 失败，12:44 手动重试成功（4 会话/52 条、`empty`），`consecutiveFailures` 归零。12:36 的失败是上游一次性超时，与 gate 无关。
+  日志：docs/logs/2026-12-evolution-dream-queue/v0.0.2-empty-cooldown/
+
+- [ ] **DV-EVO-013 AutoDream 队列在无信号批次上永久停住：跳过即推进 + 存量游标切到 12-02** `sev-P1`
+  状态: **waiting-user（代码与账本已就位，需重启 3082 载入新代码，再按 acceptance.md 过 A1–A4）**｜ owner: lead ｜ 开始: 2026-12-05 09:10 ｜ 完成: 2026-12-05 09:12 ｜ Scope: plugins/dsh-evolution/{src/dream.mjs,tests/dream.test.mjs,scripts/seed-cursors.mjs}、docs/dream.md、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.1-signal-skip/
+  来源：主人 2026-12-05「昨天修了进化模块和autodream。你可以看一下效果。」→ 复查 v2 首梦：08:22:54 自动跑通但 `empty`；离线复算账本发现 ①v2 账本新建、旧 `manifest.json` 只有 consumed 事件没有 per-session 游标 → 48 会话/441 条原话积压，梦的是 11 月 ②第二/三批 18 条 / 0 个信号 → `insufficient_signal`，skip 路径不推进 cursors → 每 15 分钟重扫同一批，链静默停住。
+  修复：①`insufficient_signal` 时先 `mergeCursors(cursorOf(bounded))` 再 skip（`insufficient_evidence` 不动：短尾巴还会长）；②`scripts/seed-cursors.mjs --before 2026-12-02T00:00:00+08:00 --apply` 把 47 个历史会话游标补到切点（备份 `dream.json.bak-2026-12-05T01-09-37.422Z`），队列 48→9 会话 / 441→82 条，离线首批 32 条覆盖 12-02~12-05。
+  验证：`node --test plugins/dsh-evolution/tests/dream.test.mjs` 34/34（+2 例）；`node --test plugins/dsh-evolution/tests/*.test.mjs` 37/37；**10:30 已重启载入**（`/dream` 读到 47 会话）；10:33 手动梦读到 12-02~05 的 6 会话/33 条、`empty`、无候选 → B 已验。A 尚未遇到无信号批次，待观察。
+  下一步：新代码已由 10:30 / 12:21 两次重启载入；队列在 12-02 切点后基本排空，且后续批次都带信号，A 的「无信号批跳过后继续」要等下一次真实无信号批次才可观察。
+  日志：docs/logs/2026-12-evolution-dream-queue/v0.0.1-signal-skip/
+
 - [ ] **DV-OPS-025 根仓 origin 指向已删除仓 AgentFederation：push/pull 默认目标全部失效** `sev-P1`
   状态: **done（2026-12-03 00:5x）**｜ owner: lead ｜ 开始: 2026-12-03 00:4x ｜ 完成: 2026-12-03 00:5x ｜ Scope: `.git/config`（不改代码）
   现象：主人「我把 agentfedora 那边的删掉了。现在以后只锚定 diva 就好。这个是个非常严重的 bug。」
