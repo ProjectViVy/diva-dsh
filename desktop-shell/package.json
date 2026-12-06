@@ -1,0 +1,85 @@
+{
+  "name": "agent-diva-dsh-shell",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Independent Electron Chrome-tab desktop shell unifying DIVA (DSH) and PENS.",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "check": "node --check main.cjs && node --check preload-tabbar.cjs && node --check preload-pens.cjs && node --check preload-detached.cjs",
+    "build:win": "electron-builder --win --x64 --publish never",
+    "build:win:dir": "electron-builder --win --x64 --dir --publish never"
+  },
+  "devDependencies": {
+    "electron": "44.7.0",
+    "electron-builder": "26.17.0"
+  },
+  "build": {
+    "appId": "com.vivy.agent-diva-dsh",
+    "productName": "agent-diva-dsh",
+    "copyright": "Copyright © 2026 ProjectViVy",
+    "asar": true,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "preload-tabbar.cjs",
+      "preload-pens.cjs",
+      "preload-detached.cjs",
+      "tabbar.html",
+      "detached-bar.html",
+      "loading.html",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "pens",
+        "to": "pens",
+        "filter": [
+          "**/*",
+          "!.git/**",
+          "!node_modules/**",
+          "!apps/**/node_modules/**",
+          "!**/*.log"
+        ]
+      },
+      {
+        "from": "../desktop-branding",
+        "to": "branding",
+        "filter": [
+          "**/*"
+        ]
+      }
+    ],
+    "win": {
+      "icon": "../desktop-branding/icon-windows.png",
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "agent-diva-dsh",
+      "artifactName": "agent-diva-dsh-${version}-win-x64-setup.${ext}"
+    },
+    "zip": {
+      "artifactName": "agent-diva-dsh-${version}-win-x64-portable.${ext}"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "productName": "agent-diva-dsh",
+  "appId": "com.vivy.agent-diva-dsh",
+  "defaultSkin": "diva",
+  "fallbackTheme": "system",
+  "icons": {
+    "win": "icon-windows.png",
+    "mac": "icon-macos.png",
+    "tray": "tray-windows.ico"
+  },
+  "installerAssets": {
+    "brand.png": "installer/brand.png",
+    "brand-2x.png": "installer/brand-2x.png",
+    "brand-dark.png": "installer/brand-dark.png",
+    "brand-dark-2x.png": "installer/brand-dark-2x.png",
+    "uninstaller-sidebar.png": "installer/uninstaller-sidebar.png"
+  }
+}

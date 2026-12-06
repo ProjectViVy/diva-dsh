@@ -76,3 +76,6 @@
 [submodule "plugins/dsh-connectors"]
 	path = plugins/dsh-connectors
 	url = https://github.com/vivy-dsh/dsh-connectors.git
+[submodule "desktop-shell/pens"]
+	path = desktop-shell/pens
+	url = https://github.com/ProjectViVy/pens.git

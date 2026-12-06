@@ -1,0 +1,325 @@
+diff --git a/apps/desktop/scripts/electron-builder-config.mjs b/apps/desktop/scripts/electron-builder-config.mjs
+index 1111111..2222222 100644
+--- a/apps/desktop/scripts/electron-builder-config.mjs
++++ b/apps/desktop/scripts/electron-builder-config.mjs
+@@ -1,7 +1,7 @@
+ import { readInstallerLocales, renderInstallerStrings } from './installer-locales.mjs'
+ import { officePackageDirectories } from '../../../scripts/libreoffice-packages.mjs'
+ import { X509Certificate } from 'node:crypto'
+-import { readFileSync } from 'node:fs'
++import { existsSync, readFileSync } from 'node:fs'
+ import { readFile, writeFile } from 'node:fs/promises'
+ import { join, relative, sep } from 'node:path'
+ import { fileURLToPath } from 'node:url'
+@@ -106,10 +106,18 @@ export function createElectronBuilderConfig(
+   // the artifact names, the update feed, and the installed app.getVersion() the updater compares against.
+   const productVersion = JSON.parse(readFileSync(fileURLToPath(new URL('../package.json', import.meta.url)), 'utf8')).version
+   const buildVersion = resolveDesktopBuildVersion(env, productVersion)
+   const packaged = resolveDesktopBuildCommit(env)
++  const brandingAsset = (name, fallbackRel) => {
++    const dir = env.DSH_DESKTOP_BRANDING_DIR
++    if (typeof dir === 'string' && dir !== '') {
++      const candidate = join(dir, name)
++      if (existsSync(candidate)) return candidate
++    }
++    return fileURLToPath(new URL(fallbackRel, import.meta.url))
++  }
+   return {
+     appId,
+-    protocols: [{ name: 'DeepSeek Harness', schemes: ['dsh'] }],
++    protocols: [{ name: 'agent-diva-dsh', schemes: ['dsh'] }],
+     extraMetadata: {
+       dshDesktopAppId: appId,
+       dshDesktopUpdateChannel: update?.channel ?? 'nightly',
+@@ -116,11 +121,11 @@ export function createElectronBuilderConfig(
+       ...buildVersion === productVersion ? {} : { version: buildVersion },
+       ...packaged === undefined ? {} : { dshBuildCommit: packaged.commit, dshBuildDirty: packaged.dirty },
+     },
+-    productName: 'DeepSeek Harness',
++    productName: 'agent-diva-dsh',
+     // The default copyright uses author.name; this line names the product instead.
+     copyright: `Copyright © ${new Date().getFullYear()} \${productName}`,
+     // Unsigned builds carry their own suffix so a shared file can never pass for a release artifact.
+-    artifactName: `deepseek-harness-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
++    artifactName: `agent-diva-dsh-\${version}-\${os}-\${arch}${output.suffix}.\${ext}`,
+     directories: { output: output.directory },
+     asar: true,
+     electronDist: buildPaths.electron,
+@@ -159,12 +164,13 @@ export function createElectronBuilderConfig(
+     asarUnpack: unpack,
+     extraResources: [
+       { from: buildPaths.runtime, to: 'runtime' },
+-      { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
++      { from: brandingAsset('icon-windows.png', '../resources/icon-windows.png'), to: 'icon.png' },
+       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.
+-      ...(packagesWindows ? [{ from: fileURLToPath(new URL('../resources/tray-windows.ico', import.meta.url)), to: 'tray.ico' }] : []),
++      ...(packagesWindows ? [{ from: brandingAsset('tray-windows.ico', '../resources/tray-windows.ico'), to: 'tray.ico' }] : []),
++      ...(env.DSH_DESKTOP_EXTRA_DIVA_BUNDLE ? [{ from: env.DSH_DESKTOP_EXTRA_DIVA_BUNDLE, to: 'diva-bundle' }] : []),
+     ],
+     mac: {
+-      icon: fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)),
++      icon: brandingAsset('icon-macos.png', '../resources/icon-macos.png'),
+       category: 'public.app-category.developer-tools',
+       // macOS matches the application locale against this bundle, not Electron Framework resources.
+       extendInfo: {
+@@ -245,7 +251,7 @@ export function createElectronBuilderConfig(
+       )
+     },
+     win: {
+-      icon: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
++      icon: brandingAsset('icon-windows.png', '../resources/icon-windows.png'),
+       forceCodeSigning: !unsigned,
+       signtoolOptions: {
+         sign: windowsSigner,
+diff --git a/apps/desktop/scripts/smoke-packaged-runtime.ts b/apps/desktop/scripts/smoke-packaged-runtime.ts
+index 1111111..2222222 100644
+--- a/apps/desktop/scripts/smoke-packaged-runtime.ts
++++ b/apps/desktop/scripts/smoke-packaged-runtime.ts
+@@ -13,9 +13,9 @@ const target = resolveDesktopBuildTarget()
+ const windows = target === 'win-x64'
+ const artifacts = desktopArtifactOutput(paths, { unsigned: values.unsigned, skipNotarization: values['skip-notarization'] }).directory
+ const application = windows ? join(artifacts, 'win-unpacked')
+-  : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', 'DeepSeek Harness.app', 'Contents')
++  : join(artifacts, target === 'mac-arm64' ? 'mac-arm64' : 'mac', 'agent-diva-dsh.app', 'Contents')
+ const resources = join(application, windows ? 'resources' : 'Resources')
+-const executable = windows ? join(application, 'DeepSeek Harness.exe') : join(application, 'MacOS', 'DeepSeek Harness')
++const executable = windows ? join(application, 'agent-diva-dsh.exe') : join(application, 'MacOS', 'agent-diva-dsh')
+ const descriptor = await verifyDesktopRuntime(paths.dsh, readDesktopRuntime(paths.dsh).release.version,
+   resolveDesktopPackageTarget(target))
+ if (windows && !values.unsigned) await verifyWindowsCode(application)
+diff --git a/apps/desktop/src/locale.ts b/apps/desktop/src/locale.ts
+index 1111111..2222222 100644
+--- a/apps/desktop/src/locale.ts
++++ b/apps/desktop/src/locale.ts
+@@ -31,19 +31,19 @@ const EN_US: DesktopStrings = {
+   application: 'Application',
+   fileMenu: 'File',
+   closePage: 'Close Page or Window',
+-  aboutMenu: 'About DeepSeek Harness',
+-  aboutProduct: 'DeepSeek Harness',
++  aboutMenu: 'About agent-diva-dsh',
++  aboutProduct: 'agent-diva-dsh',
+   aboutVersion: 'Version V{version}',
+-  hideApplication: 'Hide DeepSeek Harness',
++  hideApplication: 'Hide agent-diva-dsh',
+   hideOtherApplications: 'Hide Others',
+   showAllApplications: 'Show All',
+   substitutionsMenu: 'Substitutions',
+   speechMenu: 'Speech',
+-  quitApplication: 'Quit DeepSeek Harness',
+-  openApplication: 'Open DeepSeek Harness',
++  quitApplication: 'Quit agent-diva-dsh',
++  openApplication: 'Open agent-diva-dsh',
+   quit: 'Quit',
+   cancel: 'Cancel',
+-  quitTitle: 'Quit DeepSeek Harness?',
++  quitTitle: 'Quit agent-diva-dsh?',
+   quitActiveTasks: 'Running tasks will be interrupted.',
+   quitScheduledTasks: 'Scheduled tasks will not run while the app is closed.',
+   quitActiveAndScheduledTasks: 'Running tasks will be interrupted, and scheduled tasks will not run while the app is closed.',
+@@ -58,7 +58,7 @@ const EN_US: DesktopStrings = {
+   copy: 'Copy',
+   paste: 'Paste',
+   selectAll: 'Select All',
+-  startupFailed: 'DeepSeek Harness is unavailable',
++  startupFailed: 'agent-diva-dsh is unavailable',
+   fatalSummary: 'The application could not start or stopped unexpectedly.',
+   startupAddressInUse: 'Another DSH instance (such as dsh web or the desktop app) is running. They cannot start at the same time. Quit the other running DSH instance, then restart.',
+   diagnosticTruncated: '… Error details shortened.',
+@@ -73,10 +73,10 @@ const EN_US: DesktopStrings = {
+   restartApplication: 'Restart',
+   recoveryOperationFailed: 'The recovery operation failed',
+   disableThirdPartyPlugins: 'Disable third-party plugins, back up profile patch, and restart',
+-  welcomeTitle: 'DeepSeek Harness',
+-  welcomeBrand: 'DeepSeek Harness',
++  welcomeTitle: 'agent-diva-dsh',
++  welcomeBrand: 'agent-diva-dsh',
+   welcomeTaglineBefore: 'Welcome to ',
+-  welcomeTaglineBrand: 'DeepSeek Harness',
++  welcomeTaglineBrand: 'agent-diva-dsh',
+   welcomeTaglineAfter: '',
+   welcomeDescription: 'Build potential. Explore intelligence.',
+   welcomeAuthStarting: 'Opening sign in…',
+@@ -226,19 +226,19 @@ const ZH_CN: DesktopStrings = {
+   application: '应用',
+   fileMenu: '文件',
+   closePage: '关闭页面或窗口',
+-  aboutMenu: '关于 DeepSeek Harness',
+-  aboutProduct: 'DeepSeek Harness',
++  aboutMenu: '关于 agent-diva-dsh',
++  aboutProduct: 'agent-diva-dsh',
+   aboutVersion: '版本 V{version}',
+-  hideApplication: '隐藏 DeepSeek Harness',
++  hideApplication: '隐藏 agent-diva-dsh',
+   hideOtherApplications: '隐藏其他',
+   showAllApplications: '显示全部',
+   substitutionsMenu: '替换',
+   speechMenu: '语音',
+-  quitApplication: '退出 DeepSeek Harness',
+-  openApplication: '打开 DeepSeek Harness',
++  quitApplication: '退出 agent-diva-dsh',
++  openApplication: '打开 agent-diva-dsh',
+   quit: '退出',
+   cancel: '取消',
+-  quitTitle: '退出 DeepSeek Harness？',
++  quitTitle: '退出 agent-diva-dsh？',
+   quitActiveTasks: '当前正在运行的任务将会中断',
+   quitScheduledTasks: '应用关闭期间，定时任务不会运行',
+   quitActiveAndScheduledTasks: '当前正在运行的任务将会中断，且应用关闭期间，定时任务不会运行',
+@@ -253,7 +253,7 @@ const ZH_CN: DesktopStrings = {
+   copy: '复制',
+   paste: '粘贴',
+   selectAll: '全选',
+-  startupFailed: 'DeepSeek Harness 无法使用',
++  startupFailed: 'agent-diva-dsh 无法使用',
+   fatalSummary: '应用无法启动或已意外停止。',
+   startupAddressInUse: '有其他正在运行的 DSH（如其他 dsh web、桌面端），无法同时启动，请退出其他正在运行的 DSH 后重启。',
+   diagnosticTruncated: '… 错误详情已截短。',
+@@ -268,10 +268,10 @@ const ZH_CN: DesktopStrings = {
+   restartApplication: '重启',
+   recoveryOperationFailed: '恢复操作失败',
+   disableThirdPartyPlugins: '禁用第三方插件、备份 profile patch 并重启',
+-  welcomeTitle: 'DeepSeek Harness',
+-  welcomeBrand: 'DeepSeek Harness',
++  welcomeTitle: 'agent-diva-dsh',
++  welcomeBrand: 'agent-diva-dsh',
+   welcomeTaglineBefore: '欢迎使用 ',
+-  welcomeTaglineBrand: 'DeepSeek Harness',
++  welcomeTaglineBrand: 'agent-diva-dsh',
+   welcomeTaglineAfter: '',
+   welcomeDescription: '组装无限可能，共探智能上限',
+   welcomeAuthStarting: '正在打开登录…',
+diff --git a/apps/desktop/src/project-manager.ts b/apps/desktop/src/project-manager.ts
+index 1111111..2222222 100644
+--- a/apps/desktop/src/project-manager.ts
++++ b/apps/desktop/src/project-manager.ts
+@@ -1,19 +1,22 @@
+ /** Desktop profile initialization and native recovery. */
+ 
+ import {
++  cpSync,
+   existsSync,
+   fsyncSync,
+   lstatSync,
+   mkdirSync,
+   openSync,
++  readdirSync,
+   realpathSync,
+   closeSync,
+   readFileSync,
++  symlinkSync,
+   unlinkSync,
+   writeFileSync,
+   writeSync,
+ } from 'node:fs'
+-import { join } from 'node:path'
++import { dirname, join } from 'node:path'
+ import {
+   DESKTOP_HOST_PACKAGE,
+   desktopCorePackageOverrides,
+@@ -86,6 +89,7 @@ export class DesktopProjectManager {
+       migrateProfileSettings(this.paths.profile)
+       createPluginProfile(this.paths.profile)
+       removeLinkProjections(this.paths.profile)
++      ensureBundledDivaProfile(this.paths.profile, dirname(dirname(this.paths.profile)))
+     })
+   }
+ 
+@@ -173,3 +177,97 @@ export function createDevelopmentProjectMetadata(projectDir: string, release: De
+ export function createPluginProfile(projectDir: string): void {
+   initProfile(projectDir, WEB_PROFILE.bundles)
+ }
++
++interface BundledDivaManifest {
++  readonly defaultSkin?: string
++  readonly fallbackTheme?: string
++  readonly packages?: Readonly<Record<string, string>>
++  readonly bundles?: readonly string[]
++}
++
++/** Mount offline DIVA packages shipped under resources/diva-bundle into the desktop profile. */
++function ensureBundledDivaProfile(profileDir: string, dshHome: string): void {
++  if (process.env.DSH_DESKTOP_SKIP_DIVA_BUNDLE === '1') return
++  const resourcesPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath
++  if (typeof resourcesPath !== 'string' || resourcesPath === '') return
++  const bundleRoot = join(resourcesPath, 'diva-bundle')
++  const manifestFile = join(bundleRoot, 'manifest.json')
++  if (!existsSync(manifestFile)) return
++
++  const bundled = JSON.parse(readFileSync(manifestFile, 'utf8')) as BundledDivaManifest
++  const packages = bundled.packages ?? {}
++  const bundles = bundled.bundles ?? []
++  const profileManifestFile = join(profileDir, 'package.json')
++  if (!existsSync(profileManifestFile)) return
++
++  const profileManifest = JSON.parse(readFileSync(profileManifestFile, 'utf8')) as {
++    dependencies?: Record<string, string>
++    dsh?: { profile?: { bundles?: string[] } }
++  }
++  const dependencies = profileManifest.dependencies ?? {}
++  profileManifest.dependencies = dependencies
++  const dshMeta = profileManifest.dsh ?? {}
++  profileManifest.dsh = dshMeta
++  const profileMeta = dshMeta.profile ?? {}
++  dshMeta.profile = profileMeta
++  const existingBundles = Array.isArray(profileMeta.bundles) ? [...profileMeta.bundles] : []
++  const nodeModulesDir = join(profileDir, 'node_modules')
++  mkdirSync(nodeModulesDir, { recursive: true })
++
++  for (const [pkgName, relDir] of Object.entries(packages)) {
++    const targetDir = join(bundleRoot, ...relDir.split('/'))
++    if (!existsSync(targetDir)) continue
++    const linkPath = join(nodeModulesDir, ...pkgName.split('/'))
++    mkdirSync(dirname(linkPath), { recursive: true })
++    let needsLink = true
++    if (existsSync(linkPath)) {
++      try {
++        const stat = lstatSync(linkPath)
++        if (stat.isSymbolicLink()) {
++          if (realpathSync(linkPath) === realpathSync(targetDir)) needsLink = false
++          else unlinkSync(linkPath)
++        } else {
++          needsLink = false
++        }
++      } catch {
++        try { unlinkSync(linkPath) } catch { /* ignore stale link */ }
++      }
++    }
++    if (needsLink) {
++      symlinkSync(targetDir, linkPath, process.platform === 'win32' ? 'junction' : 'dir')
++    }
++    dependencies[pkgName] = `link:${targetDir.replaceAll('\\', '/')}`
++  }
++
++  for (const bundleName of bundles) {
++    if (!existingBundles.includes(bundleName)) existingBundles.push(bundleName)
++  }
++  profileMeta.bundles = existingBundles
++  writeJson(profileManifestFile, profileManifest)
++
++  const patchFile = join(profileDir, 'cordis.patch.yml')
++  if (!existsSync(patchFile) || readFileSync(patchFile, 'utf8').trim() === '') {
++    const stateDir = join(dshHome, 'state', 'desktop').replaceAll('\\', '/')
++    const defaultPatch = `- id: dsh-superagent\n  config:\n    stateDir: "${stateDir}"\n- id: dsh-context\n  name: dsh-context\n  config:\n    defaultOverviewRange: 7d\n- id: laputa\n  name: dsh-laputa\n  config:\n    enabled: true\n    personaId: default\n`
++    writeFileSync(patchFile, defaultPatch, 'utf8')
++  }
++
++  const skinPrefsFile = join(dshHome, 'skin-manager', 'preferences.json')
++  if (!existsSync(skinPrefsFile)) {
++    mkdirSync(dirname(skinPrefsFile), { recursive: true })
++    writeJson(skinPrefsFile, {
++      activeId: bundled.defaultSkin ?? 'diva',
++      fallbackTheme: bundled.fallbackTheme ?? 'system',
++    })
++  }
++
++  const bundledSkillsDir = join(bundleRoot, 'skills')
++  if (existsSync(bundledSkillsDir)) {
++    const targetSkillsDir = join(dshHome, 'skills')
++    mkdirSync(targetSkillsDir, { recursive: true })
++    for (const entry of readdirSync(bundledSkillsDir, { withFileTypes: true })) {
++      const dest = join(targetSkillsDir, entry.name)
++      if (!existsSync(dest)) cpSync(join(bundledSkillsDir, entry.name), dest, { recursive: true })
++    }
++  }
++}
