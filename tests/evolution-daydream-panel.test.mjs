@@ -1,7 +1,7 @@
-// 白日梦 hosts two things now: the read-only harness board, and the AutoDream v2 chain (its
-// recent dreams, a manual trigger, and the prompt the owner can edit). These cases pin all three
-// without a real host: what a dream looks like when it produced something, when it produced
-// nothing, and when it failed.
+// 白日梦 is the capability side (the read-only harness board); AutoDream is the persona side (its
+// recent dreams, a manual trigger, and the prompt the owner can edit). These cases pin both tabs
+// without a real host, including what a dream looks like when it produced something, when it
+// produced nothing, and when it failed.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -18,7 +18,7 @@ function harness(daydream, status = { ok: true, harnessRoot: 'C:/dsh-home/harnes
   }
   const source = readFileSync('plugins/dsh-evolution/src/client.js', 'utf8')
     // The panel file is checked in with CRLF on Windows, so the anchor tolerates a carriage return.
-    .replace(/return \{\r?\n      inject: \['slots', 'layout'\]/, "return { DaydreamTab, inject: ['slots', 'layout']")
+    .replace(/return \{\r?\n      inject: \['slots', 'layout'\]/, "return { DaydreamTab, DreamTab, inject: ['slots', 'layout']")
   runInNewContext(source, {
     window: { __ModuleLoader__: { load: ({ factory }) => { exports = factory(() => react) } } },
     AbortController, setTimeout, clearTimeout,
@@ -33,8 +33,14 @@ function harness(daydream, status = { ok: true, harnessRoot: 'C:/dsh-home/harnes
   })
   const settle = async () => { effects.forEach(fn => fn()); effects.length = 0; await new Promise(resolve => setImmediate(resolve)) }
   const mount = () => { cursor = 0; return exports.DaydreamTab({ refreshKey: 0, notify: () => {} }) }
+  const mountDream = () => { cursor = 0; return exports.DreamTab({ refreshKey: 0, notify: () => {} }) }
   const render = () => mount()
-  return { requests, render, load: async () => { mount(); first = false; await settle(); return mount() } }
+  const renderDream = () => mountDream()
+  return {
+    requests, render, renderDream,
+    load: async () => { mount(); first = false; await settle(); return mount() },
+    loadDream: async () => { mountDream(); first = false; await settle(); return mountDream() },
+  }
 }
 function textOf(tree) { return tree && typeof tree === 'object' ? tree.children.flat(Infinity).map(textOf).join(' ') : String(tree ?? '') }
 function nodes(tree) { return tree && typeof tree === 'object' ? [tree, ...tree.children.flat(Infinity).flatMap(nodes)] : [] }
@@ -100,9 +106,10 @@ test('the three cards render the gate verdict, refinement rows and live skills',
   assert.match(text, /diva-x/)
   assert.match(text, /v3/)
   assert.match(text, /发布于/)
-  // Footer: the retired journals.
-  assert.match(text, /AutoDream 请求 4 条/)
+  // Footer: the retired capability journal, and a pointer to the persona tab.
   assert.match(text, /旧白日梦窗口 9 个/)
+  assert.doesNotMatch(text, /AutoDream 请求/, 'the retired AutoDream archive moved to the AutoDream tab')
+  assert.match(text, /人格链（AutoDream）在「AutoDream」页/)
 })
 
 test('a failed read reports the failure instead of claiming nothing ever happened', async () => {
@@ -112,18 +119,22 @@ test('a failed read reports the failure instead of claiming nothing ever happene
   assert.doesNotMatch(text, /不是功能坏了/)
 })
 
-test('the retired AutoDream tab stays gone, and 白日梦 hosts the dream chain', () => {
+test('the two chains have their own tabs: 白日梦 is capability, AutoDream is persona', () => {
   const source = readFileSync('plugins/dsh-evolution/src/client.js', 'utf8')
-  assert.doesNotMatch(source, /\['dream', 'AutoDream'\]/)
-  assert.doesNotMatch(source, /function DreamTab\(/)
-  assert.doesNotMatch(source, /function DreamRun\(/)
-  assert.doesNotMatch(source, /tab === 'dream'/)
-  assert.match(source, /function DreamPromptCard\(/, 'the prompt is editable from this tab')
   const start = source.indexOf('const TABS = [')
   const block = source.slice(start, source.indexOf('\n    ]', start))
   const ids = [...block.matchAll(/\['([a-z]+)', '([^']+)'\]/g)].map(match => match[1])
-  assert.deepEqual(ids, ['overview', 'daydream', 'approvals', 'entries', 'benchmark', 'settings'])
-  assert.match(source, /else if \(tab === 'daydream'\) content = h\(DaydreamTab/)
+  assert.deepEqual(ids, ['overview', 'daydream', 'dream', 'approvals', 'entries', 'benchmark', 'settings'])
+  // 白日梦 reads and runs only the capability chain: no dream journal, no prompt editor, no button.
+  const daydream = source.slice(source.indexOf('function DaydreamTab('), source.indexOf('function DreamTab('))
+  assert.doesNotMatch(daydream, /\/dream/, 'the capability tab must not call the persona chain')
+  assert.doesNotMatch(daydream, /DreamPromptCard/)
+  assert.doesNotMatch(daydream, /最近的梦/)
+  // AutoDream owns the journal, the manual trigger and the prompt.
+  const dream = source.slice(source.indexOf('function DreamTab('), source.indexOf('function EvolutionPanel('))
+  assert.match(dream, /\/dream\/run/)
+  assert.match(dream, /DreamPromptCard/)
+  assert.match(source, /else if \(tab === 'dream'\) content = h\(DreamTab/)
 })
 
 test('a dream that produced a proposal shows its narrative, counts and where the candidate went', async () => {
@@ -137,7 +148,7 @@ test('a dream that produced a proposal shows its narrative, counts and where the
       gate: { at: '2026-12-04T00:00:00.000Z', eligible: false, reason: 'dreamed:人格：RELATIONSHIP' },
     })
       : empty)
-  const text = textOf(await app.load())
+  const text = textOf(await app.loadDream())
   assert.match(text, /我梦到他不想我替他道歉/)
   assert.match(text, /出了提案/)
   assert.match(text, /2 会话 \/ 9 条原话/)
@@ -153,7 +164,7 @@ test('a dream that changed nothing is a normal outcome, not an error', async () 
       gate: { at: '2026-12-04T00:00:00.000Z', eligible: false, reason: 'cooldown_empty' },
     })
       : empty)
-  const text = textOf(await app.load())
+  const text = textOf(await app.loadDream())
   assert.match(text, /今晚没梦见什么/)
   assert.match(text, /什么都没改/)
   assert.match(text, /刚做过一次空梦，短冷却中/)
@@ -167,7 +178,7 @@ test('a failed dream surfaces its reason and keeps the button available', async 
       gate: { at: '2026-12-04T00:00:00.000Z', eligible: false, reason: 'failed:model-failed: connection error' },
     })
       : empty)
-  const view = await app.load()
+  const view = await app.loadDream()
   const text = textOf(view)
   assert.match(text, /失败/)
   assert.match(text, /model-failed: connection error/)
@@ -180,12 +191,12 @@ test('the manual button asks for one dream and reports what came back', async ()
     ? { ok: true, outcome: 'empty', dream: '没做梦。', reason: '只下了任务', refs: { sessions: 1, messages: 7 } }
     : url.includes('/dream/prompt') ? { ok: true, text: 'P {{persona}} {{turns}} {{schema}}', source: 'default', versions: [] }
       : url.endsWith('/dream') ? dreamJournal() : empty)
-  const view = await app.load()
+  const view = await app.loadDream()
   findButton(view, '现在做一次梦').props.onClick()
   await new Promise(resolve => setImmediate(resolve))
   const run = app.requests.find(item => item.url.endsWith('/dream/run'))
   assert.ok(run, 'the run route was called')
-  assert.match(textOf(app.render()), /本次：什么都没改/)
+  assert.match(textOf(app.renderDream()), /本次：什么都没改/)
 })
 
 test('the prompt card saves the owner text and refuses one that lost a placeholder', async () => {
@@ -199,15 +210,15 @@ test('the prompt card saves the owner text and refuses one that lost a placehold
     if (url.endsWith('/dream')) return dreamJournal()
     return empty
   })
-  const view = await app.load()
+  const view = await app.loadDream()
   assert.match(textOf(view), /做梦提示词/)
   assert.match(textOf(view), /当前：内置默认/)
   const textarea = nodes(view).find(node => node?.type === 'textarea')
   textarea.props.onChange({ target: { value: '只有 {{persona}} 和 {{schema}}' } })
-  findButton(app.render(), '保存').props.onClick()
+  findButton(app.renderDream(), '保存').props.onClick()
   await new Promise(resolve => setImmediate(resolve))
-  assert.match(textOf(app.render()), /缺少占位符：\{\{turns\}\}/)
-  assert.doesNotMatch(textOf(app.render()), /已保存/)
+  assert.match(textOf(app.renderDream()), /缺少占位符：\{\{turns\}\}/)
+  assert.doesNotMatch(textOf(app.renderDream()), /已保存/)
   const save = app.requests.find(item => item.body?.text !== undefined)
   assert.equal(save.url, '/dsh-evolution/api/dream/prompt')
 })

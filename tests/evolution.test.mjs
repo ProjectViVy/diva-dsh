@@ -259,15 +259,16 @@ test('the evolution client registers a main panel, sidebar entry, and settings r
   assert.equal(typeof row.options.inject().openPanel, 'function')
 })
 
-test('the tab bar is the converged set: 概览, 白日梦, 审批, 条目, 基准, 设置', () => {
+test('the tab bar keeps the two chains apart: 概览, 白日梦, AutoDream, 审批, 条目, 基准, 设置', () => {
   const source = readFileSync(CLIENT, 'utf8')
   const start = source.indexOf('const TABS = [')
   const block = source.slice(start, source.indexOf('\n    ]', start))
   const ids = [...block.matchAll(/\['([a-z]+)', '([^']+)'\]/g)].map(match => match[1])
-  // AutoDream is gone on purpose: the engine is retired, and 白日梦 is a read-only board now.
+  // 白日梦 is the capability side (continual-harness); AutoDream is the persona side. They used to
+  // share one tab, which made a persona chain read as part of capability evolution.
   // The approval-only, session and history tabs were folded away: 审批 now shows the aggregate board,
   // 会话 was a duplicate of the overview count, and 精炼记录 lives as a card inside 条目.
-  assert.deepEqual(ids, ['overview', 'daydream', 'approvals', 'entries', 'benchmark', 'settings'])
+  assert.deepEqual(ids, ['overview', 'daydream', 'dream', 'approvals', 'entries', 'benchmark', 'settings'])
 })
 
 test('the retired approval, session and history components are gone from the client', () => {

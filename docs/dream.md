@@ -16,10 +16,10 @@
 |---|---|
 | 起点 | `appReady.onReady`（本宿主没有 `ready` 事件），过一次 `sessionPersistence.identity` 守卫 |
 | 节拍 | `setInterval` **15 分钟**，`unref`，effect 持有（插件 reload 自动拆除） |
-| 冷却 | 一次完整的梦之后 **12 小时** |
-| 空冷却 | 做梦后「确实没什么可改」走 **2 小时** |
+| 冷却 | **出了提案**（`dreamed`）之后 **12 小时** |
+| 空冷却 | 做梦后「确实没什么可改」或 `skipped` 走 **2 小时**；不占 12 小时窗口（账本里 completed 与 empty 同时写，判定时以 empty 为准） |
 | 失败退避 | 12h → 24h → 48h …，封顶 168h |
-| 门槛 | ≥1 个新会话、≥5 条新主人原话、且其中至少一条带纠正/偏好信号 |
+| 门槛 | ≥1 个新会话、≥5 条新主人原话、且其中至少一条带信号（纠正 / 偏好 / **关于你们俩**——谁该是谁、怎么相处、想往哪去、怕什么） |
 
 判定顺序：`disabled` → `cooldown_empty` → 退避 → `cooldown` → `insufficient_sessions` → `insufficient_evidence` → `insufficient_signal` → `eligible`。
 
@@ -42,9 +42,10 @@
 
 ## 三条不变量（在代码里，不在提示词里）
 
-1. **字段白名单**：只能提案 `IDENTITY.MD` / `RELATIONSHIP.MD` / `DREAM.MD` / `DARK.MD`。`MISSION.MD`（主人交给这个角色的任务）与 `REDLINE.MD`（主人划下的硬边界）永不进候选——校验落在 `PersonaCandidates.stage`（所有者侧），生产者写错也绕不过。
-2. **quote 逐字**：必须带一句主人原话，去空白后逐字出现在本次输入里，长度 ≥4。
-3. **批准只有人**：`stage()` 只写候选目录；落盘只在 `POST /dsh-laputa/api/candidate/decide`（本机 + 同源 + 会话校验 + `candidateDigest` 一致 + `confirm:true`）。没有自动批准、没有超时应用、stage 失败不回落直写。
+1. **只追加一行**（2026-12-05 改）：提案是在四个文件之一的末尾加一条 `- …` 记录，**不重写**。代码用 `files[file] + '\n- ' + sentence + '\n'` 生成候选正文；已有正文一个字都不动，`sentence` 与原文重复直接判 `no-change`。
+2. **字段白名单**：只能提案 `IDENTITY.MD` / `RELATIONSHIP.MD` / `DREAM.MD` / `DARK.MD`。`MISSION.MD`（主人交给这个角色的任务）与 `REDLINE.MD`（主人划下的硬边界）永不进候选——校验落在 `PersonaCandidates.stage`（所有者侧），生产者写错也绕不过。
+3. **quote 逐字**：必须带一句主人原话，去空白后逐字出现在本次输入里，长度 ≥4。
+4. **批准只有人**：`stage()` 只写候选目录；落盘只在 `POST /dsh-laputa/api/candidate/decide`（本机 + 同源 + 会话校验 + `candidateDigest` 一致 + `confirm:true`）。没有自动批准、没有超时应用、stage 失败不回落直写。
 
 **一次梦最多一条提案**：批准是人做的，12 小时一次给四条只会变噪声；第二个字段留给下一次。
 
@@ -52,7 +53,7 @@
 
 ```json
 {"dream":"两三句，第一人称","propose":false,"reason":"缺哪条证据"}
-{"dream":"…","propose":true,"field":"IDENTITY|RELATIONSHIP|DREAM|DARK","quote":"主人原话，逐字","rewrite":"该文件完整新正文","why":"一句"}
+{"dream":"…","propose":true,"field":"IDENTITY|RELATIONSHIP|DREAM|DARK","quote":"主人原话，逐字（≤200 字）","sentence":"往文件末尾追加的那一行（1–2 句，≤300 字）","why":"一句"}
 ```
 
 `dream` 必填：即使什么都没改也要有。这是「没动作也看得见」的载体。
@@ -69,6 +70,9 @@
 
 - `cursors` 只在 `dreamed` / `empty` 时推进；失败不推进（退避后重试同一批）；最多 200 个会话。
 - `runs` 最多 200 条，`dream` 截 1200 字符。
+- **存量迁移**：v2 首次启用时账本是空的（旧 `manifest.json` 只有 consumed 事件，没有按会话的游标），
+  会把整段历史当新材料。用 `node plugins/dsh-evolution/scripts/seed-cursors.mjs --before <ISO>` 把切点之前的
+  原话标成已读（默认 dry-run，`--apply` 先备份再写，`--revert` 恢复）。
 - 原子写：进程内 promise 队列 + tmp/rename。**不做旧实现的 pid 目录锁**——旧实现要锁是因为有第二个写者（Dream Session）；这条链只有一个。
 
 ## 提示词：可编辑、有版本、占位符校验
@@ -86,7 +90,7 @@
 | `/dsh-evolution/api/dream/config` | POST | 白名单改 7 个数值/开关 |
 | `/dsh-evolution/api/dream/prompt` | GET/POST | 读 / 存 / 恢复 / 载入历史版本 |
 
-面板「白日梦」tab 顶部是「最近的梦」（gate 原因 + 做过的梦 + 「现在做一次梦」按钮），底部是「做梦提示词」。原来的四张只读卡不动；页脚的归档说明改成「旧实现，只读」。
+面板里两条链各占一个 tab：**「AutoDream」**放人格链——顶部「最近的梦」（gate 原因 + 做过的梦 +「现在做一次梦」按钮）、「做梦提示词」、页脚的旧请求归档；**「白日梦」**只放能力那一侧——continual-harness 的自动精炼门、最近精炼、已发布技能，不读也不碰人格链（2026-12-05 拆开：合并在一页时人格链被读成能力进化的一部分）。
 
 ## 失败模式
 
@@ -95,6 +99,7 @@
 | 人格未初始化/未启用 | `skipped: persona_unavailable`（走短冷却，不空转） |
 | 没有可用模型 | `skipped: no_model` |
 | 模型报错/超时 | `failed` + 退避 |
+| 一批原话里没有纠正/偏好信号 | 不调模型：该批 cursors 记账后跳过，不进冷却；否则每个检查点都会重扫同一批、链停在原地 |
 | 非 JSON / 字段越界 / quote 不逐字 / 无变化 | `failed`，无候选 |
 | 模型说「不用改」 | `empty`，叙述存档，2h 短冷却 |
 | stage 冲突（基线被手改） | `failed: PERSONA_REVISION_CONFLICT`，无候选 |
