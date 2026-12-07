@@ -1,62 +1,24 @@
 #!/usr/bin/env node
-// Install only project-local dependencies and register the pinned SurfCore source.
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
-import { ROOT, PROFILE, home, profileDir, state } from './lib/vivy.mjs'
-import { initializePinnedSubmodule, localEnvironment, prepareLocalDirectories, sourceRuntimeInvocation, validateStateDirectory } from './lib/source.mjs'
-import { ensureSurfcoreAdapter } from './lib/surfcore.mjs'
-import { relocateProfileDependencies } from './lib/component-setup.mjs'
-
-function run(command, args, cwd, env = localEnvironment(ROOT)) {
-  console.log(`$ ${command} ${args.join(' ')}`)
-  const result = spawnSync(command, args, {
-    cwd, env: { ...env, CI: 'true' }, stdio: 'inherit',
-    shell: process.platform === 'win32' && command.endsWith('.cmd'),
-  })
-  if (result.error) throw result.error
-  if (result.status !== 0) throw new Error(`${command} exited with ${result.status ?? result.signal}`)
-}
-
-prepareLocalDirectories(ROOT)
-if ((await state()) !== undefined) throw new Error('Stop the local panel with "npm run stop" before registering SurfCore.')
-if (!existsSync(join(profileDir(), 'package.json'))) throw new Error('Run "npm run setup" before setting up SurfCore.')
-console.log(`Pinned SurfCore: ${initializePinnedSubmodule(ROOT, 'plugins/surfcore')}`)
-const source = join(ROOT, 'plugins', 'surfcore')
-const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
-run(npm, ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], source)
-// Run only the upstream postinstall we inspected; it changes package files inside node_modules.
-run(process.execPath, ['scripts/patch-snowluma-sdk.mjs'], source)
-
-const { bundle, qqMode } = ensureSurfcoreAdapter(ROOT)
-if (relocateProfileDependencies(ROOT, PROFILE)) console.log('Relocated project-owned profile dependencies; originals were backed up.')
-const settings = join(home(), 'surfcore')
-if (!validateStateDirectory(ROOT, settings)) throw new Error('The SurfCore state directory resolves outside the project.')
-mkdirSync(settings, { recursive: true })
-const config = join(settings, 'config.json')
-if (!validateStateDirectory(ROOT, config)) throw new Error('The SurfCore settings file resolves outside the project.')
-if (!existsSync(config)) {
-  writeFileSync(config, `${JSON.stringify({
-    platforms: { start: { qq: false, bili: false } },
-    updates: { enabled: false, checkOnStart: false },
-    extensions: { enabled: false },
-    memoryCard: { notifyOwner: false },
-  }, null, 2)}\n`, { flag: 'wx', mode: 0o600 })
-  console.log('Created project-local SurfCore settings with platform startup disabled.')
-} else console.log('Preserved existing project-local SurfCore settings.')
-
-const manifest = JSON.parse(readFileSync(join(profileDir(), 'package.json'), 'utf8'))
-for (const [name, target] of [['surfcore', bundle], ['surfcore-local-qq-mode', qqMode]]) {
-  const installed = join(profileDir(), 'node_modules', name)
-  if (manifest.dependencies?.[name] && (!existsSync(installed) || realpathSync(installed) !== realpathSync(target))) {
-    throw new Error(`Existing profile dependency ${name} points elsewhere; it was left unchanged.`)
-  }
-}
-const linked = ['surfcore', 'surfcore-local-qq-mode'].every(name => existsSync(join(profileDir(), 'node_modules', name)))
-if (linked && manifest.dsh?.profile?.bundles?.includes('surfcore')) {
-  console.log('SurfCore is already linked to the local adapter.')
-} else {
-  const invocation = sourceRuntimeInvocation(ROOT, ['plugin', '--profile', PROFILE, 'add', `link:${bundle}`, `link:${qqMode}`])
-  run(process.execPath, invocation.args, invocation.cwd, invocation.env)
-}
-console.log('SurfCore is registered; run "npm start" to use the local panel.')
+/**
+ * 已退役的脚本（2026-12-08）。
+ *
+ * 它原本做一件事：把 surfcore 的「只有面板」空壳注册进 profile。
+ * surfcore 已整体退役，这个动作现在等于**把退役的东西重新接回来**，
+ * 所以这里不再执行任何操作，只明确拒绝。
+ *
+ * 为什么不直接删文件：`package.json` 里还挂着 `setup:surfcore` 这个名字。
+ * 删掉文件后，误跑那条命令会得到「Cannot find module」这种看不出原因的错误；
+ * 留一个会说人话的拒绝，比一个文件不存在的报错更好排查。
+ * 等 `package.json` 的脚本项一起清掉之后再删这个文件。
+ */
+console.error([
+  'setup-surfcore 已退役：surfcore 不再安装进 profile。',
+  '',
+  '如果你确实需要把它接回来（仅用于考古或对比）：',
+  '  git log --oneline -- scripts/setup-surfcore.mjs',
+  '  git show <之前的提交>:scripts/setup-surfcore.mjs > /tmp/setup-surfcore.mjs',
+  '然后手动执行，并自行承担 profile 被改动的后果。',
+  '',
+  '常规情况下你不需要做任何事：通道层已经由 plugins/dsh-surfchannel 承担。',
+].join('\n'))
+process.exit(1)

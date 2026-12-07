@@ -18,7 +18,6 @@ import {
 } from './lib/vivy.mjs'
 import { applyReset, pendingRequest } from '../plugins/dsh-superagent-reset/lib/reset.mjs'
 import { ensureRootWorkspace, panelLinkFromLogs, prepareLocalDirectories, sourceRuntimeInvocation, verifyPinnedSubmodule } from './lib/source.mjs'
-import { ensureSurfcoreAdapter } from './lib/surfcore.mjs'
 import { componentMigrationReady, componentPackages, inspectComponents } from './lib/component-setup.mjs'
 import {
   clearProxyConfig, describeProxy, proxyConfigFile, proxyReport, readLaunchedProxy,
@@ -195,7 +194,12 @@ async function start() {
     if (!componentMigrationReady(ROOT)) {
       throw new Error('Voice and memory migration is incomplete; stop the service and run "npm run setup".')
     }
-    ensureSurfcoreAdapter(ROOT, join(ARTIFACTS, 'surfcore-adapter'), { splitComponents: true })
+    /* 2026-12-08：这里原本每次启动都调 configureStaticSurfcore(ROOT, profileDir(), PROFILE)，
+       它会重建 surfcore 的「只有面板」空壳并注册进 profile —— 也就是说每次 npm start
+       都让 surfcore 活过来一次。surfcore 已整体退役，这条线切断：
+       启动不再触碰 surfcore，也不再改 profile。
+       若 profile 里还残留条目，宿主会打一行 skipping profile bundle "surfcore" 并跳过，
+       那是无害的，且下次 setup 会清掉。 */
     // 新插件进了 componentPackages()，已经装好的 profile 不会自己长出来；
     // 少了就当场说清缺哪个、跑哪条命令，别让人对着 404 猜（2026-11-25 E7 就是这么踩的）。
     try {
@@ -286,7 +290,6 @@ async function main() {
   if (action === 'start' || action === 'restart') {
     verifyPinnedSubmodule(ROOT, 'deepseek-harness')
     verifyPinnedSubmodule(ROOT, 'superagent')
-    verifyPinnedSubmodule(ROOT, 'plugins/surfcore')
   }
   if (respectStop && (action === 'start' || action === 'restart') && manuallyStopped()) {
     console.log('Intentional stop is active; automatic recovery skipped.')

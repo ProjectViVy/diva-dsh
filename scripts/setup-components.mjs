@@ -4,20 +4,20 @@ import { join } from 'node:path'
 import { ROOT, PROFILE, home, processes, profileDir, state } from './lib/vivy.mjs'
 import { activateDefaultPersona } from './lib/laputa.mjs'
 import { installProjectSkill, PROJECT_SKILLS } from './lib/skills.mjs'
-import { prepareLocalDirectories, sourceRuntimeInvocation, verifyPinnedSubmodule } from './lib/source.mjs'
-import { componentCutoverReady, componentPackages, inspectComponents, pruneProfileBundles, relocateProfileDependencies } from './lib/component-setup.mjs'
+import { prepareLocalDirectories, sourceRuntimeInvocation } from './lib/source.mjs'
+import { componentCutoverReady, componentPackages, inspectComponents, pruneProfileBundles } from './lib/component-setup.mjs'
 import { migrateComponents } from './lib/component-migration.mjs'
-import { ensureSurfcoreAdapter } from './lib/surfcore.mjs'
 
 prepareLocalDirectories(ROOT)
 if (processes().length || (await state()) !== undefined) throw new Error('Stop the local panel with "npm run stop" before migrating components')
-verifyPinnedSubmodule(ROOT, 'plugins/surfcore')
+/* 2026-12-08：这里原本调 configureStaticSurfcore(ROOT, profileDir(), PROFILE)，
+   把 surfcore 的空壳面板注册回 profile。surfcore 整体退役后这一步不再需要，
+   而且它每跑一次就会把 surfcore 重新接上——正是要切断的那根线。 */
 const seeNowPatch = spawnSync(process.execPath, [join(ROOT, 'scripts', 'setup-see-now.mjs')], { cwd: ROOT, stdio: 'inherit' })
 if (seeNowPatch.error) throw seeNowPatch.error
 if (seeNowPatch.status !== 0) throw new Error('dsh-see-now VIVY心核 patch failed')
 const packages = componentPackages(ROOT)
 const profile = profileDir()
-if (relocateProfileDependencies(ROOT, PROFILE)) console.log('Relocated project-owned profile dependencies; originals were backed up.')
 const before = inspectComponents(profile, packages)
 const migrated = migrateComponents(ROOT)
 console.log(migrated.alreadyMigrated ? 'Preserved the existing component data.' : `Component backup: ${migrated.backup}`)
@@ -47,5 +47,4 @@ if (stale.length) {
 if (!componentCutoverReady(ROOT, profile, packages)) throw new Error('Component migration or profile registration is incomplete')
 if (activateDefaultPersona(profile, join(home(), 'laputa'))) console.log('Enabled the default persona; the first conversation will guide setup.')
 for (const name of PROJECT_SKILLS) installProjectSkill(ROOT, home(), name)
-ensureSurfcoreAdapter(ROOT, join(ROOT, '.artifacts', 'surfcore-adapter'), { splitComponents: true })
 console.log('All local components are registered, including persona guidance, DIVA skins, skin manager and Chinese prompts.')

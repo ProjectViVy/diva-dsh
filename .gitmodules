@@ -82,3 +82,6 @@
 [submodule "plugins/dsh-heartflow"]
 	path = plugins/dsh-heartflow
 	url = https://github.com/vivy-dsh/dsh-heartflow.git
+[submodule "plugins/dsh-surfchannel"]
+	path = plugins/dsh-surfchannel
+	url = https://github.com/vivy-dsh/dsh-surfchannel.git

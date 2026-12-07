@@ -54,7 +54,7 @@ step('Install project-local runtime dependencies')
 run(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--ignore-scripts', '--no-audit', '--no-fund'])
 
 step('Prepare the pinned source submodules')
-for (const name of ['deepseek-harness', 'superagent', 'plugins/surfcore']) {
+for (const name of ['deepseek-harness', 'superagent']) {
   console.log(`${name}  ${initializePinnedSubmodule(ROOT, name)}`)
 }
 if (!existsSync(DSH_JS) || !existsSync(join(DSH_DIR, 'pnpm-lock.yaml'))) {
@@ -100,8 +100,9 @@ try {
 if (!linkedToSource) dsh(['plugin', '--profile', PROFILE, 'add', `link:${BUNDLE_DIR}`])
 else console.log(`Superagent is already linked to ${BUNDLE_DIR}`)
 
-step('Install and register SurfCore from its pinned source')
-run(process.execPath, [join(ROOT, 'scripts', 'setup-surfcore.mjs')])
+/* 2026-12-08：surfcore 已整体退役，setup 不再注册它的静态面板。
+   原先是 step('Register the static SurfCore panel') + 跑 setup-surfcore.mjs，
+   那一步会把 surfcore 重新拉回 profile。留着它等于每次 setup 都复活一次。 */
 
 step('Install and verify the dsh-mempalace native dependencies')
 run(process.execPath, [join(ROOT, 'scripts', 'setup-mempalace.mjs')])
@@ -111,9 +112,6 @@ run(process.execPath, [join(ROOT, 'scripts', 'setup-continual-harness.mjs')])
 
 step('Build the dsh-laputa persona plugin')
 run(process.execPath, [join(ROOT, 'scripts', 'setup-laputa.mjs')])
-
-step('Install the dsh-surfcore-adapter dependencies')
-run(process.execPath, [join(ROOT, 'scripts', 'setup-surfcore-adapter.mjs')])
 
 step('Register dsh-vivy-tone (Superagent prompts in Chinese, on one switch)')
 run(process.execPath, [join(ROOT, 'scripts', 'setup-vivy-tone.mjs')])

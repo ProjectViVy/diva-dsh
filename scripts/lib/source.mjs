@@ -102,8 +102,12 @@ export function prepareLocalDirectories(root) {  const env = localEnvironment(ro
   if (!isAbsolute(env.TMPDIR) || validateStateDirectory(root, env.TMPDIR)) {
     throw new Error(`The temporary directory must be outside the project: ${env.TMPDIR}`)
   }
+  /* 2026-12-08：`plugins/surfcore` 从这份校验清单里移除。
+     它原本要求 surfcore 目录存在且落在项目内；surfcore 退役后这个目录会被删掉，
+     留着这条校验只会让 `npm run setup` 报「路径解析到项目外」这种误导性错误。
+     清单里其余三条是启动器真正依赖的，保持不变。 */
   for (const path of [join(root, '.artifacts', 'control'), join(root, '.artifacts', 'tools'),
-    join(root, 'deepseek-harness'), join(root, 'superagent'), join(root, 'plugins', 'surfcore')]) {
+    join(root, 'deepseek-harness'), join(root, 'superagent')]) {
     if (!validateStateDirectory(root, path)) {
       throw new Error(`A project path resolves outside the project: ${path}`)
     }
