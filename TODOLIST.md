@@ -8,6 +8,45 @@
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
+- [ ] **DV-FLOW-003 新建 dsh-surfchannel 仓：把 surfcore 的观看历史 / 身份对齐 / B站 工具链 / QQ 访问工具完整留线** `sev-P1`
+  状态: **partial（A 能力搬运 + C 面板已上线；B 端点迁移与 D 退役未开始）**｜ owner: lead ｜ 开始: 2026-12-07 16:05 ｜ 完成(第一批): 2026-12-07 16:35 ｜ Scope: `plugins/dsh-surfchannel/`（新 submodule，commit `5e9e94b`）、根仓 `scripts/lib/component-setup.mjs`、`docs/heartflow/surfchannel.md`、`docs/research/surfchannel-migration.md`、TODOLIST.md、`docs/logs/2026-12-surfchannel/v0.1.0-carve-out/`
+  来源：主人 2026-12-07「surfcore 的 qq b站功能需要完整留线，包括观看历史、对其（对齐）这两个模块，必须重新构成接下来的一个核心模块，核心模块叫做 surfchannel。转移到 diva 这边来。原则性：保留完全的 hooks，例如 b站回复，qq 访问的工具等。」
+  三条已拍板：① 新建 `vivy-dsh/dsh-surfchannel` 独立仓（不就地改 adapter）；② `tools/` 下 B站 CLI 整包搬、状态路径改 `DSH_HOME`；③ 桥接 launch token 断线只记录不修。
+  已交付（第一批）：`tools/`（73 文件 / 10,800 行 / 35 命令）+ `src/align/`（506 行，含新建 129 行 store 助手）+ `src/qq/`（1,538 行，暴露 **37 个 MCP 工具，与搬迁前逐字相同**）+ `src/channel/qq-paths.mjs`（105 行新建，显式解析桥接配置/令牌）。状态根 `$DSH_HOME/surfcore → surfchannel`，旧根以 `LEGACY_SURFCORE_DIR` 保留只读。**刻意不挂 cordis 插件**，所以 3082 行为零变化、无需重启。
+  验证：新仓 `npm test` **10/10**（守语义：去重窗口 / 深浅合并 / 重看保留 / 对齐表只存映射 / MCP 工具集合逐字相同）；根仓 component-setup 相关 **22/22**；MCP 真握手 37 个；CLI `watch-history list --json` 真跑通且路径落在 surfchannel。
+  全量 `npm test` **1972 项 / 1920 过 / 45 失败**——已做受控对照（回退本批改动后同一文件仍 49 过 / 23 失败，逐字相同），失败全部来自**另一个会话正在进行的 surfcore 目的/扩展拆除**，与本批无关；整份日志里 `surfchannel` 出现 0 次。
+  关键洞察：**`dsh-surfcore-adapter`（616 行）其实已经是 surfchannel 的出口实现**——账本、三态状态机、按远端对账不重发、`definite`/`gone` 区分全都在，缺的只是 B站**评论**出口（现在 `web_im/send_msg` 只能发私信，评论走 `x/v2/reply/add`）。
+  下一步（接线批次）：① 给 `dsh-surfcore-adapter` 改名并补 B站 评论出口，而不是新建；② 写 `cordis.patch.yml` + profile 注册；③ 决定桥接 `bridge.js` 去留（它既是 QQ 入口也是 B站 调度器）；④ B站 凭据配置流程（从未配置过，旧位置同样为空）。
+  未验证：接进 profile 后的真实行为、有凭据时的 B站 真实链路（`feed`/`gamefeed`/`likes`/`comment-await` 因 `credentials.json` 从未存在而未验）、桥接端到端（launch token 断，按决定只记录）。
+  日志：docs/logs/2026-12-surfchannel/v0.1.0-carve-out/
+
+  **第二批（2026-12-08 05:10）：面板已上线并挂进 VIVY心核。**
+  交付：`src/channel/qq-core.mjs`（独立收发核心，21 测试：收消息/白名单/事件归一/CQ 转义/状态降级，**只出事实不出判断**）+ `index.js`（四只读端点）+ `client.js`（左栏入口 order 12 + 四标签面板）+ `scripts/setup-surfchannel.mjs`。新仓 **42/42**。
+  验证：宿主日志无 `failed to import`；四端点实测 200（修复前全 400）；截图确认落位 VIVY心核、四标签可切换、对比度修复。
+  三个坑（都是「服务健康但功能全灭」型）：① 路由自造 `{path,handle}`，宿主真实是 `{kind:'prefix',handler(req,res)}`，且我的测试 harness 也按错形状捏所以假绿；② `exports["."]` 指向 `src/index.mjs` 导致插件不激活；③ diva 里 `brand-primary` 与 `brand-text` 同值，白底白字 1.31:1——**只有看截图能发现**。
+  **重启不能由会话内执行**：`npm run stop` 会杀掉会话自身（踩三次）；macOS 无 `setsid`。以后由主人自己重启。
+  日志：docs/logs/2026-12-surfchannel/v0.2.0-panel-mount/
+
+  **阶段零（2026-12-08 05:45）：surfcore 的启动接线已全量切断。**
+  命令：`cb056ee` + `8addba7`。切掉 6 处会复活 surfcore 的接线，其中最关键的是 `vivy-dsh.mjs:198` ——
+  它每次 `npm start` 都调 `configureStaticSurfcore` 重建空壳面板并注册进 profile，这才是「surfcore 每次都活过来」的真正原因。
+  另切：`setup.mjs` 的 surfcore 注册与 submodule 初始化、`setup-components.mjs`、`source.mjs` 的路径校验、桌面打包的三条包规格、
+  两个 `setup-surfcore*.mjs` shim 改成明确拒绝。
+  顺带修一个既有 bug：`desktop-bundle.mjs` 里 `ensureStaticSurfcoreBundle` 调用在、import 早已丢失（悬空调用），每次打包会 ReferenceError。
+  验证：profile 的 dependency/bundle/node_modules 零残留；桌面包规格 24 个无 surfcore；`npm test` 1972/1920/45 与基线逐字相同，失败集合 `diff` 无输出。
+  隔离（可回滚）：`.artifacts/retired-20261208T053555/`；profile 备份 `.artifacts/backups/surfcore-profile-20261208T053428/`。
+  **得到的验证优势**：`npm test` 全绿 + 面板有数据 ⇒ 一定是新代码在跑，不可能是 surfcore 偷偷参与。
+  下一步：按修正后的顺序搬状态层 → 端点 → 主循环（原计划的「先端点后状态层」顺序有误，因端点全部依赖状态层）。
+  日志：docs/logs/2026-12-surfchannel/v0.3.0-retire-surfcore/
+
+- [ ] **DV-FLOW-002 拆掉 SurfCore「扩展功能」（ExtensionHost + PlatformRegistry），留存设计文档** `sev-P1`
+  状态: **doing ｜ owner: lead ｜ 开始: 2026-12-07 15:35 ｜ Scope: `plugins/surfcore/{lib/extensions.js,lib/platforms.js,lib/paths.js,lib/index.js,lib/client.js}`、根仓 `tests/{component-ipc,surfcore-runtime-transform}.test.mjs`、`docs/research/surfcore-extensions-mechanism.md`、TODOLIST.md
+  来源：主人 2026-12-07「surfcore 扩展功能需要拆线拆掉。留存这个模块的说明文档，然后开干吧。其他会话在做 surfcore 的目的拆线。」
+  背景：与 DV-FLOW-001 同一场手术的另一刀——surfcore 从「会想事的合体插件」退成「纯通道」。目的（自主性）归心流；扩展（可插拔边界）**无人认领，因此直接删除不搬**。
+  关键事实（决定了这次是拆死代码而非砍功能）：`plugins/surfcore/extensions/` 与 `platforms/` 两个目录**从未被 git 跟踪过**（`git ls-files extensions platforms` 为空，无删除历史），宿主从上线到拆除**一个扩展包、一个自定义平台都没装过**；`config.json` 的 `extensions.enabled` 默认 false，`activateExtensions()` 首句即 return。surfcore 在本体系从未生效。
+  必须区分的同名陷阱：`platforms.start.{qq,bili}`（**平台启动开关**，主流程，保留）≠ `PlatformRegistry`（**适配器注册表**，本次拆除）。
+  日志：docs/logs/2026-12-surfcore-extension-removal/（施工中）
+
 - [ ] **DV-EVO-018 laputa 测试污染真实 DSH_HOME，导致 autodream 内部调用 401** `sev-P1`
   状态: **waiting-user（代码、测试完成；需主人自行重启 3082）**｜ owner: lead ｜ 开始: 2026-12-07 07:10 ｜ 完成: 2026-12-07 07:45 ｜ Scope: `plugins/dsh-laputa/vitest.config.ts`、`plugins/dsh-laputa/tests/isolate-home.ts`（新建）、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.6-test-home-isolation/
   来源：主人 2026-12-07 07:08「autodream 失败：component_unavailable: 内部调用认证失败」。
@@ -20,17 +59,23 @@
   日志：docs/logs/2026-12-evolution-dream-queue/v0.0.6-test-home-isolation/
 
 - [ ] **DV-FLOW-001 心流（Heartflow）设计定稿：吸收 surfcore 自主机制，surfchannel 降为纯渠道层** `sev-P1`
-  状态: **doing（阶段 A 已交付：新仓 + 四个纯函数 + 69 用例；阶段 B/C 未开始）**｜ owner: lead ｜ 开始: 2026-12-06 12:42 ｜ 阶段A完成: 2026-12-07 07:55 ｜ Scope: `plugins/dsh-heartflow/`（新，submodule）、`tests/heartflow-*.test.mjs`、`docs/heartflow/`、`docs/logs/2026-12-heartflow/`、TODOLIST.md、AGENTS.md
+  状态: **doing（阶段 A/B/C 已交付：9 个模块 + 157 用例 + 真实模型实测；待你在方便时 setup+重启载入）**｜ owner: lead ｜ 开始: 2026-12-06 12:42 ｜ 阶段A完成: 2026-12-07 07:55 ｜ 阶段B完成: 2026-12-07 10:36 ｜ 阶段C完成: 2026-12-07 14:05 ｜ Scope: `plugins/dsh-heartflow/`（submodule）、`tests/heartflow-*.test.mjs`、`docs/heartflow/`、`docs/logs/2026-12-heartflow/`、TODOLIST.md、AGENTS.md
   来源：主人 2026-12-05 给两份讨论稿 → 2026-12-06 一整天讨论，最后定：**surfcore 降级为纯渠道层，自主机制吸收进 diva**。
   为什么不用 surfcore：不是上游跑路——上游 `dev` 正在做同一件事（`kernel/purpose/index.js` 自述「移植自旧的 purpose-engine.js（2,303 行）……去掉所有渠道相关内容」），但 dev 是完整重写，**452 文件 / 309,984 行**，其中 `kernel/` 22,326 行，我们要的只有 725 行（实测，六个目标文件之和）。文件数减半、行数涨 42%。
   许可证：不靠口头许可。上游 `dev` 是非商业许可，但历史里有 **MIT 快照 `e0c591e`**（2026-12-01 05:44，早于换证 `6a1e87e` 06:27），`git merge-base --is-ancestor` 验证过先后；六个目标文件在两个快照间逐字节相同（sha256 见插件内 `PROVENANCE.md`）。MIT 不可撤销。**更正一处旧说法**：上游 LICENSE 与 `plugins/memory/LICENSE` 并非逐字节相同——前者 CRLF、后者 LF，去掉换行差异后 151 行正文一致（`PROVENANCE.md` §2.2 是权威记录）。
   已定 13 条决策（D1–D13，见 `docs/heartflow/README.md`）：回不回全由模型定（删 `skipProbability` 骰子 / `isDirectedAtAi` 正则 / `mustReplyKeywords` 词表）、可主动开新话题、世界池是文件、世界快照不进 systemPrompt 也不进对话、群聊完整落盘、`atMe` 标注其余 @ 原文照传、独立 session id、`idle` 不进会话日志、默认世界网关决策模型降级当前模型、一心流一人、B站生物钟暂不动、surfchannel 暂不动只写文档、心跳默认关 60s 起退避 15m。
   设计阶段验证（无代码时）：逐条结论都对应到仓库代码行，见 v0.0.1 的 `verification.md`（体量数字、许可证时间线、三处判断代码的行号、actmem 不覆盖 `did` 的三条证据、DSH 无插件 hook 的查证）。
   阶段 A 已交付（2026-12-07）：新仓 `vivy-dsh/dsh-heartflow` 挂在 `plugins/dsh-heartflow`；四个纯函数 `entry.mjs` / `ledger.mjs` / `pool.mjs` / `decide.mjs`（解析半边），零第三方依赖、`fs` 与时钟可注入；根仓 `tests/heartflow-*.test.mjs` **69/69**，全量 `npm test` **1888 用例 / 0 失败**。**刻意没有 `index.js`/`cordis.patch.yml`/`dsh` 字段**，所以不会被 setup 注册进 profile——宿主行为与改动前逐字节相同，这是接线批次才补的四件事。
-  下一步：①阶段 B——离线测「普通 LLM 决策 JSON 合法率」（`GenerateOptions` 无 jsonSchema 通道，这是所有接线的前提；样本见 design §13 阶段 B）；②阶段 C——`index.js` + 时钟 + 闸门 + 分发 + `state.json`，默认关闭；③`turn-guard.js`（64 行纯节流）等接线时再搬，无消费者不提前搬。
-  未验证：真实 LLM 的 JSON 合法率（**解析器对已知坏输入的行为已验证，模型能不能产出合法 JSON 完全未测**）、真机独立 session 可见性、`capability-hub` 的 `decision` 插槽（**只有声明，无 adapter、无 `/decision` 路由**，首版实际走降级路径）。
+  阶段 B 已交付（2026-12-07）：新增 `prompt.mjs`（题面措辞与预算）与 `measure.mjs`（合法率分类+选择分布+阈值）+ 测量脚本，测试 **106/106**。真实模型 **45/45 合法、选择分布 67:33 未退化、延迟 p50 2.05s / p95 3.09s**，结论 **proceed**，阶段 C 可开工且不需要「按形状重问」兜底。权威记录 [docs/heartflow/measurement.md](docs/heartflow/measurement.md)。
+  **本轮最重要的发现不是合法率，是题面会替模型做决定**：加一句「安静地过完这一刻是完整的选择，不是欠账」，`idle` 占比从 30% 涨到 **98%**（n=40，同一模型同一温度，只改这一句）。已删掉该句且写进注释；`measure.mjs` 加了「单一选择 ≥95% 即判 needs-repair」的退化判定——没有它，100% 合法会把「她永远选 idle」报成完美好消息。
+  另一处实测坑：`max_tokens` 太小时提供方返回 `content: []` 但 `stop_reason` 仍报 `end_turn`（**静默失败**）。`maxTokens` 下限定为 512（256 档实测 1/15 失败），实际正文只要 ~108 token。
+  阶段 C 已交付（2026-12-07）：`gate.mjs`（免费闸门，只收可观测禁止条件）+ `state.mjs`（计数与退避分账）+ `index.js`（时钟+闸门+决策+分发装配）+ `cordis.patch.yml`，已登记进 `componentPackages()`。心流用例 **157/157**，全量 **1976/1976**。**代码就位但 profile 未注册**——按主人意思「自己找时间重启」，`npm run setup` 未跑，3082 未停。
+  **架构冲突已裁决**（2026-12-07）：查实后三处减为一处。①Ticket 不走（D17，`worker-<id>` 是一次性执行容器）；②多数「冲突」是入口问题而非架构问题——**心流是完全独立的心跳**（D14），别人的时钟只能从世界池进来（D15）；③`dsh-assistant` 的日程线最终改到世界池（D16，现在不动）。**唯一真的文档改动**是不变量 5 措辞（区分「自主行为」与「对外执行」）——待改。
+  先说清一个**关键实测教训**：题面里一句「安静是完整的选择，不是欠账」把 `idle` 从 30% 推到 **98%**（n=40）。一句安抚就是一次替模型做决定。已删，并把「单一选择 ≥95% 即判退化」写进 `measure.mjs`——没有它，100% 合法会把「她永远选 idle」报成完美好消息。
+  下一步：①你在方便时 `npm run stop && npm run setup && npm start`，载入后插件仍 `enabled:false`（不会自己跳），确认面板正常即可；②要真正跑起来需在 profile 的 `cordis.patch.yml` 里把 `heartflow.enabled` 改 true；③改 `docs/architecture.md` §17 不变量 5 措辞；④`turn-guard.js`（64 行纯节流）等有消费者再搬。
+  未验证：真机独立 session 可见性、`capability-hub` 的 `decision` 插槽（**只有声明，无 adapter、无 `/decision` 路由**，实测走的就是降级路径）、真实长题面下的 `no-text`（阶段 C 自检项）、换模型/调温度后的分布稳定性。
   设计债：`docs/architecture.md` §17 不变量 5 写「每个自主行为都有 Superagent Ticket 和可追踪的准入依据」，与心流「模型直接选择、不经 Ticket」在文字上冲突。本批不裁决，接线批次必须请主人定：改架构文档措辞，还是改成产 Trigger。
-  日志：docs/logs/2026-12-heartflow/（v0.0.1-design 设计定稿 / v0.0.2-review-archive 复审归档 / v0.0.3-design-v02 复审修正 / v0.1.0-pure-functions 本批）
+  日志：docs/logs/2026-12-heartflow/（v0.0.1-design 设计定稿 / v0.0.2-review-archive 复审归档 / v0.0.3-design-v02 复审修正 / v0.1.0-pure-functions 阶段 A / v0.2.0-decision-json 阶段 B）
 
 - [ ] **DV-EVO-017 人格提案基线过期一律拒绝：不同文件/不重叠的改动应自动重放** `sev-P1`
   状态: **waiting-user（代码、测试、构建完成；需重启 3082 载入 lib）**｜ owner: lead ｜ 开始: 2026-12-05 13:30 ｜ 完成: 2026-12-05 13:48 ｜ Scope: plugins/dsh-laputa/{src/revision.ts,src/candidates.ts,tests/candidates.spec.ts}、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.5-rebased-approval/
@@ -325,7 +370,25 @@
   下一步：等主人看下一件事；本节不主动推进。
   日志：无（纯调研记录，未到交付门槛）
 
+
 ## 活跃
+
+- [x] **SurfCore 运行时退役，保留静态面板**
+  状态: done ｜ owner: 01a2347c-dee5-77f0-b995-d58d4bbb5a80 ｜ 开始: 2026-12-08 ｜ Scope: 启动、安装、打包、静态面板、旧 profile 注册
+  结果：旧运行时撤下，3082 已重启。Chrome 验证概览、QQ、B站、观看历史、身份对齐五个分区可打开，旧 API 返回 404。
+  下一步：如需发布桌面版，在打包时验证安装产物。
+  日志：docs/logs/2026-12-surfcore-ui-only/
+
+- [ ] **DV-FLOW-003 SurfCore「token 预算 / 诊断」移植前调研：两块都不该整体搬，实际是四个小件** `sev-P1`
+  状态: **waiting-user（纯调研，未改任何代码）**｜ owner: lead ｜ 开始: 2026-12-07 15:29 ｜ 完成: 2026-12-07 15:41 ｜ Scope: `docs/research/surfcore-token-and-diagnostics.md`（新建）、TODOLIST.md
+  来源：主人 2026-12-07 15:29「讨论 surfcore 的拆线问题：有几个东西是必须要移植到 diva 本体独立组建的，其中包括 token 预算和诊断，其中诊断肯定还是主要面向于 mempalace 或者是世界能力的诊断，换句话说必须做本土化适配。先调研一下。」
+  结论（与「两块整体搬」的前提不一致，逐条有代码依据）：①**token 预算的 1193 行在重造 DSH 已有的东西**——`@deepseek-ai/dsh-token-meter` 的 `tokenUsage` projection（`usage-projection.ts:111`）就是整条会话日志的权威累计，`token-ledger.js` 折叠语义与之逐条重合，它多做的那份 JSONL 只因桥接是**独立进程**；diva 插件同进程，这个理由不成立。②**DSH 确实缺的两件**：货币换算（`model-prices.js` 290 行零依赖，唯一不可替代）与额度闸门（80%/100% 双阈 + 提醒返回即落盘，保证重启不重弹）。③**真实缺口**：心流 `index.js:151`、recap `index.mjs:437`、harness `complete.ts` 三处后台 LLM 调用**全都不进任何账本**，`tokenUsage` 看不见它们，心流 `design.md` §11 已自认此风险；surfcore 的 `recordExternalUsage()` 正是为此写的。④**诊断的检查项几乎全部作废**——`lib/doctor.js` 查的是 Node 版本/SnowLuma 端口/B站 cookie/bundle 注册，与「记忆和世界能力还能不能用」零重叠。⑤**但组件都答得出来**：MemPalace `service.mjs:465` `statusSnapshot()`、世界网关 `speak.mjs:123` 进程内 `status()` 已经算好；缺的是「**往哪汇**」与「**坏了怎么被人看见**」，而后者正是 `gate-events.js` 208 行（L0–L3 + dedupeKey + ack）在做的事，且零依赖可直接搬。
+  建议拆法：`usage-guard`（价目表+额度+跨会话汇总+`recordExternalUsage`，约 400 行）/ `gate-events`（原样，约 200 行）/ 诊断汇总面（只收集不新增检查，每项带 `fix`）/ `surfchannel` 不动。不搬：`token-ledger.js`(1193)、`token-guard.js`(137，渠道闸门归 surfchannel)、`dsh-health.js`(52，有 `.dsh` 路径 bug 即 DV-OPS-026)、`doctor.js` 检查项。
+  施工约束（已核实）：surfcore 是只读子模块（红线 1），`surfcore-runtime-transform.mjs` 有 243 处锚点 + `sourceSha256` 漂移校验，**必须复制不能原地改**；fork 为 MIT（`LICENSE` 逐行确认为 MIT，非上游非商业许可），复制不需心流那样的快照论证，只需在 `PROVENANCE.md` 记 `7dc3888`。
+  未验证：各模块在 diva 里实际搬过去后的行为（本轮只读代码，未运行、未移植）；`context-telemetry` 与 `tokenUsage` 的重叠度未量化。
+  未决（待主人拍）：Q1 额度作用域要不要保留 `qq`/`bili` 分档；**Q2 诊断汇总面落哪个插件**（独立新插件 / `dsh-assistant` / `capability-hub` 三者语义都通）；Q3 `context-telemetry` 要不要一起搬；Q4 `owner-audit` 与 Superagent 审批是否重复；Q5 心流决策调用记进 `other` 还是单开一类。
+  日志：docs/research/surfcore-token-and-diagnostics.md（本轮纯文档，未建 logs 目录）
+
 
 - [ ] **DV-OPS-026 `.dsh` 路径改造有漏网：加载器正则认不出 3 种写法，SurfCore 健康审计仍在读真实 `~/.dsh`** `sev-P1`
   状态: **waiting-user（①正则+单测已交付并全绿；②③④ 未做；旧残留已隔离，需重启验证）**｜ owner: lead ｜ 开始: 2026-12-06 18:55 ｜ 完成(①): 2026-12-07 07:2x ｜ Scope: scripts/surfcore-loader.mjs、tests/surfcore-integration.test.mjs、docs/logs/2026-12-dsh-home-bleed/v0.0.1-loader-regex/、`~/.dsh`（已隔离）、TODOLIST.md
