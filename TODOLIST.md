@@ -8,16 +8,29 @@
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
+- [ ] **DV-EVO-018 laputa 测试污染真实 DSH_HOME，导致 autodream 内部调用 401** `sev-P1`
+  状态: **waiting-user（代码、测试完成；需主人自行重启 3082）**｜ owner: lead ｜ 开始: 2026-12-07 07:10 ｜ 完成: 2026-12-07 07:45 ｜ Scope: `plugins/dsh-laputa/vitest.config.ts`、`plugins/dsh-laputa/tests/isolate-home.ts`（新建）、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.6-test-home-isolation/
+  来源：主人 2026-12-07 07:08「autodream 失败：component_unavailable: 内部调用认证失败」。
+  根因：`tests/index.spec.ts` 的 `fakeContext` 给假 `webServer.port=3082` 但**不隔离 `DSH_HOME`**，`apply()` 经 `registerComponentInternal` 用真实 home + 随机新 token 覆盖 `.artifacts/dsh-home/laputa/runtime.json`，运行中的宿主仍握旧 token → laputa 内部通道从此 401。证据链：npm 日志 18:05:26 `cwd=plugins/dsh-laputa` 跑 `vitest run` → 18:05:28 该文件被重写（其余 7 个组件仍是 12-05 宿主启动时刻）；隔离 home 跑完整套件（290/290）复现生成 `laputa/runtime.json`；实测 evolution token 有效（400）而 laputa 401。
+  修复：vitest `setupFiles` 统一把 `DSH_HOME` 指向 `mkdtemp` 临时目录，覆盖将来所有新增 spec，不动生产代码。
+  验证：laputa **290/290**（修复前后一致）；**带真实 `DSH_HOME` 跑完整套件后，真实 `runtime.json` 的 sha256 与 mtime 均未变**（`diff` 无输出）；临时 home 自动清理（残留 0）；`tsc` 干净；lint 仅剩既有警告 `src/revision.ts:1009`。
+  下一步：主人重启 3082（`npm run stop && npm start`）→ laputa 重新注册写回新 token → 复探 `/dsh-laputa/internal/baseline` 应 200 → 面板「现在做一次梦」不再报 `component_unavailable`。
+  未验证：重启后真实 autodream 链路、面板侧无回归、重启后 token 是否为宿主当前值。
+  遗留：`registerComponentInternal`「写文件即代表持有该 token」的契约在同机多实例共享 `DSH_HOME` 时仍会静默夺权，本轮按最小改动未修，已记入 acceptance.md。
+  日志：docs/logs/2026-12-evolution-dream-queue/v0.0.6-test-home-isolation/
+
 - [ ] **DV-FLOW-001 心流（Heartflow）设计定稿：吸收 surfcore 自主机制，surfchannel 降为纯渠道层** `sev-P1`
-  状态: **waiting-user（设计文档完成，代码未开始）**｜ owner: lead ｜ 开始: 2026-12-06 12:42 ｜ 完成: 2026-12-06 13:55 ｜ Scope: `docs/heartflow/`（新建）、`docs/logs/2026-12-heartflow/v0.0.1-design/`、TODOLIST.md
+  状态: **doing（阶段 A 已交付：新仓 + 四个纯函数 + 69 用例；阶段 B/C 未开始）**｜ owner: lead ｜ 开始: 2026-12-06 12:42 ｜ 阶段A完成: 2026-12-07 07:55 ｜ Scope: `plugins/dsh-heartflow/`（新，submodule）、`tests/heartflow-*.test.mjs`、`docs/heartflow/`、`docs/logs/2026-12-heartflow/`、TODOLIST.md、AGENTS.md
   来源：主人 2026-12-05 给两份讨论稿 → 2026-12-06 一整天讨论，最后定：**surfcore 降级为纯渠道层，自主机制吸收进 diva**。
-  为什么不用 surfcore：不是上游跑路——上游 `dev` 正在做同一件事（`kernel/purpose/index.js` 自述「移植自旧的 purpose-engine.js（2,303 行）……去掉所有渠道相关内容」），但 dev 是完整重写，**452 文件 / 309,984 行**，其中 `kernel/` 22,326 行，我们要的只有约 800 行。文件数减半、行数涨 42%。
-  许可证：不靠口头许可。上游 `dev` 是非商业许可，但历史里有 **MIT 快照 `e0c591e`**（2026-12-01 05:44，早于换证 `6a1e87e` 06:27），且四个目标模块在两快照间**逐字节相同**。MIT 不可撤销；与 `plugins/memory` 移植时用的 v0.8.6 LICENSE 正文逐字相同。**风险：`e0c591e` 不在我们 remote 上，落地必须 vendor + PROVENANCE.md 记 sha256。**
+  为什么不用 surfcore：不是上游跑路——上游 `dev` 正在做同一件事（`kernel/purpose/index.js` 自述「移植自旧的 purpose-engine.js（2,303 行）……去掉所有渠道相关内容」），但 dev 是完整重写，**452 文件 / 309,984 行**，其中 `kernel/` 22,326 行，我们要的只有 725 行（实测，六个目标文件之和）。文件数减半、行数涨 42%。
+  许可证：不靠口头许可。上游 `dev` 是非商业许可，但历史里有 **MIT 快照 `e0c591e`**（2026-12-01 05:44，早于换证 `6a1e87e` 06:27），`git merge-base --is-ancestor` 验证过先后；六个目标文件在两个快照间逐字节相同（sha256 见插件内 `PROVENANCE.md`）。MIT 不可撤销。**更正一处旧说法**：上游 LICENSE 与 `plugins/memory/LICENSE` 并非逐字节相同——前者 CRLF、后者 LF，去掉换行差异后 151 行正文一致（`PROVENANCE.md` §2.2 是权威记录）。
   已定 13 条决策（D1–D13，见 `docs/heartflow/README.md`）：回不回全由模型定（删 `skipProbability` 骰子 / `isDirectedAtAi` 正则 / `mustReplyKeywords` 词表）、可主动开新话题、世界池是文件、世界快照不进 systemPrompt 也不进对话、群聊完整落盘、`atMe` 标注其余 @ 原文照传、独立 session id、`idle` 不进会话日志、默认世界网关决策模型降级当前模型、一心流一人、B站生物钟暂不动、surfchannel 暂不动只写文档、心跳默认关 60s 起退避 15m。
-  验证：无代码；逐条结论都对应到仓库代码行，见 `verification.md`（体量数字、许可证时间线、三处判断代码的行号、actmem 不覆盖 `did` 的三条证据、DSH 无插件 hook 的查证）。
-  下一步：①三个纯函数 + 单测（`pool.mjs` / `parseDecisionReply` / surfchannel 标注函数），零依赖可离线验；②离线测「普通 LLM 决策 JSON 合法率」——`GenerateOptions` 无 jsonSchema 通道，这是所有接线的前提；③接线（时钟 + 闸门 + 分发），默认关闭。
-  未验证：真实 LLM 的 JSON 合法率、真机独立 session 可见性、`capability-hub` 的 `decision` 插槽（**只有声明，无 adapter、无 `/decision` 路由**，首版实际走降级路径）。
-  日志：docs/logs/2026-12-heartflow/v0.0.1-design/
+  设计阶段验证（无代码时）：逐条结论都对应到仓库代码行，见 v0.0.1 的 `verification.md`（体量数字、许可证时间线、三处判断代码的行号、actmem 不覆盖 `did` 的三条证据、DSH 无插件 hook 的查证）。
+  阶段 A 已交付（2026-12-07）：新仓 `vivy-dsh/dsh-heartflow` 挂在 `plugins/dsh-heartflow`；四个纯函数 `entry.mjs` / `ledger.mjs` / `pool.mjs` / `decide.mjs`（解析半边），零第三方依赖、`fs` 与时钟可注入；根仓 `tests/heartflow-*.test.mjs` **69/69**，全量 `npm test` **1888 用例 / 0 失败**。**刻意没有 `index.js`/`cordis.patch.yml`/`dsh` 字段**，所以不会被 setup 注册进 profile——宿主行为与改动前逐字节相同，这是接线批次才补的四件事。
+  下一步：①阶段 B——离线测「普通 LLM 决策 JSON 合法率」（`GenerateOptions` 无 jsonSchema 通道，这是所有接线的前提；样本见 design §13 阶段 B）；②阶段 C——`index.js` + 时钟 + 闸门 + 分发 + `state.json`，默认关闭；③`turn-guard.js`（64 行纯节流）等接线时再搬，无消费者不提前搬。
+  未验证：真实 LLM 的 JSON 合法率（**解析器对已知坏输入的行为已验证，模型能不能产出合法 JSON 完全未测**）、真机独立 session 可见性、`capability-hub` 的 `decision` 插槽（**只有声明，无 adapter、无 `/decision` 路由**，首版实际走降级路径）。
+  设计债：`docs/architecture.md` §17 不变量 5 写「每个自主行为都有 Superagent Ticket 和可追踪的准入依据」，与心流「模型直接选择、不经 Ticket」在文字上冲突。本批不裁决，接线批次必须请主人定：改架构文档措辞，还是改成产 Trigger。
+  日志：docs/logs/2026-12-heartflow/（v0.0.1-design 设计定稿 / v0.0.2-review-archive 复审归档 / v0.0.3-design-v02 复审修正 / v0.1.0-pure-functions 本批）
 
 - [ ] **DV-EVO-017 人格提案基线过期一律拒绝：不同文件/不重叠的改动应自动重放** `sev-P1`
   状态: **waiting-user（代码、测试、构建完成；需重启 3082 载入 lib）**｜ owner: lead ｜ 开始: 2026-12-05 13:30 ｜ 完成: 2026-12-05 13:48 ｜ Scope: plugins/dsh-laputa/{src/revision.ts,src/candidates.ts,tests/candidates.spec.ts}、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.5-rebased-approval/
@@ -313,6 +326,18 @@
   日志：无（纯调研记录，未到交付门槛）
 
 ## 活跃
+
+- [ ] **DV-OPS-026 `.dsh` 路径改造有漏网：加载器正则认不出 3 种写法，SurfCore 健康审计仍在读真实 `~/.dsh`** `sev-P1`
+  状态: **waiting-user（①正则+单测已交付并全绿；②③④ 未做；旧残留已隔离，需重启验证）**｜ owner: lead ｜ 开始: 2026-12-06 18:55 ｜ 完成(①): 2026-12-07 07:2x ｜ Scope: scripts/surfcore-loader.mjs、tests/surfcore-integration.test.mjs、docs/logs/2026-12-dsh-home-bleed/v0.0.1-loader-regex/、`~/.dsh`（已隔离）、TODOLIST.md
+  来源：主人 2026-12-06「里面是不是还有部分代码的路径没改完？会去动 .dsh 文件夹。」排查后确认：**没有写盘实锤**（`~/.dsh` 最后修改 11-04 03:26，11-05 后零写入；3082 进程 `lsof` 无任何 `~/.dsh` 句柄），但**读确实还在发生**。
+  根因：`scripts/surfcore-loader.mjs:87` 的正则只认 `path.join((os.homedir()|HOME|home), '.dsh')`，三种等价写法全部漏过：① `path.join(String(home || ''), '.dsh', 'profiles')`（`plugins/surfcore/src/dsh-health.js:18`）→ MCP 健康审计扫真实 `~/.dsh/profiles`，读到废弃的 `desktop` profile，写 3 条 L2「缺 MCP」误报（`gate-events.jsonl`，11-04 22:19/22:26/22:37）；上游 `27d8f97` 加了 `profilesRoot` 参数但**无调用方传它**。② `path.join(process.env.USERPROFILE || os.homedir(), '.dsh', ...)`（`runtime/embedding-service.mjs:25`）→ 向量服务发现文件；正常由 `embedding-packs.js:543` 的 `SURFCORE_EMBED_DISCOVERY` 兜住，只有直连 `node embedding-service.mjs` 才落真实 home。③ Python 侧不经 Node 加载器，正则救不到：`plugins/dsh-see-now/src/portal_stream.py:38`（portal token）、`examples/floating-chat/window.py:93`（错误日志）。
+  **①已完成**：正则提取为 `legacyDshHomePattern()` / `redirectLegacyDshHome()` 两个可测函数，覆盖 5 种写法（补上 `String(home || '')` 与 `process.env.USERPROFILE || os.homedir()`），并加幂等保护（生成的补丁已带 guard，二次套壳会让文件随每次加载膨胀）。加 2 条回归测试：写法矩阵+幂等、假 HOME 下审计必须读 `$DSH_HOME/profiles`。
+  验证：`npm test` **1819 项 / 1812 过 / 0 失败 / 7 跳过**（基线 1817/1810，+2，0 回归）；加载器相关四套 **130/130**；**反向对照**：把 `HOME_EXPRESSION` 缩回旧三项 → 新增两条**都变红**，改回后全绿。离线实跑对照：假 HOME+无加载器 → `ok=false` 扫到 `desktop`；加修复后加载器 → `ok=true` 扫到 `web`（web 确实没装 MCP）。
+  **旧残留已隔离**（主人选「备份后清掉」）：归档 `.artifacts/backups/home-dsh-residue-20261207-071251/dot-dsh.tgz`（1,639,977 B，39 条路径可读，sha256 `c53e5c712604f98353809e7019393533a20d76e47f72d05c052ed59ef1631521`），`~/.dsh` 已 rename 为 `~/.dsh.retired-20261207`（未删，可 `mv` 回滚）。移动后 `npm run status` 各组件仍 ready。
+  下一步：主人重启 3082 → 过 `acceptance.md` 的 C 组（重点 C2：`gate-events.jsonl` 仍为 3 行不追加；C4：`~/.dsh` 不被重建）。之后按需做 ② `profilesRoot` 接线（`bridge.js:4180` 传 `$DSH_HOME/profiles`，比让所有 profile 都装 MCP 更省）、③ Python 两写口 + `scheduler.js:330` 与 `dsh-see-now/client.js:1216` 文案、④ 观察 `~/.dsh` 是否被兜底路径重建。
+  未验证：SurfCore 自家 `npm run test:audit`；真机重启后的闸门事件与设置页提示；Python 写口（不在本轮范围）；`~/.dsh` 是否会被某个 `|| ~/.dsh` 兜底重建。
+  日志：docs/logs/2026-12-dsh-home-bleed/v0.0.1-loader-regex/
+
 
 - [x] **DV-TEST-013 `dsh-continual-harness` 的 4 例红：没有 Evolution 时报「已跳过」而非「控制面缺失」** `sev-P2`
   状态: **done（2026-11-30 00:0x）——原判断是误判，真因是测试环境泄漏** ｜ owner: lead ｜ Scope: plugins/dsh-continual-harness/tests/plugin.spec.ts
@@ -1521,6 +1546,7 @@
 
 ## Archive Index
 
+- **DV-UI-028 通用设置的「外观」卡退场（done，2026-12-06）** → [日志](docs/logs/2026-12-skin-appearance-removal/summary.md)。owner: lead；外观行是 ui-theme 注册的（`id: 'appearance'`），但 ThemeRuntime 是皮肤地基，禁插件=砍皮肤，故在皮肤插件里用 `priority: -1` 同 id 遮蔽该格，使其根本不挂载。根仓 1817/1810/0/7，新测试 4/4；反向验证（改回 0）两条断言变红；真机截图确认卡已消失、字号五行与六款皮肤完好。已知后果：vivy 只能跟随系统明暗（主人已接受）。
 - **AutoDream 部署重启（done，2026-12-02）** → [部署日志](docs/logs/2026-12-evolution-autodream-repair/v0.1.0-candidates/release.md)。owner: 01a2347c-dee5-77f0-b995-d58d4bbb5a80。下一步见 DV-EVO-002。
 
 
