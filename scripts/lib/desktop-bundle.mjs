@@ -20,8 +20,7 @@ const SKIP_FILES = new Set([
 export function divaDesktopPackageSpecs(root) {
   return [
     { name: 'dsh-superagent', src: join(root, 'superagent'), rel: 'superagent' },
-    { name: 'surfcore', src: join(root, '.artifacts', 'surfcore-adapter', 'bundle'), rel: 'surfcore-adapter/bundle' },
-    { name: 'surfcore-local-qq-mode', src: join(root, '.artifacts', 'surfcore-adapter', 'qq-mode'), rel: 'surfcore-adapter/qq-mode' },
+    /* surfcore 已退役：不再打进桌面包（2026-12-08）。 */
     { name: 'dsh-vivy-tone', src: join(root, 'plugins', 'dsh-vivy-tone'), rel: 'plugins/dsh-vivy-tone' },
     { name: 'dsh-actmem-recap', src: join(root, 'plugins', 'dsh-actmem-recap'), rel: 'plugins/dsh-actmem-recap' },
     { name: 'dsh-continual-harness', src: join(root, 'plugins', 'dsh-continual-harness'), rel: 'plugins/dsh-continual-harness' },
@@ -32,7 +31,6 @@ export function divaDesktopPackageSpecs(root) {
     { name: 'dsh-local-voice', src: join(root, 'plugins', 'voice'), rel: 'plugins/voice' },
     { name: 'dsh-mempalace', src: join(root, 'plugins', 'dsh-mempalace'), rel: 'plugins/dsh-mempalace' },
     { name: 'dsh-see-now', src: join(root, 'plugins', 'dsh-see-now'), rel: 'plugins/dsh-see-now' },
-    { name: 'dsh-surfcore-adapter', src: join(root, 'plugins', 'dsh-surfcore-adapter'), rel: 'plugins/dsh-surfcore-adapter' },
     { name: 'dsh-skin-manager', src: join(root, 'plugins', 'dsh-skin-manager'), rel: 'plugins/dsh-skin-manager' },
     { name: 'dsh-vivy-studio', src: join(root, 'plugins', 'dsh-vivy-studio'), rel: 'plugins/dsh-vivy-studio' },
     { name: 'dsh-capability-hub', src: join(root, 'plugins', 'capability-hub'), rel: 'plugins/capability-hub' },
@@ -58,7 +56,6 @@ export const DIVA_DESKTOP_BUNDLES = [
   '@deepseek-ai/dsh-base',
   '@deepseek-ai/dsh-web-app',
   'dsh-superagent',
-  'surfcore',
   'dsh-vivy-tone',
   'dsh-actmem-recap',
   'dsh-continual-harness',
@@ -69,7 +66,6 @@ export const DIVA_DESKTOP_BUNDLES = [
   'dsh-local-voice',
   'dsh-mempalace',
   'dsh-see-now',
-  'dsh-surfcore-adapter',
   'dsh-skin-manager',
   'dsh-vivy-studio',
   'dsh-capability-hub',
@@ -170,27 +166,6 @@ function copyProductionDependencies(srcPkgDir, dstPkgDir) {
   }
 }
 
-function rewriteSurfcoreRelativeImports(bundleRoot) {
-  const hostEntry = join(bundleRoot, 'surfcore-adapter', 'bundle', 'surfcore-host.mjs')
-  if (existsSync(hostEntry)) {
-    let text = readFileSync(hostEntry, 'utf8')
-    text = text.replace(
-      /file:\/\/\/[^"'\s]+\/plugins\/surfcore\/plugins\/surfcore\/lib\/index\.js/g,
-      '../../plugins/surfcore/plugins/surfcore/lib/index.js',
-    )
-    writeFileSync(hostEntry, text, 'utf8')
-  }
-  const qqEntry = join(bundleRoot, 'surfcore-adapter', 'qq-mode', 'index.mjs')
-  if (existsSync(qqEntry)) {
-    let text = readFileSync(qqEntry, 'utf8')
-    text = text.replace(
-      /file:\/\/\/[^"'\s]+\/plugins\/surfcore\/plugins\/surfcore\/lib\/qq-mode\.js/g,
-      '../../plugins/surfcore/plugins/surfcore/lib/qq-mode.js',
-    )
-    writeFileSync(qqEntry, text, 'utf8')
-  }
-}
-
 function directorySizeBytes(dir) {
   let total = 0
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -212,15 +187,12 @@ export function assembleOfflineDivaBundle(root, outDir) {
   const sharedSrc = join(root, 'plugins', '_shared')
   if (existsSync(sharedSrc)) copyTree(sharedSrc, join(outDir, 'plugins', '_shared'), false)
 
-  // 2. Upstream SurfCore runtime (referenced by surfcore-adapter via relative path)
-  const surfcoreSrc = join(root, 'plugins', 'surfcore')
-  if (existsSync(surfcoreSrc)) {
-    const surfcoreDst = join(outDir, 'plugins', 'surfcore')
-    copyTree(surfcoreSrc, surfcoreDst, false)
-    copyProductionDependencies(surfcoreSrc, surfcoreDst)
-  }
+  /* 2026-12-08：桌面打包不再构造 surfcore 的静态面板 bundle。
+     它原先会先造出空壳再打进包里，等于把退役的东西继续分发。
+     注意：这行此前已经没有对应的 import（旧清理留下的悬空调用），
+     留着它会让打包直接 ReferenceError，所以必须一起去掉。 */
 
-  // 3. All DIVA + third-party + bundled npm plugins
+  // 2. All DIVA + third-party + bundled npm plugins
   const packages = {}
   const includedNames = new Set()
   for (const spec of divaDesktopPackageSpecs(root)) {
@@ -236,14 +208,11 @@ export function assembleOfflineDivaBundle(root, outDir) {
     includedNames.add(spec.name)
   }
 
-  // 4. Rewrite surfcore-adapter absolute file:// URLs to relative paths inside diva-bundle
-  rewriteSurfcoreRelativeImports(outDir)
-
-  // 5. Public built-in skills (no personal data)
+  // 3. Public built-in skills (no personal data)
   const skillsSrc = join(root, 'skills')
   if (existsSync(skillsSrc)) copyTree(skillsSrc, join(outDir, 'skills'), false)
 
-  // 6. Write bundle manifest consumed by DesktopProjectManager on first launch / upgrade
+  // 4. Write bundle manifest consumed by DesktopProjectManager on first launch / upgrade
   const rootPkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
   let brand = {}
   const brandFile = join(root, 'desktop-branding', 'brand.json')

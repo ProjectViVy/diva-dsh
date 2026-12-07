@@ -1,30 +1,20 @@
 #!/usr/bin/env node
-// Install and verify the dependencies of plugins/dsh-surfcore-adapter.
-import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { localEnvironment, prepareLocalDirectories } from './lib/source.mjs'
-
-const ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
-const PLUGIN = join(ROOT, 'plugins', 'dsh-surfcore-adapter')
-const registryIndex = process.argv.indexOf('--registry')
-const registry = registryIndex >= 0 ? process.argv[registryIndex + 1] : process.env.npm_config_registry || ''
-
-if (!existsSync(join(PLUGIN, 'package.json'))) throw new Error(`Missing plugin package: ${PLUGIN}`)
-prepareLocalDirectories(ROOT)
-if (!existsSync(join(PLUGIN, 'node_modules', 'zod'))) {
-  const result = spawnSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--no-audit', '--no-fund'], {
-    cwd: PLUGIN,
-    stdio: 'inherit',
-    shell: process.platform === 'win32',
-    env: { ...localEnvironment(ROOT), ...(registry ? { npm_config_registry: registry } : {}) },
-  })
-  if (result.error) throw result.error
-  if (result.status !== 0) throw new Error(`npm exited with ${result.status ?? result.signal}`)
-}
-const plugin = await import(new URL('../plugins/dsh-surfcore-adapter/src/index.mjs', import.meta.url).href)
-if (plugin.name !== 'dsh-surfcore-adapter' || typeof plugin.apply !== 'function') {
-  throw new Error('dsh-surfcore-adapter 入口没有导出 name/apply')
-}
-console.log(`dsh-surfcore-adapter 的依赖已就绪：${join(PLUGIN, 'node_modules')}`)
+/**
+ * 已退役（2026-12-08）。
+ *
+ * 它原本只做一件事：转发到 `setup-surfcore.mjs`。
+ * 那个脚本现在会拒绝执行，但转发本身会让报错看起来像「adapter 安装失败」，
+ * 而真正的原因是「surfcore 整体退役」。所以这里直接说清楚。
+ *
+ * adapter 的能力已经并入 `plugins/dsh-surfchannel/src/egress/`，
+ * 由 surfchannel 自己的 setup 负责（`node scripts/setup-surfchannel.mjs`）。
+ */
+console.error([
+  'setup:surfcore-adapter 已退役：adapter 的能力已并入 surfchannel。',
+  '',
+  '现在用这一条：',
+  '  node scripts/setup-surfchannel.mjs',
+  '',
+  '它会把 plugins/dsh-surfchannel 装进 profile（含出站 Source 与面板）。',
+].join('\n'))
+process.exit(1)
