@@ -79,3 +79,6 @@
 [submodule "desktop-shell/pens"]
 	path = desktop-shell/pens
 	url = https://github.com/ProjectViVy/pens.git
+[submodule "plugins/dsh-heartflow"]
+	path = plugins/dsh-heartflow
+	url = https://github.com/vivy-dsh/dsh-heartflow.git
