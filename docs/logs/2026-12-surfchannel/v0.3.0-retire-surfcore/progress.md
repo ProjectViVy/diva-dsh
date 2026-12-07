@@ -85,3 +85,50 @@
 ### 现在可以给出的确定性结论
 
 接线切断后，验收基线变干净了：**`npm test` 全绿 + 面板有数据 ⇒ 一定是新代码在跑**，不可能是 surfcore 偷偷参与。
+
+---
+
+## 收尾决定（2026-12-08 05:55）：状态层不再搬迁
+
+**主人口径**：
+> 我们的逻辑是：频道 → 注入世界上下文，由心流决策是否行动。所以东西全部需要重新设计。现在应该已经结了。
+
+### 为什么这个判断是对的
+
+我原计划「搬 surfcore 的状态层（18 个函数 / 约 540 行）」。核实后确认这是**方向错误**：
+
+surfcore 状态层的存在目的，就是**替模型回答「该不该醒、该不该说话」**——
+`isSleepingConfigV2`（潜水中？）、`preSleepWaitBlockedV2`（能不能睡）、
+`computeWakeSafetyV2`（还有没有唤醒途径）、`ensureWakeableV2`（防永眠）、
+`wakeTimes` / `wakeBudgetTimes`（每天醒几次）。
+
+**这些正是心流要取代实现的事。** 搬过来等于把旧答案再抄一遍，而且会在新体系里留下第二套决策逻辑——
+那正是 `surfchannel.md` 判据明确禁止的（「判该不该回」「判是不是在问它」归模型，不归渠道）。
+
+### 心流侧已具备（实测）
+
+| 能力 | 位置 | 说明 |
+|---|---|---|
+| 节奏与退避 | `src/flow/gate.mjs`（147 行） | `gateTick` / `backoffInterval` / `nextTickAt` / 安静时段 |
+| 计数与状态 | `src/flow/state.mjs`（125 行） | `applyTick` / `readState` / `writeState` |
+| 决策 | `src/flow/decide.mjs`（127 行） | `parseDecisionReply` |
+| 世界池 | `src/world/pool.mjs`（335 行） | 三个来源写同一目录，模型读切片 |
+| 世界条目契约 | `src/world/entry.mjs`（152 行） | `observe` / `infer` / `act` 三态 |
+
+**接口已定义**：`surfchannel.md` §6 写明投递格式
+`{ "source": "surfchannel", "channel": "text", "kind": "observe", ... }`，
+与 `WORLD_KINDS` 对得上。
+
+### 所以通道层只该做两件事
+
+1. **收**：把协议层能确定的事实归一（`qq-core.mjs` 已交付，21 个测试）
+2. **投**：把事实写进世界池（下一批的事，接口已由心流定义）
+
+**不该做**：自己记「醒了几次」「还能不能睡」。那是心流的账本。
+
+### 因此本轮结论
+
+surfcore 的 18 个状态层函数 **不搬、不重写、不参考**。
+遗留的状态文件 `social-v2.json` 只作为历史数据保留，不参与新逻辑。
+
+Done.

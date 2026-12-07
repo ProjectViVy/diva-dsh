@@ -8,6 +8,19 @@
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
+- [ ] **DV-FLOW-004 surfcore 退役设计盘点：P0 三件待迁回（出站审计 / 损坏不覆盖 / 代理对截断）** `sev-P1`
+  状态: **research done ｜ owner: lead ｜ 开始: 2026-12-08 05:25 ｜ 完成(调研): 2026-12-08 05:46 ｜ Scope: `docs/research/surfcore-design-salvage.md`（新建，本轮唯一交付）、TODOLIST.md
+  来源：主人 2026-12-08「surfcore 已经过了全量拆除，新架构落成之后，老 surfcore 还可能有什么独到设计值得迁移回来」。
+  **本轮无代码交付**，只出清单与判据。结论：架构不值得迁回（心流/ActMem/MemPalace/laputa 都更干净），但踩坑记录值钱——6 处是「旧代码为具体故障改过一次、新代码是改之前的样子」。
+  三个 P0（合计约 150 行，须与接线同批做，否则等于先上线再修）：
+  ① **出站文本敏感审计**：旧 `bridge.js` 里 `SENSITIVE_RE` 20 处 / `KNOWN_AGENT_TOKENS` 17 处；新 `egress.send()` 只做 CQ 转义，审计 **0 处**。`mcp-qq.mjs:16-20` 注释仍写「统一由桥接负责」且 `import` 后从未调用——**已失效的保证**。B站 公开面发出去不可撤回。
+  ② **状态损坏必须大声失败**：`qq-core.mjs:115` `read()` 的 catch 恒回空状态、`write()` 无条件写回。**实测复现**：写入截断 JSON → `read()` 得空 → `patch()` 后原 `group:1` 的 `agentToken` 永久消失；后果是回程地址与令牌全丢、MCP 三道闸永久 403（现象是「工具全调不动」）。
+  ③ **截断劈开代理对**：`ingress.mjs:43/70/95` 三处 `body.slice(0,maxTextChars)`；实测末位落在高位代理、编码出 `ef bf bd`。旧 `safe-text.js`（74 行）为此写过两次故障说明，`md-to-plain.js`（117 行）同样缺位（`**粗体**` 会原样进 QQ）。
+  P1 两件另批：`gate-events`（208 行零依赖，L0–L3 分级 + dedupe + 自动 ack，`test-gate-events.mjs` 37 条可当基线）、`history-catchup`（144 行水位法补断线窗口，与心流 D5「一条不漏」冲突）。
+  **前置阻塞（先于以上全部）**：S1 `mcp-qq.mjs` 41 处 `agentApi()` 打已死的 `127.0.0.1:3100`（无进程监听）；S2 `mcp-web-search.mjs` 依赖未搬的 `safe-fetch.js`/`web-search.js`，`import` 即 `ERR_MODULE_NOT_FOUND`；S3 `qq-core.mjs`（284 行）无任何消费者。三者不接，搬什么都跑不到。
+  未验证：真实 QQ/B站 链路（全程离线）；孤立代理是否真被 DeepSeek 拒 400（只验到编码非法，「400」是旧代码在桥接进程里的观察，DSH 请求组装路径不同）。
+  日志：无（纯调研，按 AGENTS §2「无交付 → 本轮无交付」精神记于本条）
+
 - [ ] **DV-FLOW-003 新建 dsh-surfchannel 仓：把 surfcore 的观看历史 / 身份对齐 / B站 工具链 / QQ 访问工具完整留线** `sev-P1`
   状态: **partial（A 能力搬运 + C 面板已上线；B 端点迁移与 D 退役未开始）**｜ owner: lead ｜ 开始: 2026-12-07 16:05 ｜ 完成(第一批): 2026-12-07 16:35 ｜ Scope: `plugins/dsh-surfchannel/`（新 submodule，commit `5e9e94b`）、根仓 `scripts/lib/component-setup.mjs`、`docs/heartflow/surfchannel.md`、`docs/research/surfchannel-migration.md`、TODOLIST.md、`docs/logs/2026-12-surfchannel/v0.1.0-carve-out/`
   来源：主人 2026-12-07「surfcore 的 qq b站功能需要完整留线，包括观看历史、对其（对齐）这两个模块，必须重新构成接下来的一个核心模块，核心模块叫做 surfchannel。转移到 diva 这边来。原则性：保留完全的 hooks，例如 b站回复，qq 访问的工具等。」
@@ -36,7 +49,15 @@
   验证：profile 的 dependency/bundle/node_modules 零残留；桌面包规格 24 个无 surfcore；`npm test` 1972/1920/45 与基线逐字相同，失败集合 `diff` 无输出。
   隔离（可回滚）：`.artifacts/retired-20261208T053555/`；profile 备份 `.artifacts/backups/surfcore-profile-20261208T053428/`。
   **得到的验证优势**：`npm test` 全绿 + 面板有数据 ⇒ 一定是新代码在跑，不可能是 surfcore 偷偷参与。
-  下一步：按修正后的顺序搬状态层 → 端点 → 主循环（原计划的「先端点后状态层」顺序有误，因端点全部依赖状态层）。
+  **收尾（2026-12-08 05:55）：状态层决定不搬。** 主人口径「频道 → 注入世界上下文，由心流决策是否行动」。
+  核实后确认原计划方向错误：surfcore 状态层的 18 个函数（约 540 行）存在的目的就是**替模型回答「该不该醒、该不该说话」**
+  ——`isSleepingConfigV2`/`preSleepWaitBlockedV2`/`computeWakeSafetyV2`/`ensureWakeableV2`/`wakeTimes` 全是这套。
+  那正是心流要取代实现的事；搬过来等于在新体系里留第二套决策逻辑，违反 `surfchannel.md` 判据。
+  心流侧已具备：`flow/gate.mjs`(147) + `flow/state.mjs`(125) + `flow/decide.mjs`(127) + `world/pool.mjs`(335) + `world/entry.mjs`(152)。
+  接口已定义（`{source:"surfchannel", kind:"observe"}` 与 `WORLD_KINDS` 对得上）。
+  **通道层只做两件事：收（协议事实归一，已交付 21 测试）＋投（写世界池，接口已由心流定义）。**
+  `social-v2.json` 仅作历史数据保留，不参与新逻辑。
+  遗留（下一批，非本轮）：把 `qq-core` 收到的事实投进世界池；B站 评论出口；bridge.js 正式删除。
   日志：docs/logs/2026-12-surfchannel/v0.3.0-retire-surfcore/
 
 - [ ] **DV-FLOW-002 拆掉 SurfCore「扩展功能」（ExtensionHost + PlatformRegistry），留存设计文档** `sev-P1`
