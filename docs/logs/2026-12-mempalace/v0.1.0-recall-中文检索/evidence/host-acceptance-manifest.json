@@ -1,0 +1,243 @@
+{
+  "at": "2026-12-08T22:43:27.890Z",
+  "base": "http://127.0.0.1:3099",
+  "port": 3099,
+  "passed": 34,
+  "total": 34,
+  "nonOkResponses": [
+    {
+      "path": "/dsh-mempalace/api/knowledge/commits",
+      "status": 400
+    },
+    {
+      "path": "/dsh-mempalace/api/knowledge/rollback",
+      "status": 404
+    },
+    {
+      "path": "/dsh-mempalace/api/knowledge/commits",
+      "status": 400
+    },
+    {
+      "path": "/dsh-mempalace/api/knowledge/entity",
+      "status": 400
+    }
+  ],
+  "results": [
+    {
+      "id": "A0",
+      "title": "插件在宿主里 apply 成功（暴露内部 IPC 令牌）",
+      "ok": true,
+      "detail": "baseUrl http://127.0.0.1:3099"
+    },
+    {
+      "id": "A1",
+      "title": "GET /status 返回 ready",
+      "ok": true,
+      "detail": "state=ready error=none"
+    },
+    {
+      "id": "A2",
+      "title": "数据层就地建好中文 trigram 索引",
+      "ok": true,
+      "detail": "fts={\"enabled\":true,\"trigram\":true}"
+    },
+    {
+      "id": "A3",
+      "title": "models.cacheDir 是 null 而不是 undefined（无损 JSON）",
+      "ok": true,
+      "detail": "cacheDir=null"
+    },
+    {
+      "id": "B1",
+      "title": "公开 import 通路可用",
+      "ok": true,
+      "detail": "{\"stored\":1,\"duplicate\":0,\"skipped\":0}"
+    },
+    {
+      "id": "B2",
+      "title": "中文检索命中刚写入的记忆（宿主内、真实 FTS）",
+      "ok": true,
+      "detail": "1 条，mode=keyword"
+    },
+    {
+      "id": "B3",
+      "title": "taxonomy 返回验收项目",
+      "ok": true,
+      "detail": "1 个项目"
+    },
+    {
+      "id": "C1",
+      "title": "GET /backups 可达且报告目录",
+      "ok": true,
+      "detail": "已有 0 份"
+    },
+    {
+      "id": "C2",
+      "title": "POST /backups 真的写出快照",
+      "ok": true,
+      "detail": "/Users/mastwet-macmini/Desktop/dsh-superagent-template/.artifacts/dsh-mempalace-accept/mempalace/backups/memories-2026-12-08T22-43-26-243Z.db"
+    },
+    {
+      "id": "D1",
+      "title": "健康时 /retry 幂等返回 ready",
+      "ok": true,
+      "detail": "state=ready"
+    },
+    {
+      "id": "E1",
+      "title": "GET /recent-memory 有内容且带不可信声明",
+      "ok": true,
+      "detail": "261 字符"
+    },
+    {
+      "id": "E2",
+      "title": "新配置项在宿主 config 里可见",
+      "ok": true,
+      "detail": "recallMinCoverage, recallTimeoutMs, chunkSize, searchDefaultResults, topicInferenceTimeoutMs"
+    },
+    {
+      "id": "G1",
+      "title": "敏感内容搜不到（工具面过滤在宿主里生效）",
+      "ok": true,
+      "detail": "已过滤"
+    },
+    {
+      "id": "G2",
+      "title": "status 无 undefined 字段（无损 JSON）",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "G3",
+      "title": "分块记忆折叠成一条结果",
+      "ok": true,
+      "detail": "1 条 / 1 组"
+    },
+    {
+      "id": "G4",
+      "title": "POST /reindex 可达且无失败",
+      "ok": true,
+      "detail": "updated=1 failed=0"
+    },
+    {
+      "id": "G5",
+      "title": "账本只读（rollback 在公开 API 上不存在）",
+      "ok": true,
+      "detail": "rollback → HTTP 404；commits ok=false"
+    },
+    {
+      "id": "H1",
+      "title": "备份列表带错误位而不是静默空列表",
+      "ok": true,
+      "detail": "3 份，无错误位"
+    },
+    {
+      "id": "H2",
+      "title": "status.fts.trigram 反映索引实际存在",
+      "ok": true,
+      "detail": "trigram=true"
+    },
+    {
+      "id": "H3",
+      "title": "无法确定 subject 时不该报 MISMATCH",
+      "ok": true,
+      "detail": "code=SUBJECT_UNAVAILABLE"
+    },
+    {
+      "id": "H4",
+      "title": "搜索结果带 mode（关键字回退对用户可见）",
+      "ok": true,
+      "detail": "mode=semantic"
+    },
+    {
+      "id": "I1",
+      "title": "近期记忆预览排除敏感内容",
+      "ok": true,
+      "detail": "已检查预览正文"
+    },
+    {
+      "id": "I2",
+      "title": "taxonomy 同时给出记忆数与分块数",
+      "ok": true,
+      "detail": "total=3 chunks=3 keys=project,topics,total,chunks"
+    },
+    {
+      "id": "I4",
+      "title": "单字查询能返回结果（不再被判为空）",
+      "ok": true,
+      "detail": "「卡」→ 1 条"
+    },
+    {
+      "id": "J1",
+      "title": "GET /memories 返回分页结构",
+      "ok": true,
+      "detail": "items=4 total=4"
+    },
+    {
+      "id": "J2",
+      "title": "GET /diary 返回条目数组",
+      "ok": true,
+      "detail": "entries=0"
+    },
+    {
+      "id": "J3",
+      "title": "GET /graph/palace 返回节点与边",
+      "ok": true,
+      "detail": "nodes=2 edges=0"
+    },
+    {
+      "id": "J4",
+      "title": "GET /rooms 返回话题分组",
+      "ok": true,
+      "detail": "rooms=4"
+    },
+    {
+      "id": "J5",
+      "title": "GET /spaces 报告活动向量空间",
+      "ok": {
+        "space_id": "local-xenova-all-minilm-l6-v2@384",
+        "source": "local",
+        "kind": "",
+        "model": "Xenova/all-MiniLM-L6-v2",
+        "dim": 384,
+        "table": "vec_memories_local_xenova_all_minilm_l6_v2_384",
+        "provenance": "created",
+        "created_at": "2026-12-08T22:43:25.802Z",
+        "vectors": 4,
+        "memories": 4,
+        "active": true
+      },
+      "detail": "键=ok,space,spaces,missing_in_active_space,embedding"
+    },
+    {
+      "id": "J6",
+      "title": "POST /knowledge/entity 成功或给出类型化拒绝（不崩）",
+      "ok": true,
+      "detail": "code=SUBJECT_UNAVAILABLE"
+    },
+    {
+      "id": "J7",
+      "title": "GET /export 返回完整导出结构",
+      "ok": true,
+      "detail": "键=version,exportedAt,spaces,memories,entities,triples"
+    },
+    {
+      "id": "J8",
+      "title": "未知路由返回 404",
+      "ok": true,
+      "detail": "HTTP 404"
+    },
+    {
+      "id": "F1",
+      "title": "宿主首页可加载（带会话）",
+      "ok": true,
+      "detail": "134783 字符"
+    },
+    {
+      "id": "F2",
+      "title": "面板模块进入宿主模块清单",
+      "ok": true,
+      "detail": "rev=4a60ec86da0a"
+    }
+  ]
+}
