@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // Install and verify the native dependencies of plugins/dsh-mempalace.
+import { resolveConfig } from '../plugins/dsh-mempalace/src/config.mjs'
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -84,9 +85,16 @@ function verify() {
 async function warm() {
   const { EmbeddingService } = await import(join(PLUGIN, 'src', 'store', 'embeddings.mjs'))
   const home = localEnvironment(ROOT).DSH_HOME
+  // `modelName` has no default in EmbeddingService, and omitting it here meant the documented
+  // `npm run setup:mempalace -- --warm-models` loaded the model named `undefined` — a warmup
+  // that could never succeed. Read the same config the runtime uses.
+  const config = resolveConfig({}, {})
   const service = new EmbeddingService({
+    modelName: config.embeddingModel,
+    topicModel: config.topicModel,
     cacheDir: join(home, 'mempalace', 'models'),
-    hfEndpoint: process.env.HF_ENDPOINT || '',
+    hfEndpoint: process.env.HF_ENDPOINT || config.hfEndpoint || '',
+    loadTimeoutMs: config.modelLoadTimeoutMs,
     logger: console,
   })
   try {

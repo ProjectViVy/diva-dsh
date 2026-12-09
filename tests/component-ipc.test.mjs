@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { connect } from 'node:net'
+import { archiveDigest } from '../plugins/_shared/archive-contract.mjs'
+import { MempalaceService } from '../plugins/dsh-mempalace/src/service.mjs'
+import { resolveConfig } from '../plugins/dsh-mempalace/src/config.mjs'
+import { registerMempalaceInternal } from '../plugins/dsh-mempalace/src/internal.mjs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { callComponent, callComponentRaw, rawResponse, registerComponentInternal } from '../plugins/_shared/ipc.mjs'
@@ -587,4 +593,436 @@ test('callComponentRaw refuses an oversized reply instead of buffering it', asyn
     home, name: 'voice', handle: async () => rawResponse(Buffer.alloc(64, 1), { headers: { 'content-length': String(32 * 1024 * 1024) } }),
   }); t.after(dispose)
   await assert.rejects(callComponentRaw({ home, name: 'voice', path: '/audio', fetchImpl: loopbackTo(handler) }), /too large/)
+})
+
+test('an upstream IPC fault answers 5xx so the caller retries instead of rewriting', async t => {
+  // Round 78: the internal IPC error path answered 400 for everything, so a dependency outage
+  // (embedding network down, vector table creation failed) told ActMem to fix a request that
+  // was fine. `error.status` still wins when the thrower sets one.
+  const home = mkdtempSync(join(process.cwd(), '.artifacts/test-tmp', `ipc-status-${Date.now()}-`))
+  t.after(() => { rmSync(home, { recursive: true, force: true }) })
+
+  const statusForComponent = async (component, error) => {
+    let handler
+    const ctx = { webServer: { port: 3082, register: route => { handler = route.handler; return () => {} } } }
+    const dispose = registerComponentInternal(ctx, { home, name: component, handle: async () => { throw error } })
+    t.after(() => { try { dispose() } catch { /* already disposed */ } })
+    const { readFileSync } = await import('node:fs')
+    const { token } = JSON.parse(readFileSync(join(home, component, 'runtime.json'), 'utf8'))
+    const body = JSON.stringify({})
+    const req = Readable.from([body])
+    Object.assign(req, {
+      url: `/dsh-${component}/internal/x`, method: 'POST',
+      headers: { host: '127.0.0.1:3082', 'x-component-token': token, 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)) },
+    })
+    let status
+    await handler(req, { writeHead(code) { status = code }, end() {}, setHeader() {}, getHeader() {} })
+    return status
+  }
+
+  const statusFor = async error => {
+    let handler
+    const ctx = { webServer: { port: 3082, register: route => { handler = route.handler; return () => {} } } }
+    const dispose = registerComponentInternal(ctx, { home, name: 'mempalace', handle: async () => { throw error } })
+    t.after(() => { try { dispose() } catch { /* already disposed */ } })
+    const { readFileSync } = await import('node:fs')
+    const { token } = JSON.parse(readFileSync(join(home, 'mempalace', 'runtime.json'), 'utf8'))
+    const body = JSON.stringify({})
+    const req = Readable.from([body])
+    Object.assign(req, {
+      url: '/dsh-mempalace/internal/archive',
+      method: 'POST',
+      headers: { host: '127.0.0.1:3082', 'x-component-token': token, 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)) },
+    })
+    let status
+    await handler(req, { writeHead(code) { status = code }, end() {}, setHeader() {}, getHeader() {} })
+    return status
+  }
+
+  // The mapper is shared by every component, so the rule must hold for each registered prefix —
+  // not just mempalace's. `voice` is deliberately unregistered (its IPC surface emits no domain
+  // codes) and is asserted separately below.
+  const upstreamByComponent = [
+    ['mempalace', 'MEMPALACE_EMBEDDING_NETWORK'],
+    ['mempalace', 'MEMPALACE_SPACE_CREATE_FAILED'],
+    ['memory', 'MEMORY_UNAVAILABLE'],
+    ['asr', 'ASR_NETWORK'],
+    ['evolution', 'EVOLUTION_TIMEOUT'],
+    ['surfchannel', 'SURFCHANNEL_HTTP'],
+    ['laputa', 'LAPUTA_UNAVAILABLE'],
+    ['harness', 'HARNESS_CREATE_FAILED'],
+  ]
+  for (const [component, code] of upstreamByComponent) {
+    const status = await statusForComponent(component, Object.assign(new Error('upstream'), { code }))
+    assert.ok(status >= 500, `${component}/${code} 应是 5xx，实际 ${status}`)
+  }
+
+  for (const code of [
+    'MEMPALACE_EMBEDDING_NETWORK',
+    'MEMPALACE_EMBEDDING_TIMEOUT',
+    'MEMPALACE_SPACE_CREATE_FAILED',
+    'MEMPALACE_SPACE_MISMATCH',
+  ]) {
+    const status = await statusFor(Object.assign(new Error('upstream'), { code }))
+    assert.ok(status >= 500, `${code} 应是 5xx，实际 ${status}`)
+  }
+  // A code belonging to another component is normalised to COMPONENT_REQUEST_FAILED (400) —
+  // that is a caller mistake, so it stays 4xx.
+  const foreign = await statusFor(Object.assign(new Error('foreign'), { code: 'MEMORY_UNAVAILABLE' }))
+  assert.equal(foreign, 400, '越界错误码应归一化并按 4xx 处理')
+  for (const code of ['MEMPALACE_KNOWLEDGE_INVALID', 'MEMPALACE_ARCHIVE_ENVELOPE_INVALID']) {
+    const status = await statusFor(Object.assign(new Error('bad request'), { code }))
+    assert.equal(status, 400, `${code} 应是 400，实际 ${status}`)
+  }
+  const explicit = await statusFor(Object.assign(new Error('limited'), { code: 'MEMPALACE_EMBEDDING_NETWORK', status: 429 }))
+  assert.equal(explicit, 429, '显式 status 优先')
+})
+
+test('the archive digest survives a JSON round-trip and rejects non-JSON values', async t => {
+  // `archiveDigest` is the single shared implementation used by ActMem (sender) and MemPalace
+  // (receiver). The only real transport is JSON, so the digest must be identical before and
+  // after serialisation. A `Date` inside `meta` would not survive it — the receiver would
+  // compute a different digest and reject a perfectly valid archive as a conflict.
+  const { archiveDigest, canonicalJson, ARCHIVE_SCHEMA_VERSION } = await import('../plugins/_shared/archive-contract.mjs')
+
+  const meta = {
+    project: 'p', topic: 't',
+    timestamp: '2026-12-01T00:00:00.000Z',
+    session_id: 's1', importance: 0.8, revision: 1,
+    provenance: { source: 'actmem', at: '2026-12-01T00:00:00.000Z' },
+  }
+  const item = { schema_version: ARCHIVE_SCHEMA_VERSION, subject_id: 'subject_x', archive_id: 'arch_a_r1', content: 'body', meta }
+  const digest = archiveDigest(item)
+  assert.equal(archiveDigest(JSON.parse(JSON.stringify(item))), digest, '跨序列化必须一致')
+  assert.equal(archiveDigest(item), digest, '幂等')
+
+  // Key order must not matter (both sides serialise independently). Build the object with a
+  // genuinely different insertion order — spreading `meta` would preserve it and prove nothing.
+  const reordered = {
+    meta: { provenance: meta.provenance, revision: meta.revision, importance: meta.importance,
+      session_id: meta.session_id, timestamp: meta.timestamp, topic: meta.topic, project: meta.project },
+    content: 'body',
+    archive_id: 'arch_a_r1',
+    subject_id: 'subject_x',
+    schema_version: ARCHIVE_SCHEMA_VERSION,
+  }
+  assert.notEqual(
+    JSON.stringify(reordered),
+    JSON.stringify(item),
+    '两个对象必须真的有不同的键序，否则这条断言不成立',
+  )
+  assert.equal(archiveDigest(reordered), digest, '键序无关')
+
+  // undefined is dropped, null is a distinct value.
+  assert.equal(archiveDigest({ ...item, meta: { ...meta, extra: undefined } }), digest, 'undefined 被丢弃')
+  assert.notEqual(archiveDigest({ ...item, meta: { ...meta, extra: null } }), digest, 'null 与缺失不同')
+
+  // Content, numbers and array order are all significant.
+  assert.notEqual(archiveDigest({ ...item, content: 'body2' }), digest, '正文改变则摘要改变')
+  assert.notEqual(archiveDigest({ ...item, meta: { ...meta, n: 1 } }), archiveDigest({ ...item, meta: { ...meta, n: '1' } }), '1 与 "1" 不同')
+  assert.notEqual(
+    archiveDigest({ ...item, meta: { ...meta, list: [{ a: 1, b: 2 }] } }),
+    archiveDigest({ ...item, meta: { ...meta, list: [{ a: 2, b: 1 }] } }),
+    '数组元素变化则不同',
+  )
+
+  // The documented constraint: meta must be JSON-safe. A Date breaks the round-trip, which is
+  // exactly why the sender stringifies timestamps — pin that so nobody "simplifies" it back.
+  const withDate = { ...item, meta: { ...meta, timestamp: new Date('2026-12-01T00:00:00.000Z') } }
+  assert.notEqual(archiveDigest(JSON.parse(JSON.stringify(withDate))), archiveDigest(withDate), 'Date 不抗序列化')
+  const senderSrc = readFileSync(resolve('plugins/memory/src/archive-out.mjs'), 'utf8')
+  assert.match(senderSrc, /timestamp: String\(/, '发送方必须把时间序列化为字符串')
+})
+
+test('the feed scanner returns a self-consistent snapshot, never a torn one', async t => {
+  // `scanQqFeedSnapshot` re-stats after reading and retries if the files moved. The guarantee is
+  // NOT "the content at scan start" — it is "one complete, self-consistent version". Reading
+  // "the newer version" is fine; reading half a line or a byte-misaligned buffer is not.
+  const { scanQqFeedSnapshot } = await import('../plugins/_shared/qq-feed.mjs')
+  const dir = mkdtempSync(join(resolve('.artifacts/test-tmp'), `feed-${Date.now()}-`))
+  t.after(() => { rmSync(dir, { recursive: true, force: true }) })
+  const collect = () => { const lines = []; return { line: value => lines.push(value), result: () => lines } }
+
+  // Missing files answer null rather than an empty snapshot.
+  assert.equal(await scanQqFeedSnapshot(join(dir, 'absent'), collect), null)
+
+  // Rotation order: `.1` is the older file and must come first.
+  writeFileSync(join(dir, 'feed.1'), 'old1\nold2\n')
+  writeFileSync(join(dir, 'feed'), 'new1\n')
+  assert.deepEqual(await scanQqFeedSnapshot(join(dir, 'feed'), collect), ['old1', 'old2', 'new1'])
+
+  // Trailing newline is not a content difference.
+  writeFileSync(join(dir, 'feed.1'), '')
+  writeFileSync(join(dir, 'feed'), 'x')
+  assert.deepEqual(await scanQqFeedSnapshot(join(dir, 'feed'), collect), ['x'])
+  writeFileSync(join(dir, 'feed'), 'x\n')
+  assert.deepEqual(await scanQqFeedSnapshot(join(dir, 'feed'), collect), ['x'])
+
+  // An oversized line is reported as null, never silently truncated.
+  writeFileSync(join(dir, 'feed'), `${'a'.repeat(1024 * 1024 + 10)}\nsmall\n`)
+  const oversized = await scanQqFeedSnapshot(join(dir, 'feed'), collect)
+  assert.deepEqual(oversized, [null, 'small'], '超长行要标记为 null，不能截断')
+
+  // A mutation during the scan must yield one complete version — never a torn read.
+  writeFileSync(join(dir, 'feed'), `${'A'.repeat(200)}\n${'B'.repeat(200)}\n`)
+  let calls = 0
+  const mutating = () => {
+    const lines = []
+    return {
+      line: value => { calls += 1; lines.push(String(value)[0]); if (calls === 1) appendFileSync(join(dir, 'feed'), 'Z\n') },
+      result: () => lines,
+    }
+  }
+  const snapshot = await scanQqFeedSnapshot(join(dir, 'feed'), mutating)
+  const onDisk = readFileSync(join(dir, 'feed'), 'utf8').trim().split('\n').map(line => line[0])
+  assert.deepEqual(snapshot, onDisk, '快照必须等于文件的某个完整版本')
+  assert.ok(['A', 'B'].includes(snapshot[0]), '首行不能是撕裂的半行')
+})
+
+test('the shared path guards fail closed, and every fallback stays inside the project home', async t => {
+  // `paths.mjs` decides where components may write. Each guard must reject, never silently
+  // fall back to a relative path, and the "fallback lives in the project home" convention must
+  // hold at every call site — it is a convention, not a runtime check, so it needs a test.
+  const { projectHome, resolveComponentPath, prepareStateDir } = await import('../plugins/_shared/paths.mjs')
+  const dir = mkdtempSync(join(resolve('.artifacts/test-tmp'), `paths-${Date.now()}-`))
+  t.after(() => { rmSync(dir, { recursive: true, force: true }) })
+
+  // projectHome: absolute only.
+  assert.throws(() => projectHome({ DSH_HOME: 'relative/dir' }), /必须是绝对路径/)
+  assert.throws(() => projectHome({}), /必须是绝对路径/)
+  assert.throws(() => projectHome({ DSH_HOME: '' }), /必须是绝对路径/)
+  assert.throws(() => projectHome({ DSH_HOME: '~/dsh' }), /必须是绝对路径/, '~ 不做展开')
+  assert.equal(projectHome({ DSH_HOME: dir }), resolve(dir))
+
+  // resolveComponentPath: shape only (absolute, non-empty); both branches check it.
+  assert.throws(() => resolveComponentPath({ P: 'rel' }, 'P', join(dir, 'ok')), /必须是绝对路径/)
+  assert.throws(() => resolveComponentPath({}, 'P', 'rel'), /必须是绝对路径/)
+  assert.throws(() => resolveComponentPath({}, 'P', undefined), /必须是绝对路径/)
+  assert.throws(() => resolveComponentPath({ P: '' }, 'P', join(dir, 'ok')), /必须是绝对路径/, '空串不算覆盖')
+  // An explicit override may point outside the home — that is what an override is for.
+  assert.equal(resolveComponentPath({ P: '/tmp/elsewhere.jsonl' }, 'P', join(dir, 'fallback')), '/tmp/elsewhere.jsonl')
+
+  // prepareStateDir: refuses a file, refuses an unwritable dir, creates 0700.
+  const asFile = join(dir, 'a-file')
+  writeFileSync(asFile, 'x')
+  assert.throws(() => prepareStateDir(asFile), /不是目录/)
+  const created = prepareStateDir(join(dir, 'state'))
+  assert.equal(statSync(created).mode & 0o777, 0o700, '新建目录必须 0700')
+  const locked = join(dir, 'locked')
+  mkdirSync(locked)
+  chmodSync(locked, 0o500)
+  assert.throws(() => prepareStateDir(locked), /不可写/)
+  // Restore before the cleanup callback can run: `after` hooks are LIFO, so this must happen
+  // inside the test body, not in another after().
+  chmodSync(locked, 0o700)
+
+  // Convention check: every fallback argument is derived from the project home — either
+  // `join(home, …)` directly or from a variable that itself came from home (e.g. stateDir).
+  // A fallback that starts from a bare literal would let a default escape the project root.
+  for (const file of ['plugins/memory/src/index.mjs', 'plugins/dsh-mempalace/src/index.mjs', 'plugins/voice/src/index.mjs']) {
+    const source = readFileSync(resolve(file), 'utf8')
+    for (const line of source.split('\n')) {
+      if (!line.includes('resolveComponentPath(') || line.trim().startsWith('*')) continue
+      // Extract the fallback argument (3rd positional) loosely: everything after the label.
+      const fallbackPart = line.split('resolveComponentPath(')[1] ?? ''
+      assert.ok(
+        /join\(home|join\(stateDir|join\(inboxDir|join\(dataDir/.test(fallbackPart),
+        `${file} 的 fallback 必须源自 home：${line.trim().slice(0, 90)}`,
+      )
+    }
+  }
+})
+
+test('mempalace internal intake: discovery file, token, mode, and dispatch', async t => {
+  // Round 115: internal.mjs had zero test coverage — it is ActMem's only write entry point.
+  const dir = mkdtempSync(join(process.cwd(), '.artifacts/test-tmp', `mempalace-int-${Date.now()}-`))
+  t.after(() => { rmSync(dir, { recursive: true, force: true }) })
+
+  const seen = []
+  const service = {
+    archiveCommit: async body => { seen.push(['archiveCommit', body]); return { ok: true } },
+    archiveStatus: async ids => { seen.push(['archiveStatus', ids]); return { ok: true } },
+    knowledgeCommit: async body => { seen.push(['knowledgeCommit', body]); return { ok: true } },
+    knowledgeStatus: async body => { seen.push(['knowledgeStatus', body]); return { ok: true } },
+    knowledgeRollback: async body => { seen.push(['knowledgeRollback', body]); return { ok: true } },
+  }
+  let route
+  const ctx = { webServer: { port: 3000, register: definition => { route = definition; return () => {} } } }
+  registerMempalaceInternal(ctx, dir, service)
+
+  // Discovery: the prefix and a token-protected file with owner-only permissions.
+  assert.equal(route.path, '/dsh-mempalace/internal')
+  assert.equal(typeof route.handler, 'function')
+  const discovery = join(dir, 'mempalace', 'runtime.json')
+  assert.ok(existsSync(discovery), 'runtime.json 必须生成（ActMem 靠它发现入口）')
+  const payload = JSON.parse(readFileSync(discovery, 'utf8'))
+  assert.deepEqual(Object.keys(payload).sort(), ['baseUrl', 'token'])
+  assert.equal(payload.token.length, 64, '32 字节 hex token')
+  const mode = statSync(discovery).mode & 0o777
+  assert.equal(mode, 0o600, `token 文件必须 0600，实际 ${mode.toString(8)}`)
+
+  // Dispatch table: each path reaches its own service method (never another one).
+  const source = readFileSync(join(process.cwd(), 'plugins/dsh-mempalace/src/internal.mjs'), 'utf8')
+  const table = [...source.matchAll(/path === '([^']+)'\) return service\.(\w+)/g)].map(m => [m[1], m[2]])
+  assert.deepEqual(table, [
+    ['/archive', 'archiveCommit'],
+    ['/archive/status', 'archiveStatus'],
+    ['/knowledge/commit', 'knowledgeCommit'],
+    ['/knowledge/status', 'knowledgeStatus'],
+    ['/knowledge/rollback', 'knowledgeRollback'],
+  ], '五个操作各自映射到对应方法')
+  assert.match(source, /throw new Error\('Unknown mempalace component operation'\)/, '未知路径必须拒绝')
+})
+
+test('mempalace internal intake works end to end over real HTTP', async t => {
+  // Round 116: every piece had its own test (discovery file, token, dispatch table, archive
+  // validation) but they were never exercised as one chain. This mounts the real handler on a
+  // real server and posts a real archive.
+  const dir = mkdtempSync(join(process.cwd(), '.artifacts/test-tmp', `mempalace-e2e-${Date.now()}-`))
+  t.after(() => { rmSync(dir, { recursive: true, force: true }) })
+  const subject = 'subject_88888888-8888-4888-8888-888888888888'
+  const service = new MempalaceService({
+    stateDir: join(dir, 'mempalace'), home: dir,
+    config: resolveConfig({}, {}), logger: { warn() {} },
+    subject: async () => subject,
+  })
+  await service.ready()
+  t.after(() => { void service.dispose() })
+
+  let route
+  registerMempalaceInternal({ webServer: { port: 3197, register: definition => { route = definition; return () => {} } } }, dir, service)
+  const { token } = JSON.parse(readFileSync(join(dir, 'mempalace', 'runtime.json'), 'utf8'))
+
+  const server = createServer((req, res) => route.handler(req, res))
+  await new Promise(done => server.listen(0, '127.0.0.1', done))
+  t.after(() => { server.close() })
+  const base = `http://127.0.0.1:${server.address().port}${route.path}`
+  const post = (path, body, headers = {}) => fetch(`${base}${path}`, {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
+  })
+
+  const meta = { project: 'qq', topic: 't', timestamp: new Date().toISOString(), provenance: { source: 'actmem', at: new Date().toISOString() } }
+  const partial = { schema_version: 1, subject_id: subject, archive_id: 'arch_e2e_r1', content: '端到端归档的正文', meta }
+  const envelope = { schema_version: 1, subject_id: subject, items: [{ ...partial, digest: archiveDigest(partial) }] }
+
+  // Auth gates first.
+  assert.equal((await post('/archive', envelope)).status, 401, '缺 token 必须 401')
+  assert.equal((await post('/archive', envelope, { 'x-component-token': 'wrong' })).status, 401, '错 token 必须 401')
+
+  // Then a real archive lands.
+  const accepted = await post('/archive', envelope, { 'x-component-token': token })
+  assert.equal(accepted.status, 200)
+  const result = await accepted.json()
+  assert.equal(result.results[0].state, 'archived', `归档应成功，实际 ${result.results[0].state} ${result.results[0].code ?? ''}`)
+  assert.ok(service.store.db.prepare("SELECT COUNT(*) AS c FROM memories WHERE content LIKE '%端到端归档%'").get().c > 0, '正文必须落库')
+
+  // A tampered body must be rejected — without this, disabling the digest gate would still pass.
+  const tampered = {
+    schema_version: 1, subject_id: subject,
+    items: [{ ...partial, content: '正文被改过了', digest: archiveDigest(partial) }],
+  }
+  const rejected = await (await post('/archive', tampered, { 'x-component-token': token })).json()
+  assert.equal(rejected.results[0].state, 'rejected', '正文与摘要不符必须拒绝')
+  assert.equal(rejected.results[0].code, 'MEMPALACE_ARCHIVE_DIGEST_MISMATCH')
+  assert.equal(service.store.db.prepare("SELECT COUNT(*) AS c FROM memories WHERE content LIKE '%正文被改过了%'").get().c, 0, '被拒的正文不得落库')
+
+  // Unknown paths are refused rather than silently swallowed.
+  assert.equal((await post('/nope', {}, { 'x-component-token': token })).status, 400, '未知路径必须拒绝')
+})
+
+test('both origin gates refuse before any handler runs', async t => {
+  // Round 117: three refusal codes exist (COMPONENT_AUTH / COMPONENT_ORIGIN /
+  // COMPONENT_REQUEST_FAILED) but only the last was asserted. The origin gate checks
+  // `req.headers.host`, which fetch() rewrites from the URL — so it must be tested with a raw
+  // socket, not fetch, or the guard looks absent when it is working.
+  const dir = mkdtempSync(join(process.cwd(), '.artifacts/test-tmp', `mempalace-gates-${Date.now()}-`))
+  t.after(() => { rmSync(dir, { recursive: true, force: true }) })
+  const handled = []
+  let route
+  registerComponentInternal(
+    { webServer: { port: 3194, register: definition => { route = definition; return () => {} } } },
+    { home: dir, name: 'mempalace', handle: async ({ path }) => { handled.push(path); return { ok: true } } },
+  )
+  const { token } = JSON.parse(readFileSync(join(dir, 'mempalace', 'runtime.json'), 'utf8'))
+  const server = createServer((req, res) => route.handler(req, res))
+  await new Promise(done => server.listen(0, '127.0.0.1', done))
+  t.after(() => { server.close() })
+  const port = server.address().port
+
+  const rawCall = hostHeader => new Promise(resolve => {
+    const socket = connect(port, '127.0.0.1', () => {
+      const host = hostHeader === null ? '' : `Host: ${hostHeader}\r\n`
+      socket.write(`POST ${route.path}/probe HTTP/1.1\r\n${host}x-component-token: ${token}\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n{}`)
+    })
+    let buffer = ''
+    socket.on('data', chunk => { buffer += chunk })
+    socket.on('end', () => resolve(buffer.split('\r\n')[0]))
+    socket.on('error', () => resolve(buffer.split('\r\n')[0] || '(error)'))
+    setTimeout(() => { socket.destroy(); resolve(buffer.split('\r\n')[0] || '(timeout)') }, 2000)
+  })
+
+  // Auth gate.
+  assert.equal((await fetch(`${`http://127.0.0.1:${port}`}${route.path}/probe`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}',
+  })).status, 401, '缺 token 必须 401')
+  const wrong = await (await fetch(`http://127.0.0.1:${port}${route.path}/probe`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-component-token': 'wrong' }, body: '{}',
+  })).json()
+  assert.equal(wrong.code, 'COMPONENT_AUTH')
+
+  // Origin gate: a forged Host is refused even with a valid token.
+  for (const host of ['evil.example', '127.0.0.1.evil.example']) {
+    const status = await rawCall(host)
+    assert.match(status, /403/, `Host: ${host} 必须 403，实际 ${status}`)
+  }
+  // And a loopback Host passes.
+  assert.match(await rawCall('127.0.0.1'), /200/, '回环 Host 应放行')
+
+  // An Origin header alone is enough to refuse.
+  const withOrigin = await fetch(`http://127.0.0.1:${port}${route.path}/probe`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-component-token': token, origin: 'http://evil.example' }, body: '{}',
+  })
+  assert.equal(withOrigin.status, 403, '带 Origin 必须 403')
+  assert.equal((await withOrigin.json()).code, 'COMPONENT_ORIGIN')
+
+  // Every refusal happened before the handler, so it never ran.
+  assert.deepEqual(handled, ['/probe'], '只有放行的那一次才进 handler')
+})
+
+test('component tokens are unique per instance and disposal is scoped to its own', async t => {
+  // Round 118: three properties of the discovery handshake had no assertion — uniqueness across
+  // instances, hex shape, and the fact that disposal only removes a file it still owns.
+  const dir = mkdtempSync(join(process.cwd(), '.artifacts/test-tmp', `mempalace-tok-${Date.now()}-`))
+  t.after(() => { rmSync(dir, { recursive: true, force: true }) })
+  const mint = name => {
+    const home = join(dir, name)
+    mkdirSync(home, { recursive: true })
+    let route
+    const dispose = registerComponentInternal(
+      { webServer: { port: 3190, register: definition => { route = definition; return () => {} } } },
+      { home, name: 'mempalace', handle: async () => ({ ok: true }) },
+    )
+    const discovery = join(home, 'mempalace', 'runtime.json')
+    return { home, route, dispose, token: JSON.parse(readFileSync(discovery, 'utf8')).token, discovery }
+  }
+
+  const first = mint('a')
+  const second = mint('b')
+  assert.match(first.token, /^[0-9a-f]{64}$/, 'token 应为 32 字节 hex')
+  assert.notEqual(first.token, second.token, '两个实例的 token 必须不同')
+  assert.notEqual(first.route.path, undefined)
+
+  // Disposal removes its own discovery file...
+  first.dispose()
+  assert.equal(existsSync(first.discovery), false, 'dispose 应删除自己的 runtime.json')
+  assert.equal(existsSync(second.discovery), true, '不得影响另一个实例')
+
+  // ...but leaves a file that a different instance has since taken over.
+  const third = mint('c')
+  writeFileSync(third.discovery, JSON.stringify({ baseUrl: 'http://127.0.0.1:3999', token: 'b'.repeat(64) }), { mode: 0o600 })
+  third.dispose()
+  const survivor = JSON.parse(readFileSync(third.discovery, 'utf8'))
+  assert.equal(survivor.token, 'b'.repeat(64), 'token 已被别人替换时不得删除该文件')
+
+  second.dispose()
 })

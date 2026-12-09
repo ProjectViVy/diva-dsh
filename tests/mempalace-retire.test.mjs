@@ -159,3 +159,66 @@ test('an existing archive copy is reused only when its bytes match', t => {
   assert.equal(readFileSync(join(other, second.identity.archivedTo), 'utf8'), 'new')
   assert.equal(readFileSync(join(other, 'archive', 'identity.txt'), 'utf8'), 'old')
 })
+
+test('one invalid config field does not discard the settings the user chose', async t => {
+  // Migration used to fall back to `validateConfig({ ...DEFAULTS })` when the merged file
+  // failed validation. One unrelated pair of bounds disagreeing (searchMaxResults below
+  // searchDefaultResults) therefore reset defaultProject, chunkSize and embeddingModel to
+  // their defaults — a backup existed, but nobody goes looking for it.
+  const dir = tempDir(t, 'retire-salvage-')
+  writeFileSync(join(dir, 'config.json'), JSON.stringify({
+    autoCapture: true,
+    wakeUpMaxTokens: 1500,
+    recallTopK: 6,
+    defaultProject: 'my-project',
+    embeddingModel: 'custom/model',
+    chunkSize: 1200,
+    // These two disagree, which is what makes the whole merged config invalid.
+    searchDefaultResults: 99,
+    searchMaxResults: 3,
+  }, null, 2))
+
+  const report = retireLegacyState(dir, { logger: silent })
+  assert.equal(report.config.rewritten, true)
+  const after = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'))
+  assert.equal(after.wakeUpMaxTokens, 1500, '有效设置必须保留')
+  assert.equal(after.recallTopK, 6)
+  assert.equal(after.defaultProject, 'my-project')
+  assert.equal(after.embeddingModel, 'custom/model')
+  assert.equal(after.chunkSize, 1200)
+  // The offending fields fall back to their defaults, individually.
+  assert.equal(after.searchDefaultResults, DEFAULTS.searchDefaultResults)
+  assert.equal(after.searchMaxResults, DEFAULTS.searchMaxResults)
+  // The retired key is still gone, and a backup of the original exists.
+  assert.equal(Object.hasOwn(after, 'autoCapture'), false)
+  assert.ok(existsSync(join(dir, report.config.backup)))
+  // Each dropped field is reported rather than silently defaulted.
+  assert.ok(report.warnings.some(message => message.includes('searchDefaultResults')))
+})
+
+test('migration leaves a config with nothing to retire untouched', async t => {
+  const dir = tempDir(t, 'retire-noop-')
+  const original = { defaultProject: 'keep-me', chunkSize: 1200 }
+  writeFileSync(join(dir, 'config.json'), JSON.stringify(original))
+  const before = readFileSync(join(dir, 'config.json'))
+  const report = retireLegacyState(dir, { logger: silent })
+  assert.equal(report.config.rewritten, false, '没有废弃键就不该重写')
+  assert.deepEqual(readFileSync(join(dir, 'config.json')), before, '文件字节不变')
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8')), original)
+})
+
+test('a config that is not an object is backed up and skipped, never replaced', async t => {
+  for (const [label, raw] of [
+    ['数组', JSON.stringify([1, 2, 3])],
+    ['非法 JSON', '{ broken'],
+    ['空文件', ''],
+  ]) {
+    const dir = tempDir(t, `retire-bad-${label}-`)
+    writeFileSync(join(dir, 'config.json'), raw)
+    const report = retireLegacyState(dir, { logger: silent })
+    assert.equal(report.config?.rewritten, false, `${label} 不该被重写`)
+    assert.equal(readFileSync(join(dir, 'config.json'), 'utf8'), raw, `${label} 原文必须保持`)
+    if (report.config?.backup) assert.ok(existsSync(join(dir, report.config.backup)), `${label} 应有备份`)
+    else assert.equal(raw, '', `${label}: 空文件没有内容可备份`)
+  }
+})
