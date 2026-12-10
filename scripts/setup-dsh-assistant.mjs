@@ -15,7 +15,7 @@
 // After registering, the panel exposes:
 //   GET  /dsh-assistant/api/state
 //   GET  /dsh-assistant/api/schedules
-//   POST /dsh-assistant/api/schedules   {action: upsert|pause|resume|cancel|resolveDue}
+//   POST /dsh-assistant/api/schedules   {action: upsert|pause|resume|cancel|remove|runNow|resolveDue}
 // and the host service `assistantScheduler` (see plugins/dsh-assistant/README.md).
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'

@@ -4,202 +4,245 @@
 > 只写状态，不写设计（→ `docs/`），不写历史（→ `docs/logs/`）。
 > 完成项移出活跃区，进 `Archive Index` 指向的归档文件。
 > 协议来源：[docs/logs/2026-11-methodology/v0.1.0-todolist-log-bootstrap/summary.md](docs/logs/2026-11-methodology/v0.1.0-todolist-log-bootstrap/summary.md)
-> 更新时间：2026-11-30 (Asia/Shanghai)
+> 更新时间：2026-12-11 (Asia/Shanghai)
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
-- [ ] **DV-EVO-022 技能进化（白日梦）判定窗口取的是会话开头 6000 字**：已修，已开上游 PR #63，待重启验证 `sev-P1`
-  状态: **waiting-user（代码 + 测试 + 上游 PR 完成；需重启 3082 载入新 lib 才能真机验证）**｜ owner: lead ｜ 开始: 2026-12-08 08:23 ｜ 完成(诊断): 2026-12-08 09:05 ｜ 完成(修复): 2026-12-08 09:50 ｜ Scope: `plugins/dsh-continual-harness/src/{store,driver,audit}.ts`、其 `tests/{store,driver}.spec.ts`、`docs/research/skill-evolution-gate-diagnosis.md`（新建）、`docs/logs/2026-12-evolution-gate-fix/`、TODOLIST.md
-  来源：主人 2026-12-08「检查一下为什么自主进化还是没跑起来，我指的是技能进化白日梦不是 autodream」。
-  **结论修正**：它**跑过两次**，不是没跑——`harness/reviews.jsonl` 恰好 2 条，各对应一次真实 `compaction/end`，两次都 `declined`。死因不是触发、不是崩溃、不是没人批，而是**判定阶段喂进去的轨迹只有会话说开头 6000 字**。模型自己在 rationale 里说了：「Only a compaction checkpoint and a completed design-doc edit are visible」。
-  两条独立缺陷（都有实测复现，用真实 `lib/types/store.js` 回放真实会话日志，surface `append`/`replace` 语义已模拟）：
-  ① **25 轮那条腿从不命中**：`driver.ts:85` 的计数是进程内存 `Map`，重启即清零（24h 内 16 次启动）。53 个会话只有 4 个总轮数 ≥25，且都被重启切碎；实测两个长会话 gate 只看到 21 / **2** 轮。两次 review 全是 `compact` 触发。
-  ② **轨迹取最早而不是最近**：`store.ts:481` 遇超长消息 `break`（不是截断继续）→ **95%（41/43）的会话逐字层是 0 行**（助手消息常超 200 字上限，最长 32,068）；`store.ts:509` 摘要层 `slice(0, body)` 取头部。两层叠加 = 只有开头。实测 `session-6e58a761` 的 6000 字窗口：注入上下文 **39%** + 纯工具轮 **28%** + 真正文 **27%**，覆盖 15:33→16:10 共 37 分钟，而 gate 在次日 05:10 跑 —— **盲掉最近 13 小时**。`session-0a4a6004` 更极端：compaction 后 surface 被折叠，gate 只看到 **2 条消息 / 522 字**。
-  顺带两处「成功也记成失败」：① `coordinator.ts:477` 技能候选**成功暂存**后返回 `code:'human-approval-required'`，`driver.ts:275` 的 `auditForExecution` 见 `error` 即判 `failed` → 面板记「执行失败」（已用真实返回复算确认）——第一次真产出候选那天会显示成失败；② `driver.ts:112` 只看 `compaction/end` 不看 `data.error`，58 次里有 4 次失败 compaction 也起了 gate。
-  最小修法（约 40 行，全在 `plugins/dsh-continual-harness/src/`）：`store.ts` 的 `break`→截断继续、`slice(0,body)`→`slice(-body)`、跳过无正文/纯工具轮、注入类消息不进摘要层；`driver.ts` 的失败 compaction 不起 gate、`approval==='pending'` 记新 outcome `staged` 而非 `failed`。
-  **溯源（2026-12-08 09:2x，主人追问「不是已全量切回原始版本了吗」后补查）**：**确实就在原版上，而缺陷也是原版自带的。** 根仓指针 `160000 commit a7bd5426…` = 子仓 HEAD = `origin/main`，`git rev-list --count origin/main..HEAD` 为 0，工作区干净。`git blame` 五处全指向导入快照 `d270109`（2026-11-08）；`store.ts` 之后两次提交（`6787f83`/`f729ac4`）对 `serializeTrajectory`/`TRAJECTORY_ROLE_CAPS`/`signalBudget` 的 grep 计数为 **0**，`driver.ts` 自导入起**一次未改**。所以这不是「老问题重现」，是**从来没被修过**：2026-12-03 的「全量回原版」解决的是**另一个问题**（删掉重复的第二段补丁生成器、技能精炼改走 native coordinator），那次切换是对的，只是不可能顺手修掉上游自带的截断 bug。**「回到原版」≠「回到正确实现」。**
-  **测试为什么一直是绿的**：`tests/store.spec.ts:736` 把超长消息放在**最前**、短消息放**最近**，`break` 从尾部扫第一条就过 → 断言绿；真实会话最近那轮常是长助手正文（最长 32,068 字）→ 第一条就 break。用同一算法喂两种顺序实测：测试顺序→`["recent prompt"]` ✅，真实顺序→`[]` ❌。即测试恰好只覆盖了「超长消息在中间」，避开了「在尾部」这个常态。
-  **上游自己自相矛盾**：`README.md:31`/`:145` 写 **"tail-biased truncation"**，`store.ts:509` 却是 `slice(0, body)`。按上游自己的规格，现在的行为就是错的。
+- [ ] **DV-SA-001 恢复 Superagent 主会话派工：router preset 加 delegation overlay（新 DSH 删了 spawn_teammate、团队工具默认关）** `sev-P1`
+  状态: **waiting-user（实现 + 6 例单测 + 反向验证 + 组合预检完成 2026-12-10 20:5x；待主人外部终端重启验收）** ｜ owner: lead ｜ 开始: 2026-12-10 20:35 ｜ 完成: 待验收 ｜ Scope: `patches/superagent-router-delegation.patch.yml`、`scripts/lib/source.mjs`、`scripts/vivy-dsh.mjs`、`tests/superagent-router-overlay.test.mjs`、`docs/superagent-router-delegation.md`、`AGENTS.md`、`docs/logs/2026-12-superagent-delegation/`
+  现象（主人 2026-12-10 10:39）：「派不了 worker」。日常（orchestrator，`orchestrator-4d1802…`）工具表 12-10 07:53 从 40 掉到 31，`team_task_create` / `list_agents` 回 `unknown tool`。
+  根因：12-03 前后运行时对齐换了 DSH 0.2.2-rc.5，Agent Teams 改成按 Session 开关、默认关、`spawn_teammate` 删除；该会话没有 `team/mode` 记录 → 团队工具不注册。叠加：`dsh-superagent-router` preset 本就不含 subagent 工具（上游注释 `no subagents`），而聊天没有「建 ticket」的入口（ticket 只能从 trigger 来）。证据：journal `seq 2253`（11-27，40 个工具）/ `seq 2321`（12-10 07:53，31 个）/ `seq 2322` `tool-removal` / `seq 2580,2586` `unknown tool`。
+  形状：新增 cordis patch-list overlay `patches/superagent-router-delegation.patch.yml`，启动时 `dsh --patch` 叠在 profile 层之后，把 router preset 的 `config` 换成「上游原样插件表 + delegation 组」（`tool-subagent-control` + `tool-subagent`，子代理 `standard`）；`scripts/vivy-dsh.mjs` 一行接线，`--patch` 必须排在 `--no-open` 之前。
+  决策（不做）：不新增「聊天消息 → ticket」链路（绕开上游 admission/policy，安全性另议）；团队任务板 `team_task_*` 不默认开（要该会话的 Team 开关，router preset 没挂 `commands`）。
+  验证：新测试 **6/6**；反向验证删 delegation 组 → 2 例红、恢复后 6/6 且 sha256 与备份一致；三文件 `node --check` 0；`--dump-config` 预检 exit 0、router preset 只出现一次且 delegation 组在末尾；`vivy-sidebar-core` 26/26、`vivy-module-standard` 10/10；全量 `npm test` 结果见 `verification.md`。
+  未验证：真机重启后的工具表与一次真实派工、`send_message` 续跑、桌面 shell 路径（`start:shell` 未查）。
+  下一步：主人在**外部终端** `npm run restart` → 日常里说一句派活的话 → 按 `docs/logs/2026-12-superagent-delegation/v0.0.1-router-overlay/acceptance.md` A1–A6 验收；过了改 done。
+  日志：docs/logs/2026-12-superagent-delegation/
 
-  **已修（2026-12-08 09:4x，主人拍板走路线 A：fork 上修 + 提 PR）**：fork 提交 `c813914`，上游 PR [jasen215/dsh-continual-harness#63](https://github.com/jasen215/dsh-continual-harness/pull/63)（OPEN，3 文件 / +267 −30）。
-  改动：`store.ts` 五处（超长消息截断继续而非 break、摘要按**行**从尾部截断、跳过注入上下文与空轮次、checkpoint 单独 4,000 字上限并剥掉样板、统一 `trajectoryLine()`）；`driver.ts` 失败 compaction 不起 gate；**fork 专属**（未进 PR）：`audit.ts`+`driver.ts` 新增 outcome `staged`，技能候选成功暂存不再误记 `failed`。
-  **实测对比**（真实会话日志按 surface `append`/`replace` 回放 + 真实构建产物）：`session-6e58a761` 6,000 字/逐字层 0 行 → **11,997 字/71 行**；`session-0a4a6004` **522 字 → 4,239 字**（含 8.8k checkpoint 摘要正文）。修复后 gate 最后看到的是「bridge.js 确实还在…我把它说清楚」，不再是 15:33 的开头。
-  **验证**：fork `vitest` **682/682**；上游真实历史应用后 **672/672**；两边 `tsc` + `oxlint` 干净；**反向对照** fork 7 红、上游 5 红（证明新测试抓得住旧行为）；根仓 evolution/harness 套件 **28/28**。
-  **PR 的一处硬约束**：不能整体覆盖 fork 的 store.ts——上游没有 `skill-owner.ts`、`render()` 无 `kinds` 参数、`approval` 联合类型无 `pending`，带上去报 `TS2307`/`TS2353`/`TS2367`。最终只逐片段移植轨迹函数与 driver 守卫。
-  **新 fork 的原因**：`vivy-dsh/dsh-continual-harness` 的 `isFork=false`、`parent=null`，是独立重新导入的仓，与上游无共同历史（`gh pr create` 报 `has no history in common`）。故新建 `mastwet/dsh-continual-harness`，用 `git format-patch` 把改动落到上游真实历史再开 PR。
-  **未验证**：宿主未重启（`lib/` 已含修复：`older characters omitted` 2 处、`showing the first` 0 处），**修复后的 gate 一次都没真跑过**；是否真会 approve 无数据；输入从 6,000 涨到 12,000 上限的延迟未测。
-  下一步：主人 `npm run stop && npm start` → 按 `docs/logs/2026-12-evolution-gate-fix/v0.1.0-trajectory/acceptance.md` 走 A1–A3（补丁生效）、B1–B3（长会话触发且 rationale 描述**最近**而非开头）。B2 是验收核心。
-  日志：docs/logs/2026-12-evolution-gate-fix/v0.1.0-trajectory/
-  **刻意不做**：不动 12,000 预算 / 20 分钟冷却 / `turnInterval` 默认值，不持久化计数器（重启清零只是「少触发」，不是「判错」；先修判错）。
-  未验证：修完是否**真的会** approve 一次（无对照数据）；逐字层恢复后单次输入会从 6,000 涨到近 12,000 字的延迟变化未测；全部结论来自磁盘日志回放，**没有**在运行宿主里打点。
-  日志：无（纯诊断，按 AGENTS §2「无交付 → 本轮无交付」精神记于本条）
+- [ ] **DV-UI-039 日常左栏聊天简约化：撤掉键帽与快捷键小字行、气泡 14px/1.7 + 说话人各留一个角、页头只留字标/状态/两枚动作** `sev-P2`
+  状态: **waiting-user（实现 + 源级回归 + 3 个变异测试 + 静态渲染完成 2026-12-10 11:1x；待主人 Ctrl+F5 验收）** ｜ owner: lead ｜ 开始: 2026-12-10 10:47 ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-daily/client.js`、`tests/daily-client.test.mjs`、`docs/design/diva-daily-ui/{full-check,skin-preview,shell-check}.html`、`docs/logs/2026-12-daily-chat-tidy/`
+  需求（主人 10:44）：「优化 diva 日常助手左侧板块聊天布局。尽可能简约，不用显示快捷键。且聊天气泡的布局和字体应该都需要合理一些。」
+  形状：气泡 `16px/1.6 → 14px/1.7`、内边距 `10px 14px`、靠说话人一侧留 4px 角；我的气泡改读 `color-mix(accent 14%, surface)`（diva 皮肤层原来把两侧一起刷白，收窄成 `.msg:not(.msg--me) .bub`）；消息间距同人 12px / 换人 18px；页头撤「日常助手」副标题、`⌘K` 键帽、绿徽章（改点+字），三段留白统一 20px；输入条撤「Enter / Shift+Enter」小字行，textarea 14px、盒高 40px。`⌘K` 全局键与 Enter 发送行为未动。
+  验证：`node --check` 0；`preview.mjs --check` 三页一致；`daily-client` **98 项 / 94 通过 / 4 跳过 / 0 失败**（+3 例，改 1 例副标题断言）；模块门禁 10/10、侧栏 26/26；变异测试三个各自打红目标用例；静态渲染 760/1440/480 + 深色全部无控制台错误、无横向溢出（改前那条「⌘K 10.5px 小于 11px」的可读性提示随键帽一起消失）。
+  未验证：3082 真机（截图命中 401 登录门）、`A厨` 皮肤下我的气泡颜色（只做 token 推算）、长会话滚动与折叠段的观感。
+  并行：DV-UI-037 同期改同一份 `client.js` / 测试；本轮等它停写后落盘，改后复核标记仍在、套件全绿（详见日志）。
+  下一步：主人 **Ctrl+F5**（不用重启）→ 日常 → 左栏聊天按 `docs/logs/2026-12-daily-chat-tidy/v0.0.1-bubble-typography/acceptance.md` A1–A4 / B1–B5 / C1–C4 验收；过了改 done。
+  日志：docs/logs/2026-12-daily-chat-tidy/
 
-- [ ] **DV-DOC-001 IM 接入：dsh-im 已按源码级实装（fork 检出 + pin + 构建），待主人注册重启** `sev-P1`
-  状态: **waiting-user（代码/构建/测试完成；未注册 profile、未重启）**｜ owner: lead ｜ 开始: 2026-12-08 05:28 ｜ 完成(实装): 2026-12-08 06:00 ｜ Scope: `third-party/dsh-im`（新 submodule，pin `c4b1aa1` = upstream `v5.12.0`）、`third-party/pins.json`、`scripts/lib/third-party.mjs`、`scripts/setup-third-party.mjs`、`tests/third-party-setup.test.mjs`、`README.md`、`AGENTS.md`、TODOLIST.md、`docs/logs/2026-12-im/dsh-im-source-install/`
-  来源：主人 2026-12-08「dsh-im 已经 fork（https://github.com/vivy-dsh/dsh-im），请在 vivy 工具进行源码级实装」。
-  实装方式：**复用 `third-party/` 这一档**（submodule + `pins.json` 钉 tag + 自动装依赖构建 + `dsh plugin add link:`），不新造安装器。检出 pin 到 upstream 发布提交 `c4b1aa1`（v5.12.0），**不是** fork `main`（`9642128`，比发布点多 1 提交 / 25 文件 / +1372−427 行，且版本号仍是 5.12.0）。
-  顺带修掉两处会直接挡住它的**真缺陷**（都不是为本轮临时打洞）：① `satisfiesRelease()` 只认 `x.y.z+`，dsh-im 的精确列表 `0.2.2-rc.5` 会**抛错被判不兼容** → 裸版本号改为精确匹配（把它当下界会反向声称兼容未测版本，错得更远）；② `createRequire().resolve()` 对 ESM-only 包（`@tencent-connect/qqbot-nodejs` 只有 `import` 导出）抛 `ERR_PACKAGE_PATH_NOT_EXPORTED`，把**已装好的**依赖报成未安装 → 该错误码下改用 `findPackageJSON()` 判「在不在盘上」。另加锁文件分派：`package-lock.json` → `npm ci --ignore-scripts`，避免 `ERR_PNPM_NO_LOCKFILE`。
-  验证：`tests/third-party-setup.test.mjs` **19/19**；**反向对照**（回退 `third-party.mjs`）同一文件 **16/19**，红的正是新增三条；`--check` 三插件就绪、dsh-im 仅差「未注册」；源码构建的 `lib/` 与上游发布产物**字节一致**（`git status` 空）；包链接下 `import('@xmanrui/dsh-im')` 导出 `apply/inject/name`，`inject=['connection','credentials','typertGateway']`；dsh-im 自身 `npm test` **5304/5306**，2 项失败均为本机环境（`TMPDIR` 过长致路径被截断 —— `TMPDIR=/tmp` 复跑 26/26；宿主 `NO_PROXY` 含 127.0.0.1 致代理测试走不到代理 —— 去掉后 5/5）。
-  根仓全量 `npm test` **1975 / 1923 过 / 45 失败**：45 项与改动前基线**逐字相同**，全部落在 `surfcore-*`（其他会话在途的拆除），增量 3 项即本轮新增测试。
-  下一步：①主人 `npm run stop`（**会话内不能做，会杀掉本会话**）→ `npm run setup:third-party`（首次为 dsh-im 装 198 依赖 / 约 126 MB 并构建约 11 s）→ `npm start`；②按 `acceptance.md` 五步验收。
-  **两条必须先知道的边界**：① dsh-im v5.12.0 的 `consumeInbound` **仍只有飞书**（`multi-bot-controller.mjs:617`，别处零实现）——装上它**不会**让 QQ 消息进编排器，QQ 仍走 surfchannel；② 当前 profile 的 `node_modules/@deepseek-ai` 是**空目录**，`dsh.client.inject` 那 5 个客户端包能否解析未验证，若面板空白先查这一条。
-  未验证：真实装配（三服务是否齐、插件能否 activate）、面板渲染、QQ/飞书真实链路。
-  日志：docs/logs/2026-12-im/dsh-im-source-install/
+- [ ] **DV-UI-038 日常左栏聊天的「正在输入」气泡：类名没对上样式，她跑着时只剩一个空白白框 → 补三个动的点** `sev-P2`
+  状态: **waiting-user（实现 + 源码级回归测试 + 静态渲染完成 2026-12-10 10:4x；待主人 Ctrl+F5 验收）** ｜ owner: lead ｜ 开始: 2026-12-10 10:2x ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-daily/{client.js}`、`tests/daily-client.test.mjs`、`docs/logs/2026-12-daily-typing-bubble/`
+  需求（主人 10:17）：「发送消息之后，如果 agent 没回复完，会显示一个什么都没有的白框。可以往里面塞有动画效果的三个点，表示思考中。」
+  根因：JSX 挂母版词汇 `bub bub--typing`，样式表里只有老世代的 `.dl-typing`；三个 `<i>` 零尺寸 → `.bub` 只剩 12/16 内边距加一圈描边，就是那个白框。
+  形状：点样式搬进母版块紧跟 `.dl .bub`（6px 圆点、`gap:5px`、`--muted`、`animation: dl-typing 1.15s`，二三点延迟 .16/.32s）；`@keyframes dl-typing` 跟着搬过去；reduced-motion 下常亮不呼吸；气泡补 `role="status"` + `aria-label`；删掉老世代三条已死的 `.dl-typing`；+1 例源码级回归（类名/点尺寸/动画/keyframes/reduced-motion/老规则不回流）。
+  验证：`node --check` 0；`daily-client` **93 项 / 89 通过 / 4 跳过 / 0 失败**（本项 +1，另 2 例来自并行 DV-UI-037；本项改前 90/86/4/0）；静态渲染修前（白框）/修后/深色 + 4 帧动效序列，`oil_ui_shoot` 三张全部无控制台错误、无横向溢出。
+  未验证：3082 真页面「她跑起来那几秒」的观感与点按、`diva`/`a-chu` 皮肤下的点色、长跑阶段连续性与功耗。
+  并行：DV-UI-037（页签重组）同期改同一份 `client.js` 与测试；主人 10:3x 拍板「现在就改」，两边定点替换、区域不重叠，改后复扫规则都在、测试全绿。
+  下一步：主人 **Ctrl+F5**（不用重启宿主）→ 日常 → 左栏聊天空着发一句 → 按 `docs/logs/2026-12-daily-typing-bubble/v0.0.1-typing-dots/acceptance.md` A1–A4 验收；过了改 done。
+  日志：docs/logs/2026-12-daily-typing-bubble/
 
-- [ ] **DV-FLOW-004 surfcore 退役设计盘点：P0 三件待迁回（出站审计 / 损坏不覆盖 / 代理对截断）** `sev-P1`
-  状态: **research done ｜ owner: lead ｜ 开始: 2026-12-08 05:25 ｜ 完成(调研): 2026-12-08 05:46 ｜ Scope: `docs/research/surfcore-design-salvage.md`（新建，本轮唯一交付）、TODOLIST.md
-  来源：主人 2026-12-08「surfcore 已经过了全量拆除，新架构落成之后，老 surfcore 还可能有什么独到设计值得迁移回来」。
-  **本轮无代码交付**，只出清单与判据。结论：架构不值得迁回（心流/ActMem/MemPalace/laputa 都更干净），但踩坑记录值钱——6 处是「旧代码为具体故障改过一次、新代码是改之前的样子」。
-  三个 P0（合计约 150 行，须与接线同批做，否则等于先上线再修）：
-  ① **出站文本敏感审计**：旧 `bridge.js` 里 `SENSITIVE_RE` 20 处 / `KNOWN_AGENT_TOKENS` 17 处；新 `egress.send()` 只做 CQ 转义，审计 **0 处**。`mcp-qq.mjs:16-20` 注释仍写「统一由桥接负责」且 `import` 后从未调用——**已失效的保证**。B站 公开面发出去不可撤回。
-  ② **状态损坏必须大声失败**：`qq-core.mjs:115` `read()` 的 catch 恒回空状态、`write()` 无条件写回。**实测复现**：写入截断 JSON → `read()` 得空 → `patch()` 后原 `group:1` 的 `agentToken` 永久消失；后果是回程地址与令牌全丢、MCP 三道闸永久 403（现象是「工具全调不动」）。
-  ③ **截断劈开代理对**：`ingress.mjs:43/70/95` 三处 `body.slice(0,maxTextChars)`；实测末位落在高位代理、编码出 `ef bf bd`。旧 `safe-text.js`（74 行）为此写过两次故障说明，`md-to-plain.js`（117 行）同样缺位（`**粗体**` 会原样进 QQ）。
-  P1 两件另批：`gate-events`（208 行零依赖，L0–L3 分级 + dedupe + 自动 ack，`test-gate-events.mjs` 37 条可当基线）、`history-catchup`（144 行水位法补断线窗口，与心流 D5「一条不漏」冲突）。
-  **前置阻塞（先于以上全部）**：S1 `mcp-qq.mjs` 41 处 `agentApi()` 打已死的 `127.0.0.1:3100`（无进程监听）；S2 `mcp-web-search.mjs` 依赖未搬的 `safe-fetch.js`/`web-search.js`，`import` 即 `ERR_MODULE_NOT_FOUND`；S3 `qq-core.mjs`（284 行）无任何消费者。三者不接，搬什么都跑不到。
-  未验证：真实 QQ/B站 链路（全程离线）；孤立代理是否真被 DeepSeek 拒 400（只验到编码非法，「400」是旧代码在桥接进程里的观察，DSH 请求组装路径不同）。
-  日志：无（纯调研，按 AGENTS §2「无交付 → 本轮无交付」精神记于本条）
+- [ ] **DV-UI-037 日常撤「任务 / 悄悄话」页签：新增「生活」（持久化 + 待办，占位卡）与「关于她」（头像 + 名字 + 名下选择器切换：悄悄话 / 任务 / 日记）** `sev-P2`
+  状态: **waiting-user（实现 + 单测 + 静态渲染 + 独立评审完成 2026-12-10 10:5x；10:5x 追加「三栏 → 选择器」修订，待主人同一次 Ctrl+F5 验收）** ｜ owner: lead ｜ 开始: 2026-12-10 10:27 ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-daily/{client.js,README.md}`、`tests/daily-client.test.mjs`、`docs/design/diva-daily-ui/*.html`、`docs/logs/2026-12-daily-about-life/`
+  需求（主人 10:0x）：「将悄悄话版块和任务版块移出，新建一个版块：关于她。她首先是一个头像，然后名字…名字和头像下方是三段式布局：悄悄话，任务，日记…新建一个版块，排工作的后面：生活…分为持久化和待办两个版块。没有目标，保持简单一些。这些现在功能没有都可以做纯UI占位。」补：「关于她版块可以做一个默认头像占位，比如说笑脸」。已确认：三栏并排 / 任务完整搬入（压成窄版）/ 生活摆骨架占位卡。
+  形状：页签 Today / 工作 / 生活 / 关于她；关于她 = 80px 笑脸档案带（Diva）+ 三栏（悄悄话指路占位、任务真数据 compact、日记占位）；生活 = 持久化 1 张 / 待办 2 张占位卡、计数 0 条、无目标切换器。任务详情仍在栏内就地切换；窄栏去「详情」键（整卡可点）、删除靠右且常态危险色。
+  修订（主人 10:42，v0.0.2）：「目前关于她，是三个板块并排。实际上这个排布有问题，应该是，有一个选择框位于 diva 头像和名字下方，切换哪个版块就切换到哪里。」拍板：默认栏「任务」、形态「分段控件」。三列栅格退役 → `.about-body` 单栏叠放，三块常驻只切 `hidden`（切栏不重建、任务不重跑读取）；选择器 `role=tablist` 三项固定 悄悄话 → 任务 → 日记，`about-tab-*` ↔ `about-col-*` 配对；`focus.tab=task`（工作页点任务卡）进来时选择器自动落到「任务」；窄栏「三栏堆一列」的容器查询删除。详见 `docs/logs/2026-12-daily-about-life/v0.0.2-about-switch/`。
+  验证：`node --check` 0；`daily-client` **98 项 / 94 通过 / 4 跳过 / 0 失败**（v0.0.2 修订后；含本项、DV-UI-038 与并行会话用例；改前 90/86/4/0）；daily 五套合计 **171 项 / 167 通过 / 4 跳过 / 0 失败**；模块门禁 10/10、侧栏门禁 26/26；修订后两条反向验证（三块全可见 / 删掉 focus 跟随各改坏一行）都按预期变红并已恢复；静态渲染亮/深 1440 + 窄 680 共 4 张无控制台错误、无横向溢出，v0.0.2 另出选择器三栏 + 深色 + 680 五张（`evidence/switch/`）。独立看图评审 9 条 + 3 小条，已修 6 条，未修 3 条写进 verification。
+  遗留（主人要求记 todolist）：① 日记数据源未接（ActMem / 记忆宫殿只读面，要新路由）；② 悄悄话栏未接消息流（现指路 VIVY工具 › 个人助手）；③ 头像与名字未从 Laputa 人格读（写死 Diva + 笑脸占位）；④ 生活两段未接数据（先占位卡，存储形态待定）。
+  并行：同一文件同期有 DV-UI-036（A厨皮肤，10:18 落 CSS）与 DV-UI-038（正在输入三点，10:4x 改同文件与测试）；本轮改前备份、只加不改它们，最终跑测已在它们之后。
+  未验证：真机 3082 的观感与点按（截图通道 401）、真机任务详情长页面滚动手感、全量 `npm test`（沙箱 spawn 限制）。
+  下一步：主人 **Ctrl+F5**（不用重启宿主）→ 按 `docs/logs/2026-12-daily-about-life/v0.0.1-about-life/acceptance.md` A1–C12 验收；过了改 done。
+  日志：docs/logs/2026-12-daily-about-life/（v0.0.1 页签重组 + 三栏；v0.0.2 三栏 → 选择器）
 
-- [ ] **DV-FLOW-003 新建 dsh-surfchannel 仓：把 surfcore 的观看历史 / 身份对齐 / B站 工具链 / QQ 访问工具完整留线** `sev-P1`
-  状态: **delivered（频道已收窄为「数据库 + 召回接口」，心流消费端已接通；**未部署**、QQ 端到端未验）**｜ owner: lead ｜ 开始: 2026-12-07 16:05 ｜ 完成(v0.4.0): 2026-12-08 09:5x ｜ Scope: `plugins/dsh-surfchannel/`（submodule）、`plugins/dsh-heartflow/`（submodule）、根仓 `tests/heartflow-channel.test.mjs`、`docs/heartflow/{surfchannel,README}.md`、TODOLIST.md、`docs/logs/2026-12-surfchannel/v0.4.0-channel-as-database/`
-  来源：主人 2026-12-07「surfcore 的 qq b站功能需要完整留线，包括观看历史、对其（对齐）这两个模块，必须重新构成接下来的一个核心模块，核心模块叫做 surfchannel。转移到 diva 这边来。原则性：保留完全的 hooks，例如 b站回复，qq 访问的工具等。」
-  三条已拍板：① 新建 `vivy-dsh/dsh-surfchannel` 独立仓（不就地改 adapter）；② `tools/` 下 B站 CLI 整包搬、状态路径改 `DSH_HOME`；③ 桥接 launch token 断线只记录不修。
-  已交付（第一批）：`tools/`（73 文件 / 10,800 行 / 35 命令）+ `src/align/`（506 行，含新建 129 行 store 助手）+ `src/qq/`（1,538 行，暴露 **37 个 MCP 工具，与搬迁前逐字相同**）+ `src/channel/qq-paths.mjs`（105 行新建，显式解析桥接配置/令牌）。状态根 `$DSH_HOME/surfcore → surfchannel`，旧根以 `LEGACY_SURFCORE_DIR` 保留只读。**刻意不挂 cordis 插件**，所以 3082 行为零变化、无需重启。
-  验证：新仓 `npm test` **10/10**（守语义：去重窗口 / 深浅合并 / 重看保留 / 对齐表只存映射 / MCP 工具集合逐字相同）；根仓 component-setup 相关 **22/22**；MCP 真握手 37 个；CLI `watch-history list --json` 真跑通且路径落在 surfchannel。
-  全量 `npm test` **1972 项 / 1920 过 / 45 失败**——已做受控对照（回退本批改动后同一文件仍 49 过 / 23 失败，逐字相同），失败全部来自**另一个会话正在进行的 surfcore 目的/扩展拆除**，与本批无关；整份日志里 `surfchannel` 出现 0 次。
-  关键洞察：**`dsh-surfcore-adapter`（616 行）其实已经是 surfchannel 的出口实现**——账本、三态状态机、按远端对账不重发、`definite`/`gone` 区分全都在，缺的只是 B站**评论**出口（现在 `web_im/send_msg` 只能发私信，评论走 `x/v2/reply/add`）。
-  下一步（接线批次）：① 给 `dsh-surfcore-adapter` 改名并补 B站 评论出口，而不是新建；② 写 `cordis.patch.yml` + profile 注册；③ 决定桥接 `bridge.js` 去留（它既是 QQ 入口也是 B站 调度器）；④ B站 凭据配置流程（从未配置过，旧位置同样为空）。
-  未验证：接进 profile 后的真实行为、有凭据时的 B站 真实链路（`feed`/`gamefeed`/`likes`/`comment-await` 因 `credentials.json` 从未存在而未验）、桥接端到端（launch token 断，按决定只记录）。
-  日志：docs/logs/2026-12-surfchannel/v0.1.0-carve-out/
+- [ ] **DV-UI-036 「A厨」皮肤：把换下来的纸墨赤陶调色板做成可切换主题 + 日常面板在 A厨 下恢复旧排版** `sev-P2`
+  状态: **waiting-user（实现 + 源码级校验 + 静态渲染完成 2026-12-10 10:2x；待重启宿主后验收）** ｜ owner: lead ｜ 开始: 2026-12-10 10:0x ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-skin-manager/{src/client.js,src/index.mjs,verify-skin-manager.mjs,README.md,package.json}`、`plugins/dsh-daily/client.js`、`docs/a-chu-skin.md`、`docs/logs/2026-12-a-chu-skin/`
+  需求（主人 10:02）：「我们换下来的这套皮肤也挺好看的其实。可以做一个主题吗？主要是配色和风格。名字就叫做A厨就好，备注：是a厨，好核心哦！」；拍板走「整套：配色 + 风格」。
+  形状：`ACHU_SKIN`（id `a-chu`、light pinned、112 token 全量；取自旧日常面板那套 Lumen 值：画布 #f5f4ed / 卡 #faf9f5 / 墨 #141413 / 赤陶 #c96442 / 状态色一套），tile 的备注行原样显示「是a厨，好核心哦！」；A厨 下外壳主标题回衬线、`::selection` 走赤陶；日常面板在 A厨 下把分区标题改回衬线、二级控件回 layer-3。
+  验证：4 个文件 `node --check` 0；`verify-skin-manager.mjs` 的源码级 20 条断言全过（catalog 7 项、两个半身 id 一致、A厨 112 token、备注逐字、对比度 4.96 / 5.98 / 16.72 / 3.90）；`daily-client` **90 项 / 86 通过 / 4 跳过 / 0 失败**；A厨 预览页 1440 / 680 无控制台错误、无横向溢出。
+  未验证：真机面板（要重启宿主才会加载新的 `SKIN_IDS` 与客户端）、七块 tile 与备注行的真机渲染、verify 的浏览器段（要 live token）。
+  下一步：主人外部终端 `npm run stop && npm start` → Ctrl+F5 → 设置 → 皮肤 → 选「A厨」；过了改 done。
+  日志：docs/logs/2026-12-a-chu-skin/
 
-  **第二批（2026-12-08 05:10）：面板已上线并挂进 VIVY心核。**
-  交付：`src/channel/qq-core.mjs`（独立收发核心，21 测试：收消息/白名单/事件归一/CQ 转义/状态降级，**只出事实不出判断**）+ `index.js`（四只读端点）+ `client.js`（左栏入口 order 12 + 四标签面板）+ `scripts/setup-surfchannel.mjs`。新仓 **42/42**。
-  验证：宿主日志无 `failed to import`；四端点实测 200（修复前全 400）；截图确认落位 VIVY心核、四标签可切换、对比度修复。
-  三个坑（都是「服务健康但功能全灭」型）：① 路由自造 `{path,handle}`，宿主真实是 `{kind:'prefix',handler(req,res)}`，且我的测试 harness 也按错形状捏所以假绿；② `exports["."]` 指向 `src/index.mjs` 导致插件不激活；③ diva 里 `brand-primary` 与 `brand-text` 同值，白底白字 1.31:1——**只有看截图能发现**。
-  **重启不能由会话内执行**：`npm run stop` 会杀掉会话自身（踩三次）；macOS 无 `setsid`。以后由主人自己重启。
-  日志：docs/logs/2026-12-surfchannel/v0.2.0-panel-mount/
+- [ ] **DV-UI-035 日常面板跟随 diva 皮肤（token 桥 + diva 手绘层）+ 修三处写错名字的图标** `sev-P1`
+  状态: **waiting-user（实现 + 自测 + 静态渲染 + 独立评审完成 2026-12-10 09:1x；待主人 Ctrl+F5 验收）** ｜ owner: lead ｜ 开始: 2026-12-10 08:52 ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-daily/{client.js,README.md}`、`tests/daily-client.test.mjs`、`docs/daily-skin-alignment.md`、`docs/design/diva-daily-ui/*.html`、`docs/logs/2026-12-daily-visual-unify/`
+  需求（主人 08:26）：「统一日常版块的视觉设计语言：跟随主 diva 皮肤，并修复一批图标显示不出来的按钮」；08:52 拍板走「皮肤对齐 + diva 大表面」。
+  形状：`--dl-*`（56 个）与母版 `--bg/--surface/--accent…` 两套变量全部改定义成 `var(--dsw-alias-*, diva 兜底)`（亮/深各一套）；新增 diva 专属层（`html[data-dsh-skin="diva"]`）：`.brand-mark` 系统楷体栈 + 渐变裁字（皮肤的 WenKai 子集没有小写 `diva`，`--diva-letter` 兜底又是 macOS 字体）、水彩铺 `.app-shell` 并让栏位透出、气泡改白卡、「我」的气泡读皮肤气泡 token、输入条白底珊瑚边、`.panel`/`dialog`/`.history-banner` 手绘边；焦点从蓝色改品牌色。图标：`plus/chev/send` 三个 `ICON` 键当成了 sprite id → `i-plus/i-chev/i-send`；`AssistantShell` 补 `<Sprite/>`。映射表与「状态文字掺墨守 AA」的实测在 `docs/daily-skin-alignment.md`。
+  验证：`node --check` 0；`daily-client` **90 项 / 86 通过 / 4 跳过 / 0 失败**（+1 例 sprite 回归；改前 89/85/4/0）；模块 + 皮肤 + 侧栏门禁 **47/47**；静态渲染 1440/900/680 + 深色 + 日历浮层全部无控制台错误/横向溢出，深色对比度提示 0；两条反向验证（改回 `icon('plus')`、去掉 `<Sprite/>`）都按预期变红后恢复。
+  评审（2026-12-10 09:0x）：独立看图子代理第一轮 7 条 → 修 5 条（`.dl-chat` 死选择器是 blocker、水彩被不透明层盖住、品牌字真机回落衬线、用户气泡没吃到气泡 token、二级控件米色过重）；保留 2 条并写明理由（两种铅笔线是外壳同款分工、预览页画不出 `::backdrop`）。整改后复测全绿。
+  并行：DV-UI-033 在 08:30–08:49 改同一文件；本轮在它最后一次写入之后落，改前备份 `.artifacts/backups/daily-visual-unify-20261210-085234/`。
+  未验证：3082 真机观感与点按（客户端改动 Ctrl+F5 即加载）、真机楷体品牌字与弹窗遮罩、切 vivy + 深色、全量 `npm test`（本机沙箱 spawn 限制）。
+  下一步：主人 **Ctrl+F5** → 按 `docs/logs/2026-12-daily-visual-unify/v0.0.1-skin-bridge/acceptance.md` A1–A6 / B1–B4 / C1–C5 验收；过了改 done。
+  日志：docs/logs/2026-12-daily-visual-unify/
 
-  **阶段零（2026-12-08 05:45）：surfcore 的启动接线已全量切断。**
-  命令：`cb056ee` + `8addba7`。切掉 6 处会复活 surfcore 的接线，其中最关键的是 `vivy-dsh.mjs:198` ——
-  它每次 `npm start` 都调 `configureStaticSurfcore` 重建空壳面板并注册进 profile，这才是「surfcore 每次都活过来」的真正原因。
-  另切：`setup.mjs` 的 surfcore 注册与 submodule 初始化、`setup-components.mjs`、`source.mjs` 的路径校验、桌面打包的三条包规格、
-  两个 `setup-surfcore*.mjs` shim 改成明确拒绝。
-  顺带修一个既有 bug：`desktop-bundle.mjs` 里 `ensureStaticSurfcoreBundle` 调用在、import 早已丢失（悬空调用），每次打包会 ReferenceError。
-  验证：profile 的 dependency/bundle/node_modules 零残留；桌面包规格 24 个无 surfcore；`npm test` 1972/1920/45 与基线逐字相同，失败集合 `diff` 无输出。
-  隔离（可回滚）：`.artifacts/retired-20261208T053555/`；profile 备份 `.artifacts/backups/surfcore-profile-20261208T053428/`。
-  **得到的验证优势**：`npm test` 全绿 + 面板有数据 ⇒ 一定是新代码在跑，不可能是 surfcore 偷偷参与。
-  **收尾（2026-12-08 05:55）：状态层决定不搬。** 主人口径「频道 → 注入世界上下文，由心流决策是否行动」。
-  核实后确认原计划方向错误：surfcore 状态层的 18 个函数（约 540 行）存在的目的就是**替模型回答「该不该醒、该不该说话」**
-  ——`isSleepingConfigV2`/`preSleepWaitBlockedV2`/`computeWakeSafetyV2`/`ensureWakeableV2`/`wakeTimes` 全是这套。
-  那正是心流要取代实现的事；搬过来等于在新体系里留第二套决策逻辑，违反 `surfchannel.md` 判据。
-  心流侧已具备：`flow/gate.mjs`(147) + `flow/state.mjs`(125) + `flow/decide.mjs`(127) + `world/pool.mjs`(335) + `world/entry.mjs`(152)。
-  接口已定义（`{source:"surfchannel", kind:"observe"}` 与 `WORLD_KINDS` 对得上）。
-  **通道层只做两件事：收（协议事实归一，已交付 21 测试）＋投（写世界池，接口已由心流定义）。**
-  `social-v2.json` 仅作历史数据保留，不参与新逻辑。
-  遗留（下一批）：B站 评论出口；bridge.js 正式删除。
+- [ ] **DV-UI-034 工作看板加「看板 / 卡片」视图切换：卡片视图纵向大卡，持久化→进行中→自定义→待办→已完成，待办/已完成可收起** `sev-P2`
+  状态: **waiting-user（实现 + 单测 + 静态渲染完成 2026-12-10 08:4x；待主人 Ctrl+F5 验收）** ｜ owner: lead ｜ 开始: 2026-12-10 08:2x ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-daily/{client.js,README.md}`、`tests/daily-client.test.mjs`、`docs/logs/2026-12-daily-work-cards/`
+  需求（主人 12-10 08:23）：「对日常->模式的工作->看板添加一个视图切换。切换后，具体的细项，变成标题+大卡片，纵向排布的样式。主要是持久化和进行中。接着是未开始，最后才是已完成。已完成和未开始允许收缩。」
+  形状：看板头右侧分段控件「看板 / 卡片」；卡片视图按 kind 重排 持久化→进行中→自定义→待办→已完成，卡片整行大卡；todo/done 列头有收起键（`aria-expanded`），收起只留列头与张数。偏好 `localStorage['dl.work.view']`，收起按列 id `dl.work.fold.<id>`。只换排版：不动数据、存储、工具面；「移列」按当前视图里看到的顺序走。
+  验证：`node --check` 0；`daily-client` **89 项 / 85 通过 / 4 跳过 / 0 失败**（最终；08:40 首跑 86/82，改前 83/79；新增 3 例两次都绿，最终数字含并行会话 DV-UI-033 的 3 条悄悄话用例）；`daily-board` + `daily-board-tool` + `vivy-module-standard` **47/47**；静态渲染 900 / 600 宽三态截图，无溢出、无控制台错误。
+  未验证：3082 真宿主观感与点按（客户端改动，Ctrl+F5 即加载，无需重启）、真机跨刷新的 localStorage、拖拽手感、深色对比度。
+  下一步：主人 Ctrl+F5 → 日常 → 工作 → 点「卡片」→ 按 `docs/logs/2026-12-daily-work-cards/v0.0.1-card-view/acceptance.md` A1–A8 验收；过了改 done。
+  日志：docs/logs/2026-12-daily-work-cards/
 
-  **v0.4.0（2026-12-08 09:5x）：按主人最终口径收窄为「数据库 + 召回接口」，游标归心流。**
-  口径：「外部消息是先进数据库，然后召回这一拍里面发生的事情放世界，再选择可选行动。
-  surfchannel 要做的事情只有这个放数据库这一步，召回提供一个接口给心流系统。」方案 A 批准。
-  交付：`src/channel/log.mjs`（新建，append-only JSONL + `factsSince` 区间召回，20 测试）；
-  删 `createStateStore`/`STATE_FILE`（整份 JSON 读改写，既非 append-only 又把「读到哪」存进频道）；
-  `ctx.provide('surfchannelLog', {factsSince, rooms})` 只读、**不暴露 append**；
-  `index.js` 启动接收 + 面板改读 rooms；心流侧 `lastSeenAt` + `src/world/channel.mjs` + `run()` 先召回再渲染。
-  **修掉两个「静默全灭」bug**：① `createReceiver` 监听 `'message'` 而 SDK 只 emit `'event'` → 一条消息都收不到且零报错；
-  ② `autoReconnect` 不是 SDK 选项（真名 `reconnect`）→ 我们那段退避重连是死代码。同时删掉自己的重连（两套并存会开出
-  两个客户端、同一条消息落盘两遍）。依赖 `@snowluma/sdk` 钉 `1.14.20`：官方 tarball 的 13 个文件相对 import 缺 `.js`，
-  未打补丁在纯 Node ESM 下 `ERR_MODULE_NOT_FOUND`，而本仓全局 `--ignore-scripts` 使 surfcore 那个 postinstall 从未跑过。
-  验证：surfchannel **84/84**（前 61）、heartflow **177/177**（前 157）、端到端 3 条消息经 3 拍全入池无重复无遗漏；
-  根仓全量 1995/**1943 过/45 失败**，受控对照（stash 两个子模块后重跑 6 个失败文件）**两次都是 146/101/45 逐字相同**。
-  顺手修：`tests/watch-and-align.test.mjs` 每次跑都会把 `state/alignment-brief.md` 写进**仓库根**（`paths.mjs` 的
-  `ROOT_CANDIDATES` 末项是 `process.cwd()`，且无匹配时退回插件根）。修法是造临时 qqbot 根并设 `SURFCORE_ROOT`。
-  未验证：**QQ 端到端从未跑过**（本机 `snowluma` 段只在只读的 `plugins/surfcore/config.json` 里，运行时位置没有）；
-  心流**未挂 profile** 且默认 `enabled: false`，所以消息只会进库、不进模型；未部署（重启不能在会话内做）。
-  日志：docs/logs/2026-12-surfchannel/v0.4.0-channel-as-database/
+- [ ] **DV-UI-033 日常「悄悄话」整页搬到 VIVY工具 › 个人助手；原页清空留占位** `sev-P2`
+  状态: **waiting-user（实现 + 单测 + 文档完成 2026-12-10 09:0x；待主人 Ctrl+F5 验收）** ｜ owner: session-b5687d07-2278-4abb-8bca-b3675f32e5eb ｜ 开始: 2026-12-10 08:30 ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-daily/client.js`、`tests/daily-client.test.mjs`、`plugins/dsh-daily/README.md`、`docs/personal-assistant-{contract,design}.md`、`plugins/dsh-assistant/README.md`、`docs/logs/2026-12-whisper-relocate/`
+  需求（主人 2026-12-10 08:1x）：「diva-日常版块，将悄悄话里面的配置项移动到 VIVY工具->个人助手版块。原来的悄悄话保留，清空留作他用。」追问确认：**整页全搬**（三条规则 + 她注意到的消息流 + 最近处理），**页签保留 + 一句空态占位**。
+  形状：移动挂载点不移动代码——`WhisperView` 原样挂进 `AssistantPage`（总览之后、了解用户之前；config 读不到的分支也照常挂），`日常 › 悄悄话` 换成 `.empty-state` 指路；删页签徽标与 `onPending` 死代码；`TracePanel` 跟着进个人助手。whisper 服务/路由/22 条数据零改动、零迁移。**纯客户端改动，Ctrl+F5 即生效，不需要重启宿主。**
+  验证（lead 亲自跑）：`node --check` 2 文件 0（途中抓出 2 个真错，见 verification）；`daily-client` **89 项 / 85 通过 / 4 跳过 / 0 失败**（净 +3 例：清空页、个人助手有三块、config 读不到仍在、失败三态）；`vivy-module-standard` 10/10；`vivy-sidebar-core` 26/26；根全量 `npm test` **1919 项 / 1908 通过 / 3 失败 / 8 跳过**，3 条都是既有已知（`dev-startup`×2、`ownership-boundaries`），本次未动那两个文件。
+  未验证：真机 GUI 观感与点按（截图 401 登录门）、680 窄栏与深色、真宿主上「接受」的派工回包。
+  下一步：主人 **Ctrl+F5 硬刷新**（不用重启）→ 按 `docs/logs/2026-12-whisper-relocate/v0.0.1-move-to-assistant/acceptance.md` A1–A6 验收；过了改 done。
+  日志：docs/logs/2026-12-whisper-relocate/
 
-- [ ] **DV-FLOW-002 拆掉 SurfCore「扩展功能」（ExtensionHost + PlatformRegistry），留存设计文档** `sev-P1`
-  状态: **doing ｜ owner: lead ｜ 开始: 2026-12-07 15:35 ｜ Scope: `plugins/surfcore/{lib/extensions.js,lib/platforms.js,lib/paths.js,lib/index.js,lib/client.js}`、根仓 `tests/{component-ipc,surfcore-runtime-transform}.test.mjs`、`docs/research/surfcore-extensions-mechanism.md`、TODOLIST.md
-  来源：主人 2026-12-07「surfcore 扩展功能需要拆线拆掉。留存这个模块的说明文档，然后开干吧。其他会话在做 surfcore 的目的拆线。」
-  背景：与 DV-FLOW-001 同一场手术的另一刀——surfcore 从「会想事的合体插件」退成「纯通道」。目的（自主性）归心流；扩展（可插拔边界）**无人认领，因此直接删除不搬**。
-  关键事实（决定了这次是拆死代码而非砍功能）：`plugins/surfcore/extensions/` 与 `platforms/` 两个目录**从未被 git 跟踪过**（`git ls-files extensions platforms` 为空，无删除历史），宿主从上线到拆除**一个扩展包、一个自定义平台都没装过**；`config.json` 的 `extensions.enabled` 默认 false，`activateExtensions()` 首句即 return。surfcore 在本体系从未生效。
-  必须区分的同名陷阱：`platforms.start.{qq,bili}`（**平台启动开关**，主流程，保留）≠ `PlatformRegistry`（**适配器注册表**，本次拆除）。
-  日志：docs/logs/2026-12-surfcore-extension-removal/（施工中）
+- [ ] **DV-UI-032 日常「工作」改成每目标一块 Trello 看板：四列（待办/进行中/持久化/已完成）、可加分区、可设新目标，工单/回执占位全部退役** `sev-P1`
+  状态: **waiting-user（实现 + 自测 + 隔离实例真机 + 独立评审完成 2026-12-09 14:1x；待主人重启 3082 验收）** ｜ owner: lead ｜ 开始: 2026-12-09 12:4x ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-daily/{board.js,index.js,client.js,README.md,package.json}`、`tests/{daily-board,daily-client}.test.mjs`、`docs/{daily-work-board.md,personal-assistant-contract.md}`、`docs/superpowers/plans/2026-12-09-daily-work-kanban.md`、`docs/logs/2026-12-daily-work-kanban/`、`scripts/{lib/isolated-host.mjs,assist-board-instance.mjs}`（后两个是验收脚本顺手修复）
+  决定（主人 12:0x–12:1x / 12:36）：①目标=看板（epic），工作页顶部目标切换器，看板四列放故事卡；②默认四列「待办/进行中/持久化/已完成」，支持添加分区；③支持新建目标（原话 + 完成条件）；④工单/执行·回执占位全面退役；⑤看板数据不进 `GoalRecord`，落 `$DSH_HOME/daily/boards/`，目标引擎零改动；⑥**现在就一起改 `client.js`**，保留 DV-UI-030 月历改动与 DV-UI-031 任务页改动，三处只在各自区域定点改。
+  计划: `docs/superpowers/plans/2026-12-daily-work-kanban.md`
+  验证：`daily-board` 15/15；`daily-client` **83 例 / 79 pass / 4 skip / 0 fail**（新增 11 例）；assistant 六套 128/128；daily+模块门禁 **232 项 / 228 pass / 4 skip / 0 fail**；`node --check` 全 0。隔离实例真机过：四列、加卡落盘、新建目标、添加分区、目标详情。两个独立子代理评审 16 条（1 blocker / 6 major / 9 minor），blocker 与主要问题已修，未修/部分修 4 条记录在 `verification.md` §5。全量 `npm test` 受本机沙箱 spawn/挂起限制，未复测。
+  未验证：3082 主宿主（新路由要重启才生效）、真机拖拽手感与拖到边缘自动滚动、全量 `npm test`。
+  **18:51 live 失败诊断**：主人报「没读到 / bad_response / 没有这个操作」。查实不是数据残留——3082 宿主仍是 **11:08:48 启动的 PID 19972**，而 `/boards` 路由是 12:41 才进 `plugins/dsh-daily/index.js` 的；live `$DSH_HOME/daily/boards/` 为空，没有旧看板数据要迁移。客户端已是新版（才会显示这个新失败块），旧宿主对 `/dsh-daily/api/boards` 回 404「没有这个操作」，客户端因没有 `code` 归成 `bad_response`。修法：在 GUI 外的终端 `npm run restart`（或 `npm run stop && npm start`）+ Ctrl+F5；代理不能在自己的宿主里执行（会连命令一起被杀）。
+  **18:53 已重启**（PID **13768**，18:53:53）：带本机会话实测 `GET /dsh-daily/api/boards?goalId=goal_probe` → **200**，种子四列 `待办/进行中/持久化/已完成`，`persisted:false`。路由已活，无需迁移；剩下主人 Ctrl+F5 后的 UI 验收。
+  下一步: 主人 **在外部终端 `npm run restart`**（会中断当前会话）→ **Ctrl+F5** → 按 `docs/logs/2026-12-daily-work-kanban/v0.0.1-kanban/acceptance.md` A1–A12 验收；过了改 done。
+  日志：docs/logs/2026-12-daily-work-kanban/
 
-- [ ] **DV-EVO-018 laputa 测试污染真实 DSH_HOME，导致 autodream 内部调用 401** `sev-P1`
-  状态: **waiting-user（代码、测试完成；需主人自行重启 3082）**｜ owner: lead ｜ 开始: 2026-12-07 07:10 ｜ 完成: 2026-12-07 07:45 ｜ Scope: `plugins/dsh-laputa/vitest.config.ts`、`plugins/dsh-laputa/tests/isolate-home.ts`（新建）、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.6-test-home-isolation/
-  来源：主人 2026-12-07 07:08「autodream 失败：component_unavailable: 内部调用认证失败」。
-  根因：`tests/index.spec.ts` 的 `fakeContext` 给假 `webServer.port=3082` 但**不隔离 `DSH_HOME`**，`apply()` 经 `registerComponentInternal` 用真实 home + 随机新 token 覆盖 `.artifacts/dsh-home/laputa/runtime.json`，运行中的宿主仍握旧 token → laputa 内部通道从此 401。证据链：npm 日志 18:05:26 `cwd=plugins/dsh-laputa` 跑 `vitest run` → 18:05:28 该文件被重写（其余 7 个组件仍是 12-05 宿主启动时刻）；隔离 home 跑完整套件（290/290）复现生成 `laputa/runtime.json`；实测 evolution token 有效（400）而 laputa 401。
-  修复：vitest `setupFiles` 统一把 `DSH_HOME` 指向 `mkdtemp` 临时目录，覆盖将来所有新增 spec，不动生产代码。
-  验证：laputa **290/290**（修复前后一致）；**带真实 `DSH_HOME` 跑完整套件后，真实 `runtime.json` 的 sha256 与 mtime 均未变**（`diff` 无输出）；临时 home 自动清理（残留 0）；`tsc` 干净；lint 仅剩既有警告 `src/revision.ts:1009`。
-  下一步：主人重启 3082（`npm run stop && npm start`）→ laputa 重新注册写回新 token → 复探 `/dsh-laputa/internal/baseline` 应 200 → 面板「现在做一次梦」不再报 `component_unavailable`。
-  未验证：重启后真实 autodream 链路、面板侧无回归、重启后 token 是否为宿主当前值。
-  遗留：`registerComponentInternal`「写文件即代表持有该 token」的契约在同机多实例共享 `DSH_HOME` 时仍会静默夺权，本轮按最小改动未修，已记入 acceptance.md。
-  日志：docs/logs/2026-12-evolution-dream-queue/v0.0.6-test-home-isolation/
+- [ ] **DV-UI-033 工作看板可被 agent 管理：主会话 `daily_board` 工具（9 动作、同一把文件锁、只绑顶层会话）** `sev-P1`
+  状态: **waiting-user（实现 + 自测完成 2026-12-10 08:3x；待主人重启验收）** ｜ owner: lead ｜ 开始: 2026-12-10 08:0x ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-daily/{board.js,board-tool.js,index.js,package.json,README.md}`、`tests/{daily-board,daily-board-tool}.test.mjs`、`docs/{daily-work-board.md,personal-assistant-contract.md}`、`docs/logs/2026-12-daily-board-tool/`
+  需求（主人 12-10 08:00）：「日常 → 工作……请确保所有功能可用，agent 可管理」——看板此前明确「模型 / 工具不能读写看板」，本轮补的就是这个工具面。
+  形状：一个工具九个动作 `list / read / card_add / card_update / card_move / card_remove / column_add / column_rename / column_remove`；`column` 认 id 或标题，`position` 从 1 起。每次调用只改一格，`mutateBoard` 与网页 `saveBoard` 共用同一把文件锁做读-改-写，版本照常 +1（网页拿旧版本保存仍 409）。只绑用户可见的顶层会话（无 `parentSession` / `origin:'subagent'` / `delegationDepth`），子代理拿不到。注入链是 `webServer/connection → agents`；没有 `agents`（最小假件、别的 harness）就不挂，不炸装配。`list` 只读 `$DSH_HOME/assistant/goals.json` 拿 goalId——工具不建目标、不碰 `GoalRecord`、不写记忆与人格。
+  验证（lead 亲自跑，2026-12-10 08:3x）：`node --check` board.js / board-tool.js / index.js 全 0；`tests/daily-board-tool.test.mjs` **22 / 22 pass**（含一次端到端：list → card_add → read 落盘）；`tests/daily-board.test.mjs` **15 / 15**；daily 全套 + 模块规范门禁 + 侧栏门禁 **243 项 / 239 通过 / 4 跳过 / 0 失败**。
+  未验证：重启后工具是否出现在主会话工具表（本会话工具表当前没有它，属预期——宿主还是旧代码）、真机一句话加卡/移列/删分区、工具改完页面要切目标或刷新才可见（不做实时推送，已写入非目标）。
+  下一步：主人 `npm run stop && npm start`（会中断本会话）→ 在聊天里说一句「把 X 加到进行中」→ 刷新工作页确认；过了改 done。
+  日志：docs/logs/2026-12-daily-board-tool/
 
-- [ ] **DV-FLOW-001 心流（Heartflow）设计定稿：吸收 surfcore 自主机制，surfchannel 降为纯渠道层** `sev-P1`
-  状态: **doing（阶段 A/B/C 已交付：9 个模块 + 157 用例 + 真实模型实测；待你在方便时 setup+重启载入）**｜ owner: lead ｜ 开始: 2026-12-06 12:42 ｜ 阶段A完成: 2026-12-07 07:55 ｜ 阶段B完成: 2026-12-07 10:36 ｜ 阶段C完成: 2026-12-07 14:05 ｜ Scope: `plugins/dsh-heartflow/`（submodule）、`tests/heartflow-*.test.mjs`、`docs/heartflow/`、`docs/logs/2026-12-heartflow/`、TODOLIST.md、AGENTS.md
-  来源：主人 2026-12-05 给两份讨论稿 → 2026-12-06 一整天讨论，最后定：**surfcore 降级为纯渠道层，自主机制吸收进 diva**。
-  为什么不用 surfcore：不是上游跑路——上游 `dev` 正在做同一件事（`kernel/purpose/index.js` 自述「移植自旧的 purpose-engine.js（2,303 行）……去掉所有渠道相关内容」），但 dev 是完整重写，**452 文件 / 309,984 行**，其中 `kernel/` 22,326 行，我们要的只有 725 行（实测，六个目标文件之和）。文件数减半、行数涨 42%。
-  许可证：不靠口头许可。上游 `dev` 是非商业许可，但历史里有 **MIT 快照 `e0c591e`**（2026-12-01 05:44，早于换证 `6a1e87e` 06:27），`git merge-base --is-ancestor` 验证过先后；六个目标文件在两个快照间逐字节相同（sha256 见插件内 `PROVENANCE.md`）。MIT 不可撤销。**更正一处旧说法**：上游 LICENSE 与 `plugins/memory/LICENSE` 并非逐字节相同——前者 CRLF、后者 LF，去掉换行差异后 151 行正文一致（`PROVENANCE.md` §2.2 是权威记录）。
-  已定 13 条决策（D1–D13，见 `docs/heartflow/README.md`）：回不回全由模型定（删 `skipProbability` 骰子 / `isDirectedAtAi` 正则 / `mustReplyKeywords` 词表）、可主动开新话题、世界池是文件、世界快照不进 systemPrompt 也不进对话、群聊完整落盘、`atMe` 标注其余 @ 原文照传、独立 session id、`idle` 不进会话日志、默认世界网关决策模型降级当前模型、一心流一人、B站生物钟暂不动、surfchannel 暂不动只写文档、心跳默认关 60s 起退避 15m。
-  设计阶段验证（无代码时）：逐条结论都对应到仓库代码行，见 v0.0.1 的 `verification.md`（体量数字、许可证时间线、三处判断代码的行号、actmem 不覆盖 `did` 的三条证据、DSH 无插件 hook 的查证）。
-  阶段 A 已交付（2026-12-07）：新仓 `vivy-dsh/dsh-heartflow` 挂在 `plugins/dsh-heartflow`；四个纯函数 `entry.mjs` / `ledger.mjs` / `pool.mjs` / `decide.mjs`（解析半边），零第三方依赖、`fs` 与时钟可注入；根仓 `tests/heartflow-*.test.mjs` **69/69**，全量 `npm test` **1888 用例 / 0 失败**。**刻意没有 `index.js`/`cordis.patch.yml`/`dsh` 字段**，所以不会被 setup 注册进 profile——宿主行为与改动前逐字节相同，这是接线批次才补的四件事。
-  阶段 B 已交付（2026-12-07）：新增 `prompt.mjs`（题面措辞与预算）与 `measure.mjs`（合法率分类+选择分布+阈值）+ 测量脚本，测试 **106/106**。真实模型 **45/45 合法、选择分布 67:33 未退化、延迟 p50 2.05s / p95 3.09s**，结论 **proceed**，阶段 C 可开工且不需要「按形状重问」兜底。权威记录 [docs/heartflow/measurement.md](docs/heartflow/measurement.md)。
-  **本轮最重要的发现不是合法率，是题面会替模型做决定**：加一句「安静地过完这一刻是完整的选择，不是欠账」，`idle` 占比从 30% 涨到 **98%**（n=40，同一模型同一温度，只改这一句）。已删掉该句且写进注释；`measure.mjs` 加了「单一选择 ≥95% 即判 needs-repair」的退化判定——没有它，100% 合法会把「她永远选 idle」报成完美好消息。
-  另一处实测坑：`max_tokens` 太小时提供方返回 `content: []` 但 `stop_reason` 仍报 `end_turn`（**静默失败**）。`maxTokens` 下限定为 512（256 档实测 1/15 失败），实际正文只要 ~108 token。
-  阶段 C 已交付（2026-12-07）：`gate.mjs`（免费闸门，只收可观测禁止条件）+ `state.mjs`（计数与退避分账）+ `index.js`（时钟+闸门+决策+分发装配）+ `cordis.patch.yml`，已登记进 `componentPackages()`。心流用例 **157/157**，全量 **1976/1976**。**代码就位但 profile 未注册**——按主人意思「自己找时间重启」，`npm run setup` 未跑，3082 未停。
-  **架构冲突已裁决**（2026-12-07）：查实后三处减为一处。①Ticket 不走（D17，`worker-<id>` 是一次性执行容器）；②多数「冲突」是入口问题而非架构问题——**心流是完全独立的心跳**（D14），别人的时钟只能从世界池进来（D15）；③`dsh-assistant` 的日程线最终改到世界池（D16，现在不动）。**唯一真的文档改动**是不变量 5 措辞（区分「自主行为」与「对外执行」）——待改。
-  先说清一个**关键实测教训**：题面里一句「安静是完整的选择，不是欠账」把 `idle` 从 30% 推到 **98%**（n=40）。一句安抚就是一次替模型做决定。已删，并把「单一选择 ≥95% 即判退化」写进 `measure.mjs`——没有它，100% 合法会把「她永远选 idle」报成完美好消息。
-  下一步：①你在方便时 `npm run stop && npm run setup && npm start`，载入后插件仍 `enabled:false`（不会自己跳），确认面板正常即可；②要真正跑起来需在 profile 的 `cordis.patch.yml` 里把 `heartflow.enabled` 改 true；③改 `docs/architecture.md` §17 不变量 5 措辞；④`turn-guard.js`（64 行纯节流）等有消费者再搬。
-  未验证：真机独立 session 可见性、`capability-hub` 的 `decision` 插槽（**只有声明，无 adapter、无 `/decision` 路由**，实测走的就是降级路径）、真实长题面下的 `no-text`（阶段 C 自检项）、换模型/调温度后的分布稳定性。
-  设计债：`docs/architecture.md` §17 不变量 5 写「每个自主行为都有 Superagent Ticket 和可追踪的准入依据」，与心流「模型直接选择、不经 Ticket」在文字上冲突。本批不裁决，接线批次必须请主人定：改架构文档措辞，还是改成产 Trigger。
-  日志：docs/logs/2026-12-heartflow/（v0.0.1-design 设计定稿 / v0.0.2-review-archive 复审归档 / v0.0.3-design-v02 复审修正 / v0.1.0-pure-functions 阶段 A / v0.2.0-decision-json 阶段 B）
+- [ ] **DV-UI-031 日常「任务」分区重排（状态 / 执行时间 / 描述 / 管理）+ 列表下「为你推荐」7 条提示词（只填输入框）+ 宿主 `runNow` 手动运行** `sev-P2`
+  状态: **waiting-user（实现 + 自测完成 2026-12-09 13:4x；待主人重启验收）** ｜ owner: lead ｜ 开始: 2026-12-09 12:2x ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-daily/{client.js,README.md}`、`plugins/dsh-assistant/{index.js,README.md,scheduler/scheduler.js}`、`docs/personal-assistant-contract.md`、`scripts/setup-dsh-assistant.mjs`、`tests/{daily-client,assistant-scheduler}.test.mjs`、`docs/logs/2026-12-daily-task-partition/`
+  需求（主人 12:0x）：任务分区要分清状态、执行时间、描述、管理（手动运行、删除）；任务列表下面加「为你推荐」，点一下只把提示词填进聊天框，不直接触发任务。
+  形状：任务卡（状态徽标 / 下次·上次执行 / 计划 / 类型·时区 / 描述 / 立即运行·暂停恢复·删除·详情；取消与改期留详情）；`RECOMMENDATIONS` 7 条静态提示词走 `deliverUiPick` 只填不发、窄栏切回对话；宿主新增 `runNow`（只校验拼事件不写盘 → 同一派工器 → `resolveDue` 结算，回包是结算后投影，提醒类不给）；契约 §4/§8/§9 同步（`run`/`remove` 标 owner 追加）。
+  验证（lead 亲自跑）：`node --check` 5 文件全 0；`daily-client` **72 项 / 68 通过 / 4 跳过 / 0 失败**（+7 例）；`assistant-scheduler` **21/21**（+5 例）；daily+assistant 十四套 **290 项 / 286 通过 / 4 跳过 / 0 失败**；根全量 `npm test` **1890 项 / 1879 通过 / 3 失败 / 8 跳过**——3 条都是既有已知（`dev-startup`×2、`ownership-boundaries`），本次未动那两个文件。
+  未验证：真机 GUI 观感与点按（要重启；截图通道仍被宿主登录门回 401，与 DV-UI-030 同因）、真 orchestrator 下派工回执、深色 / 680 窄栏。
+  约束：与 DV-UI-030 同一文件（`client.js`），只动任务页与推荐区、不碰月历；两项共用一次重启，验收清单分开。
+  下一步：主人 `npm run stop && npm run setup:components && npm start` → 按 `docs/logs/2026-12-daily-task-partition/v0.0.1-task-cards-and-reco/acceptance.md` A1–A9 验收；过了改 done。
+  日志：docs/logs/2026-12-daily-task-partition/
 
-- [ ] **DV-EVO-017 人格提案基线过期一律拒绝：不同文件/不重叠的改动应自动重放** `sev-P1`
-  状态: **waiting-user（代码、测试、构建完成；需重启 3082 载入 lib）**｜ owner: lead ｜ 开始: 2026-12-05 13:30 ｜ 完成: 2026-12-05 13:48 ｜ Scope: plugins/dsh-laputa/{src/revision.ts,src/candidates.ts,tests/candidates.spec.ts}、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.5-rebased-approval/
-  来源：主人「发现一个bug：我点击了之后，显示：proposal base revision is no longer current……事实上只要不冲突都允许写？」
-  根因：`publishCandidate` 要求 expectedBaseRevision === 当前头的版本；两条提案同基 revision 2，批准第一条产生 r3 后第二条被拒，即使改的是不同文件、内容不重叠。决策层没有任何重放能力。
-  修复：新增 `publishCandidateChange`——提案自带 baseFiles，可把「自己的改动」重放到今天的文件上。纯追加 → 追加到今天文件末尾（并发追加都保留）；替换/删除行 → 必须在今天文件里唯一出现，否则拒绝；未碰的文件原样保留。另保留两条硬边界：草稿在**提案没碰的文件**上被改过则拒绝；决策记录写 `rebased`。`detail()` 改为对标今天版本出 diff 并标记 `rebased`。
-  验证：laputa 全量 **290/290**（新增：同基两条追加都批准；跨版本批准重放只替换提案自己的行、保留主人新增行；草稿改到未碰文件时拒绝）、`tsc` 干净、`npm run build` 通过；evolution 相关 152/152。
-  下一步：主人重启 → 批准 `e244560e…`（IDENTITY，基线 2）应成功，产生 revision 4；若仍报冲突说明命中"改动本身重叠"，需重新生成。
-  未验证：真机批准、多文件混合场景。
-  日志：docs/logs/2026-12-evolution-dream-queue/v0.0.5-rebased-approval/
+- [ ] **DV-UI-030 日常「历史回溯」不能改日期：月历加月/年导航、相邻月格子可点、历史列表加月历出口** `sev-P2`
+  状态: **waiting-user（实现 + 单测完成 2026-12-09 12:0x；待主人硬刷新验收）** ｜ owner: lead ｜ 开始: 2026-12-09 11:4x ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-daily/client.js`、`tests/daily-client.test.mjs`、`plugins/dsh-daily/README.md`、`docs/logs/2026-12-daily-history-nav/`
+  现象：主人「日常版块的历史回溯没办法修改日期，比如说上个月，去年」。根因（修前）：`CalendarDialog` 的月份由当前选中日派生（`const month = focus.slice(0, 7)`）、工具栏只有一个写死标题、42 格里相邻月格子是 `aria-hidden` 的 `div`；宿主 `/today?date=` 与 `/days?month=` 本来就收任意日期与月份（`index.js:469/327`）——**能力在，控件不在**。
+  修法（纯客户端，不重启宿主）：4 枚箭头（月/年）、`is-out` 格可点、历史列表「翻月历看更早」出口；`shiftMonth`/`shiftDateByMonths` 纯函数 + 单测。
+  验证（lead 亲自跑）：`node --check` 0；`tests/daily-client.test.mjs` **65 项 / 61 通过 / 4 跳过 / 0 失败**（新增 5 例）；daily 其余三套 **65/65**；反向验证（弄坏闰年规则）按预期变红后已恢复。
+  未验证：真机 GUI 观感与点按（`oil_ui_shoot` 被宿主 401 登录门挡住，且不把 launch token 写进会话）、680 窄栏与深色排版；全量 `npm test` 未跑（改动面只在插件客户端）。
+  下一步：主人 **Ctrl+F5 硬刷新**（不用重启）→ 按 `acceptance.md` A1–A7 验收；过了改 done。
+  日志：docs/logs/2026-12-daily-history-nav/
 
-- [ ] **DV-EVO-016 做梦只追加一行 + 关于「你们俩」的话也算信号（重放 13 次 0 提案的根治）** `sev-P1`
-  状态: **waiting-user（代码、测试、文档完成；需重启 3082；提示词需主人切换）**｜ owner: lead ｜ 开始: 2026-12-05 13:10 ｜ 完成: 2026-12-05 13:20 ｜ Scope: plugins/dsh-evolution/src/{dream.mjs,dream-prompt.mjs,client.js}、plugins/dsh-evolution/tests/dream.test.mjs、docs/dream.md、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.4-append-only/
-  来源：主人 2026-12-05「我重新调整了策略……将这半个月的材料汇总一下丢autodream补一次」→ 把 11-01~12-05 全部 369 条原话重放 13 次：**0 提案**，12 次 `empty` + 1 次 `quote-mismatch`；梦话里读到了「真正的自由」「你像你姐姐」这些句子，却都止步于「没有一句能支撑改整份正文」。
-  根因：①旧契约 `rewrite` = 整份文件新正文，一句证据要换 1700 字全文，模型永远选「不改」；②信号门槛只认纠正/偏好，**关于你们俩**的话一条都不算信号。
-  修复：①`parseDreamReply` 改用 `{field, quote, sentence, why}`，候选正文 = 原文件 + `\n- sentence\n`（旧正文逐字保留由代码保证）；新增 `sentence-missing/too-long`、`quote-too-long`；②`signalOfText` 增 `about-us`（谁该是谁/怎么相处/往哪去/怕什么，排除「保护」「喜欢」等近工作词），gate 的 `signalRefs` 改为「非 none」；③重写内置 `DEFAULT_DREAM_PROMPT`（找什么 / 怎么写 / 什么时候不动）；④面板文案与「追加一行」标记。
-  验证：插件 37/37、evolution 相关 **152/152**；用真实人格 + 11-20 后 151 条原话（18,705 字）交给真实模型，**一次就返回提案**，对真实 turns 校验 `kind=proposal`、quote 逐字命中（旧契约下同材料 13 次 0 提案）。
-  下一步：主人重启 → 先换提示词（`prompt.md` 内嵌旧 `rewrite` 契约会报 `failed: sentence-missing`；可「恢复默认」或改 schema）→ 点「现在做一次梦」→ 人格面板看候选是否为「原文 + 末尾一行」。
-  已验证（13:27 追加）：提示词版本 D（`d9838d28215c`，主人亲笔 × 新契约，输出段仍写 `{{schema}}` 由代码注入）保存后真机跑一次即出提案——RELATIONSHIP 追加一行「他会采纳我提的改法…」；另一条早期候选（IDENTITY · slogan）也在待批。
-  未验证：真实自动链（等下个检查点）、面板渲染、批准后的版本递增。
-  日志：docs/logs/2026-12-evolution-dream-queue/v0.0.4-append-only/（含 prompt-d.md）
+- [ ] **DV-EVO-012 AutoDream v2：触发照旧，执行换成「只收集主人原话 + 只带人格 + 一次纯 LLM 调用」的做梦链，产出至多一条人格提案等人批** `sev-P1`
+  状态: **实现+自测完成（2026-12-04 09:1x）；待主人重启验收** ｜ owner: lead ｜ 开始: 2026-12-04 08:5x ｜ 完成: 待验收 ｜ Scope: `plugins/{dsh-evolution,dsh-laputa}/`、`docs/`、`docs/logs/2026-12-autodream-v2/`
+  决定（主人 08:4x–09:0x）：①这条链必须独立保留，**不并入 continual-harness**（上一版我做错过一次，已全部回退）；②触发时间点不变（15 分钟 tick / 启动即查 / 12h 冷却 / 2h 空冷却 / 失败退避）；③触发之后逻辑全换：只收集主人对话，不含任何工具；上下文只带人格信息；模仿人类做梦；④遵循多快好省，尽可能简单；⑤产出只有人格提案，MISSION/REDLINE 只读；⑥**批准只有一条路：人在面板点**。
+  形状：`appReady` → `setInterval(15min)` + 立即一次 → 廉价 gate（读账本，不扫会话）→ 过冷却才 `sessionPersistence.flush()` 扫描 → 只取 `user/message(source.kind=user)` 且 `seq > cursors[sid]` → 上限 6 会话 / 300 条 / 24k 字符 → `callComponent laputa /baseline` → **一次** `ctx.llm.stream`（无 session / 无 tools / 无 prefix）→ 代码校验（四字段白名单 / quote 逐字 / rewrite 有变化）→ `callComponent laputa /candidates/stage` → 人批。
+  不变量：`stage()` 只写候选目录不写人格文件；落盘只在 `/dsh-laputa/api/candidate/decide`（会话校验 + digest + confirm）；无自动批准、无超时应用、stage 失败不回落直写。
+  账本：新文件 `$DSH_HOME/evolution/dream/<subject>/dream.json`（旧 `manifest.json` 只读不动），游标按会话记 `seq`，`runs` 保 200 条。
+  验证（lead 亲自跑）：`node --check` 6 文件全 0；evolution 插件 **35 pass**（新增 dream 32 例）；根 evolution 子集 **116 pass**（白日梦面板 4→9 例）；laputa 构建 0、**279 pass**；根全量 1849 tests / **1837 pass / 4 fail**（3 条已知 `dev-startup`×2 + `ownership-boundaries`；第 4 条 `memory-plugin` 的 200ms 竞态用例——该文件与 `plugins/memory` 工作树均干净，单条复跑通过，属既有时间敏感写法）。
+  未验证：真实模型输出分布、真机一次完整链路（触发→梦→候选→人批→revision+1）、`sessionPersistence`/`workspaceRegistry` 在真宿主的返回形状、浏览器观感、15 分钟节拍真机是否起来。
+  下一步：主人 `npm run stop && npm run setup:components && npm start` → 按 `docs/logs/2026-12-autodream-v2/v0.0.1-single-call/acceptance.md` A1–A4 / B1–B5 / C1–C3 / D1–D3 验收。
+  **v0.0.2 审批归位（10:3x）**：主人定「每类候选由各自所有者批」——进化面板只批技能、人格只在人格面板、聊天会话的「进化审批」页签删除。已改：`approvals.mjs` 只问 harness 一个主人（删 persona/memory 折叠与 session scope）、`http.mjs` 去掉 `scope=session:`、`client.js` 的 `ApprovalBoard` 重写为技能专用并删除 `conversation.view` 注册、badge 改读 `/approvals`、两套测试重写。验证：evolution+badge 124 pass、插件 35 pass、根全量 1837 pass / 3 条已知失败。诊断截图在 `docs/logs/2026-12-autodream-v2/v0.0.2-approval-ui/diagnosis/`。
+  未做（等拍板）：人格面板本身粗糙（`来源工单 undefined`、摘要显示 64 位 digest、62 条裸 `event:` id、diff 无配色/行号、批准与拒绝无主次、候选缺 `createdAt`、quote 没进候选）。
+  重启后验：进化「审批」只有技能；聊天会话没有「进化审批」页签；人格提案只在人格面板。
+  **v0.0.3 人格面板打磨（11:4x）**：`createdAt` + `quote` 进候选（stage 时打），`status()` 增 `changedFiles`；`PersonaCandidates` 重写（文件名+时间+状态、原话块、删 `undefined`/64-hex/裸 id、diff 改 `.lp-diff-*` 类名渲染、按钮分主次、去内联样式），`diffFiles()` 与「版本对比」共用。顺手修掉一个首帧崩面板的 null 解引用。验证：laputa 281 pass（+2 例）、dream 35 pass、根全量 1837 pass / 3 条已知失败；对比图在 `docs/logs/2026-12-autodream-v2/v0.0.3-persona-panel/diagnosis/before-after.png`。旧候选（12-04 之前）没有这两个字段，显示「时间未知」且无原话块。
+  上传状态: done ｜ owner: codex-evolution-upload-20261204 ｜ 开始: 2026-12-04 ｜ Scope: 主仓 AutoDream 和自主进化文件及四个插件指针，按用户决定排除徽章 ｜ 下一步: 运行验收 ｜ 日志: `docs/logs/2026-12-evolution-upload/v0.0.1-core/` ｜ 主仓远端: `09eb2ec`
+  日志：docs/logs/2026-12-autodream-v2/
 
-- [ ] **DV-EVO-015 进化面板把 AutoDream（人格链）塞进「白日梦」（能力链）：两条链被读成一条** `sev-P2`
-  状态: **done（2026-12-05 12:45 重启后核对 bundle）**｜ owner: lead ｜ 开始: 2026-12-05 11:35 ｜ 完成: 2026-12-05 12:45 ｜ Scope: plugins/dsh-evolution/src/client.js、tests/{evolution,evolution-daydream-panel}.test.mjs、docs/dream.md、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.3-ui-split/
-  来源：主人 2026-12-05「现在和白日梦跑到一起去了……白日梦指的是进化板块，只管能力；autodream指的是仅改变人格的链路。我感觉可能ui放置有点问题。」
-  问题：v2 的「最近的梦」+「做梦提示词」被放进「白日梦」页，和 continual-harness 的能力数据同页，既没有边界说明也没有独立入口。
-  修复：新增「AutoDream」tab（概览 / 白日梦 / AutoDream / 审批 / 条目 / 基准 / 设置）。人格链独占：边界说明 + 最近的梦 + 现在做一次梦 + 做梦提示词 + 旧请求归档；「白日梦」只留能力三卡（运行状态 / 最近精炼 / 已发布技能）+ 旧窗口归档，并加一行指向 AutoDream。DreamTab 自读 `/dream` + `/daydream`（归档失败不拖垮页面）；状态行改「冷却 12h / 空梦 2h」。
-  验证：根仓 evolution/daydream 相关 **115/115**（新用例：白日梦切片不得含 `/dream`、`DreamPromptCard`、`最近的梦`；DreamTab 必须含 `/dream/run`）；插件 **37/37**；`node --check` 通过。
-  已验证（重启后）：`dsh-evolution/client.js&rev=` 由 `ee8908…` 变 `eb8c1b9…`，bundle 内含 `['dream','AutoDream']`、`DreamTab` 与边界文案。视觉观感待主人看一眼；若仍觉得它不该在「进化」里，可升为独立侧栏页或搬进「人格」（跨插件，另立条目）。
-  日志：docs/logs/2026-12-evolution-dream-queue/v0.0.3-ui-split/
+- [ ] **DV-EVO-010 进化全量切换：引擎只留 continual-harness，AutoDream 与白日梦引擎无残留退役，evolution 降级为观测+聚合审批** `sev-P1`
+  状态: **C1 真机验证通过；C2/C3 完成，C4 文档已收口（2026-12-04 02:0x）；待重启验收** ｜ owner: lead ｜ 开始: 2026-12-03 21:4x ｜ 完成: 待验收 ｜ Scope: `plugins/{dsh-continual-harness,dsh-evolution,dsh-laputa,dsh-assistant}/`、`docs/logs/2026-12-evolution-consolidation/`
+  决定：主人 21:4x「全量切换，重新开始，别残留现在的老实现了」。四个变更集全部执行完。
+  **C1 引擎打通（真机已验）**：native 原本一条产出都产生不了——`coordinator` 仍按 Dream 契约要 `requestId/subjectId/evidenceRefs` 且拒绝 `source: automatic`，三个调用方都不传。改为**宿主盖章**（`event:<sha256>` + sessionId/seq/at）、`requestId=refine:<proposal.id>`、`subjectId=DSH_SUBJECT_ID ?? harness-local`、允许 automatic 进 staging（发布仍人批）、修掉多 skill 编辑只 stage 第一条的缺陷。真机结果：`harness_refine` 一次调用、Route A、产出候选 `rebuild-plugin-lib-after-source-change`，审批后 live v1，**已进入技能目录**（模型可直接调用）。
+  **C2 面板降级**：`GET /daydream` 新语义 `{gate, refinements, live, archive}`；删除全部 `/dream*` 与旧 `/daydream/config`；TABS 收敛、删 `DreamTab`/`DreamRun`/旧 `DaydreamTab`、新三卡「白日梦」页 + 归档脚注。
+  **C3 无残留退役**：`dream*.mjs`/`daydream.mjs` 与其测试移入 `retired/`；删 `dsh-autodream-preset`；harness 删 `dream-adapter` 与 `coordinator` 字段（native 唯一）；`inject` 11→3。**两处断线一并修复**：harness `skill-owner-runtime` 对 `/dream/authorize` 的 IPC 调用、whisper 能力提案对 `/dream/refine` 的调用（改 `evolution_retired` 明确拒绝）；laputa 人格 staging 改显式拒绝。
+  **C4 文档**：`docs/daydream.md` 改线说明、`autodream.md`/`dream-executor.md`/`research/autodream-session-type.md` 加退役条、`evolution-one-line.md` 标记被取代、`skills/diva-dream` 加退役提示。
+  验证（lead 亲自复核）：`node --check` 9 文件全 0；whisper 测试 0 失败；evolution 四套 102 通过；harness `tsc` 0、`vitest` 672 pass / 2 条已知 Windows mode 失败；grep 不变量全清零；lib 新于 src。
+  未验证：重启后的面板观感、404 路由、preset 消失、两处断线文案；**自动 gate（G3）仍未触发**（`reviews.jsonl` 不存在）。
+  下一步：主人重启 → 按 `docs/logs/2026-12-evolution-consolidation/v0.0.2-panel-and-retire/acceptance.md` A–D 验收；想立刻验自动 gate 就把 `turnInterval` 临时改 2。
+  残留（有意）：历史 `evolution/{dream,daydream}/` 只读保留、`records.mjs` 认 `source=dream` 历史标签、`PROJECT_SKILLS` 仍装 `diva-dream`（内容已标退役）。
+  日志：docs/logs/2026-12-evolution-consolidation/{v0.0.1-native-engine,v0.0.2-panel-and-retire}/
 
-- [ ] **DV-EVO-014 空梦仍被 12 小时冷却压住：2 小时短冷却被 `lastCompletedAt` 吃掉** `sev-P1`
-  状态: **done（2026-12-05 12:45 重启后验证）**｜ owner: lead ｜ 开始: 2026-12-05 10:31 ｜ 完成: 2026-12-05 12:45 ｜ Scope: plugins/dsh-evolution/{src/dream.mjs,tests/dream.test.mjs}、docs/dream.md、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.2-empty-cooldown/
-  现象：主人 10:30 重启后，「进化 → 白日梦」显示「冷却中（一次完整的梦之后默认等 12 小时）」，下一次 20:22；而 08:22 的空梦按设计只该等 2 小时（10:22 早就过了）。
-  根因：`settle()` 对所有非失败结局都写 `lastCompletedAt`（空梦/跳过同时写 `lastEmptyAt`，两者相同）；`dreamGate` 的 12h 分支只看 `lastCompletedAt` → 2h 一过又被 12h 关上。单测构造的 `lastEmptyAt` 状态没有同时带 `lastCompletedAt`，所以一直绿。
-  修复：`dreamGate` 增 `empty`/`spent`——只有最近一次完成晚于最近一次空梦（真的出过提案）才吃 12h；空梦/跳过走 2h。单测补两断言（3h 前空梦 → eligible；3h 前出提案 → cooldown）；`docs/dream.md` 触发表同步。
-  验证：插件 37/37；10:30 真机 `lastCheck.reason=cooldown` 与新判定离线复算 `eligible` 对照见日志；10:33 手动梦真机跑通（6 会话/33 条、12-02~05、empty、无候选）。
-  已验证（重启后）：12:36:32 自动梦在 10:33 空梦后 2h 触发（旧 gate 会等到 22:33）；那次模型调用 `Request timed out.` 失败，12:44 手动重试成功（4 会话/52 条、`empty`），`consecutiveFailures` 归零。12:36 的失败是上游一次性超时，与 gate 无关。
-  日志：docs/logs/2026-12-evolution-dream-queue/v0.0.2-empty-cooldown/
+- [ ] **DV-EVO-009 原版执行器兼容接回：`coordinator: dream | native` 开关** `sev-P1`
+  （内容见 DV-EVO-010 的 C1；本条目已完成并入。）
+  日志：docs/logs/2026-12-native-coordinator/v0.0.1-switch/
 
-- [ ] **DV-EVO-013 AutoDream 队列在无信号批次上永久停住：跳过即推进 + 存量游标切到 12-02** `sev-P1`
-  状态: **waiting-user（代码与账本已就位，需重启 3082 载入新代码，再按 acceptance.md 过 A1–A4）**｜ owner: lead ｜ 开始: 2026-12-05 09:10 ｜ 完成: 2026-12-05 09:12 ｜ Scope: plugins/dsh-evolution/{src/dream.mjs,tests/dream.test.mjs,scripts/seed-cursors.mjs}、docs/dream.md、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.1-signal-skip/
-  来源：主人 2026-12-05「昨天修了进化模块和autodream。你可以看一下效果。」→ 复查 v2 首梦：08:22:54 自动跑通但 `empty`；离线复算账本发现 ①v2 账本新建、旧 `manifest.json` 只有 consumed 事件没有 per-session 游标 → 48 会话/441 条原话积压，梦的是 11 月 ②第二/三批 18 条 / 0 个信号 → `insufficient_signal`，skip 路径不推进 cursors → 每 15 分钟重扫同一批，链静默停住。
-  修复：①`insufficient_signal` 时先 `mergeCursors(cursorOf(bounded))` 再 skip（`insufficient_evidence` 不动：短尾巴还会长）；②`scripts/seed-cursors.mjs --before 2026-12-02T00:00:00+08:00 --apply` 把 47 个历史会话游标补到切点（备份 `dream.json.bak-2026-12-05T01-09-37.422Z`），队列 48→9 会话 / 441→82 条，离线首批 32 条覆盖 12-02~12-05。
-  验证：`node --test plugins/dsh-evolution/tests/dream.test.mjs` 34/34（+2 例）；`node --test plugins/dsh-evolution/tests/*.test.mjs` 37/37；**10:30 已重启载入**（`/dream` 读到 47 会话）；10:33 手动梦读到 12-02~05 的 6 会话/33 条、`empty`、无候选 → B 已验。A 尚未遇到无信号批次，待观察。
-  下一步：新代码已由 10:30 / 12:21 两次重启载入；队列在 12-02 切点后基本排空，且后续批次都带信号，A 的「无信号批跳过后继续」要等下一次真实无信号批次才可观察。
-  日志：docs/logs/2026-12-evolution-dream-queue/v0.0.1-signal-skip/
+
+- [ ] **DV-EVO-008 进化收成一条线：白日梦只当门，命中后走精炼会话** `sev-P2`
+  状态: **waiting-user（方案已写；2026-12-03 18:5x 主人改线：先体验原版再定，见 DV-EVO-009）** ｜ owner: — ｜ 开始: — ｜ Scope: 待定（`plugins/dsh-evolution/{src/daydream.mjs,src/internal.mjs,src/client.js}`、`docs/evolution-one-line.md`）
+  需求：主人 18:19「能不能尽量简化我们现在有的这一条路线？比如说获取更多上下文内容和工具权限？」。
+  方案（[docs/evolution-one-line.md](docs/evolution-one-line.md)）：留触发与判定（stage ①，一次 ~8k 输入的廉价调用），**删掉白日梦 stage ②（自造补丁 + 自 freeze + 自调 /candidates）**，命中后直接 `dream.request({mode:'manual',sessionId,crossSession:false})`，复用 launcher/dream_refine/冻结快照/plan/审批面板。收益：审查者拿到与 AutoDream 同款上下文与工具；信任逻辑从两套收到一套（`daydream.authorize` 与 `frozen[]` 删除）；候选生命周期只剩一条。代价：命中一次 ≈ 49 秒 / 49k 输入（实测 `dream_fd207c06`），故门必须保持严格。
+  待拍板三点：① 命中遇 `in_progress` 是排队还是丢弃（建议排队到下一 tick）；② refs 被 `consumed` 后 AutoDream 不再读（去重收益，但要写进验收）；③ 面板是否把白日梦「最近窗口」并入请求卡。
+  验收：Y1 noop 仍一次调用；Y2 命中走的是 `dream_*` 请求而非自造候选；Y3 窗口记录不再有 `candidateId`；Y4 不产生第二个 run；Y5 四套插件测试仍绿。
+
+- [ ] **DV-EVO-007 手动精炼失败链：flash 连接错误 + 失败后 GUI 续跑丢 dream_refine + 按钮复用死请求** `sev-P1`
+  状态: **A 已修（2026-12-03 17:1x，待重启真机验收）；B/C 未做** ｜ owner: lead ｜ 开始: 2026-12-03 09:3x ｜ Scope: `plugins/dsh-evolution/{src/dream.mjs,tests/dream.test.mjs}`、`docs/logs/2026-12-dream-retry-reuse/v0.0.1-dead-request-rebuild/`
+  现象：主人 09:2x「最近一轮手动精炼运行失败。手动点击没反应；精炼会话里报：必需工具 dream_refine 未暴露」。
+  根因（三层，证据齐全）：① 09:20 `dream_3cf43863` 创建时默认模型是 `opendesign/deepseek-v4.1-flash`，turn 1 六次尝试全部 TRANSPORT「Connection error.」（0 token），09:20:40 watcher 如实结算 failed（并 dispose 了那个 agent）；launch 本身成功，turn 1 工具面正确（dream_refine/laputa_init/skill）。② 09:24:50 主人在 GUI 里切到 qwen4-max 发「继续」→ 通用 session-controller resume 重建 agent：preset **没有**丢（projcache 的 `agentPreset` 投影 = `dsh-autodream`，来自 header，resume 正常挂载该 preset），丢的是**只在 launcher setup 闭包里存在的两件运行时状态**——`dream_refine` 注册（agent 作用域工具）与 `tools.restrict({allow:['skill']})`（scope effect + disposer，属于旧 fiber，重建即消失，且不写日志、不可重放）。于是新 agent = preset 行 + `laputa_init`（agent/created 时逐 agent 安装）+ 全部宿主全局工具 22 个，唯独没有 dream_refine → 23 件工具、无隔离；模型按 diva-dream 技能如实报阻塞（行为正确）。permission/preset 是日志事件（seq 3）所以 read-only 幸存。③ 之后再点「创建手动精炼」：同窗口证据未消费 → snapshotDigest+instructionsDigest 相同 → `request()` 命中去重直接返回 failed 旧请求（reused），不新建；client.js 不看 reused/status，照样提示「已创建精炼会话：<旧id>」→ 看起来点了没反应。另：failed 后 lastFailedAt>lastCompletedAt(11-26) → 自动精炼进入 24h 指数退避（面板 reason=cooldown）。
+  证据：`.artifacts/tmp-diag/dream-failed.jsonl`（解码后的 dream-5469b78b 会话日志，seq 14 vs seq 43 工具面对比）、evolution dream manifest、live `/dsh-evolution/internal/dream/status`（09:34 tick 仍 cooldown，无新请求）。
+  已修（方案 A，主人 17:0x「按最简单A修复吧」）：`request()` 去重谓词改白名单（launching/running/completed*），failed/timed_out 允许重建；新增 2 条用例先红后绿。验证：dream 39/39、dream-tool 8/8、daydream 11/11、compact-manifest 3/3。
+  未做：B（client.js 对 reused+failed 显示真实状态）、C（dream 会话可恢复性）。C 的准确形态已核实：隔离与 dream_refine 必须改成**组合声明**而非启动期注入（例如在 `dsh-autodream` preset 里加一行小插件，从 journal 认出本会话的 run 后自己 register+restrict），否则任何 resume/续跑都必然丢工具；当前缓解：失败后请用按钮新建，不要「继续」。
+  下一步：主人 `npm run stop && npm start` → 按 acceptance.md A1–A5 验收（重点 A3：失败后再点按钮应新建）；过了改 done。
+  参考（2026-12-03 只读调研，prime-agent 已 clone 到 `.workspace/prime-agent/`）：它**没有用户可续跑的精炼会话**——精炼是宿主拥有的短命子会话，拿正常工具面，只靠「不能写 harness、父会话应用提案」约束权限，状态在磁盘、冷边界重建 digest。可借鉴的是「约束不依赖会话实例」（=方案 C 方向），不可照搬「放开工具靠提示词兜」。详见 `docs/research/prime-agent-refine.md`。
+  参考二（hermes-agent，已 clone 到 `.workspace/hermes-agent/`）：它的 background review 是**父 agent 的 fork**，工具白名单是**每次 spawn 现算的线程级限制**、advertised tools[] 保持不变；外加 origin 守卫与可选写审批门；教训是「只 deny 写工具、别 deny 只读核对」。与我们 `tools.restrict` 做法几乎相同，差别只在**施加时机**——这正好确认方案 C 是「换时机」而不是「换机制」。详见 `docs/research/hermes-agent-review.md`。
+  日志：docs/logs/2026-12-dream-retry-reuse/v0.0.1-dead-request-rebuild/
+
+- [x] **DV-EVO-006 自动精炼冻结空快照：旧 journal 缺 maxRefs → `boundSnapshot` 用 NaN 切光全部会话** `sev-P1`
+  状态: **done（2026-12-03 03:43 重启后实测通过）** ｜ owner: lead ｜ 开始: 2026-12-03 02:5x ｜ 完成: 2026-12-03 03:43 ｜ Scope: `plugins/dsh-evolution/{src/dream.mjs,tests/dream.test.mjs}`、`docs/logs/2026-12-dream-frozen-empty/v0.0.1-config-default/`
+  现象：主人 02:35「1:18 自动精炼反馈有问题」。`dream_28792417`（01:08:47 创建）冻结 `{sessions:[],refs:[]}`，精炼会话 7 步后如实报「材料为空」，run 停在 planning，03:19 才按超时结算。
+  根因：`f3e22e6`（12-02 13:57）新增 `maxSessions/maxRefs` 默认值并引入 `boundSnapshot`，但 `DreamJournal.read()` 不与 `DREAM_DEFAULTS` 合并；旧 journal 的 config 只有 4 键 → `Math.max(undefined - taken, 0)` = NaN → `slice(0, NaN)` = 空 → 62 个会话全被跳过。
+  修复：`read()` 补齐默认（下次写盘即持久化迁移，主人设的 24h/5/10 保留）；`boundSnapshot()` 对残缺 config 回落默认上限；新增 2 条用例。
+  未做（记在日志遗留）：Session 以 `completed` 结束但未提交 plan 时不结算，仍干等 2 小时 deadline（watcher 只处理 `turn/end` error）。
+  验证：插件四套测试 37+8+8+3 全过；真实 journal 副本上 config 补全为 7 键，11-27 快照（60 会话/17861 条）bound 出 300 条（首个大会话吃满，1 个 truncated）。
+  重启后实测（2026-12-03 03:35 重启，PID 17516）：manifest 03:35:15 被新代码写回，config 4 键→7 键（`maxSessions 6 / maxRefs 300 / emptyCooldownHours 2`），24h/5/10 原样保留。
+  真机手动精炼（03:41:57 `dream_fd207c06` / `run_2b6786b1`）：快照 **1 会话 / 300 条**（修复前是 0），`refsRead 300` 全读完，11 步 / 49 秒，`completed_empty`，0 候选——空跑消失，A1/A2/A3/A4 通过；A5 未触发（本轮确实没东西可改）。
+  日志：docs/logs/2026-12-dream-frozen-empty/{v0.0.1-config-default,v0.0.2-skill-boundaries}/
+
+- [x] **DV-STD-001 VIVY 模块开发规范（UI 排版 SOP + 侧栏分组）：规范级落地完成** `sev-P1`
+  状态: **done（2026-12-03 03:0x）**｜ owner: lead ｜ 开始: 2026-12-03 02:0x ｜ 完成: 2026-12-03 03:0x ｜ Scope: `skills/vivy-module-dev/SKILL.md`、`scripts/lib/skills.mjs`、`scripts/new-panel.mjs`、`tests/{vivy-module-standard,new-panel,dream-skill-install,vivy-sidebar-core}.test.mjs`、`plugins/dsh-vivy-studio/sidebar-core.js`、`AGENTS.md`、`docs/research/vivy-module-ui-and-sidebar-standard.md`、`docs/logs/2026-12-module-standard/`
+  已落地四件（D1–D7 全部按推荐实施，主人 02:3x「好，这些你都处理一下，加一下规范级」）：
+  ① **技能**（D1/D2）`vivy-module-dev` 写全四硬规矩、面板骨架 + 12 项规格表、12 变量 token 块、三态、order 区间、checklist、MSP 10 条反例；`PROJECT_SKILLS` 加一项，已装进 `$DSH_HOME`，会话目录已见（无需重启）。
+  ② **脚手架**（D3）`scripts/new-panel.mjs`：六文件、强制 order 区间（core 10–16 / tools 17–29）、图标自带 `data-vivy-group`、打印剩余接线；10 例测试。
+  ③ **门禁**（D4/D7）`tests/vivy-module-standard.test.mjs` 10 例：注册 ↔ REGISTRY 双向对账、order 区间与例外表、标签/声明与 `KEEP`/`TOOL` 一致、`LEGACY` 冻结 + 新面板骨架标记、失败文案自检；已用两次故意失败证明有牙。
+  ④ **判据升级**（D5/D6）`sidebar-core.js`：声明 > 结构（`aria-haspopup=menu` / 无取消固定按钮）> 标签白名单 > 位置边界（工具块连续后缀）；fixture 混入语言变体与未知面板，26 例全绿。
+  验证：`vivy-sidebar-core` 26/26、`vivy-skin-css` 11/11、`vivy-module-standard` 10/10、`new-panel` 10/10、`dream-skill-install` 3/3；真实 Chrome fixture 三态截图（未知面板随工具块折叠），见 `docs/logs/2026-12-module-standard/v0.0.3-standard-enforced/evidence/`。
+  规范级：`AGENTS.md` §1 新增「模块 UI / 左栏分组」落点行、§7 新增 `module-standard` 规则（反例直接写 MSP 的 inline-style 写法）。
+  未验证：端内像素（**侧栏判据需重启 3082** 才生效）、非中英界面实测（宽栏已由结构判定覆盖，窄栏仍回落标签）、声明面未在真实插件上跑过、`npm test` 全量（沙箱禁 spawn）。
+  遗留：**D8 MSP 的 UI** 另立 DV-UI-029（MSP 面板本体仍是第三方 inline-style 写法）。
+  日志：docs/logs/2026-12-module-standard/{v0.0.1-research,v0.0.2-dev-skill,v0.0.3-standard-enforced}/
+
+- [ ] **DV-UI-029 MSP 面板本体按模块规范重写（收编 or 保持第三方）** `sev-P2`
+  状态: waiting-user（**决策项**：选了再动；当前侧栏已正确归组，面板仍是第三方写法）｜ owner: — ｜ 开始: — ｜ Scope: 待定（`third-party/dsh-msp` 新子模块 + 面板重写 + `componentPackages()` + 验收）
+  背景：MSP 是 npm 第三方 `dsh-msp@0.5.0`，面板用 JS style 对象 + 无页面头/标签页/限宽（10 条偏差见 `docs/research/vivy-module-ui-and-sidebar-standard.md` §2.2）。规范只约束仓内插件，管不到它。
+  选项：① **只保侧栏**（现状，零成本，面板观感不统一）；② **收编重写**：把 `.workspace/dsh-msp-recovery/dsh-msp`（MIT，已恢复源码）收成 `third-party/dsh-msp` 子模块 + 按 `skills/vivy-module-dev` 重写面板（页面头/标签页/卡片/三态/token）+ `componentPackages()` 登记 + 重启验收，约 1–2 天；③ 保留 npm 另做外壳适配（不可行：面板是它自己的组件）。
+  推荐：②，但要单独一个窗口——它改 MSP 的安装来源（npm → 子模块），需要重启并重过 MSP 验收。
+  验收（若选 ②）：新面板有页面头/标签页/卡片/三态；`MSP` 仍在 `VIVY工具`、收放不产生孤行；MSP 节点/工具/信号/通知四块功能不丢；`npm test` 相关文件全绿。
+
+- [ ] **DV-UI-028 左栏 MSP 排在工具块里却归心核：收工具留孤行、收心核无端消失** `sev-P2`
+  状态: waiting-user（代码、测试、取证完成；**需要重启 3082 + Ctrl+F5** 才在端内生效）｜ owner: lead ｜ 开始: 2026-12-03 01:2x ｜ 完成: 2026-12-03 01:5x ｜ Scope: `plugins/dsh-vivy-studio/{sidebar-core.js,verify-skin.mjs,README.md}`、`tests/vivy-sidebar-core.test.mjs`、`docs/logs/2026-12-sidebar-msp/v0.0.1-msp-tools-member/`
+  现象：主人 01:2x「点击 vivy 工具，过了一段时间，msp 消失」→ 追问后「vivy 工具收缩了之后 msp 又独立一行了」。
+  根因：成员资格按标签（`TOOL` 白名单，其余归心核），行位置按插件自己的 `order`；`dsh-msp` 以 `order: 40` 注册、标签 `MSP` 不在白名单，于是**被判成心核成员却渲染在工具块之后**。CSS 靠「一组的行连成一块」收起，前提被打破：收 `工具` 时三个工具行消失、MSP 留下（孤行），收 `心核` 时 MSP 跟着消失而工具行还在（看起来无故消失）。注册本身一直在（client `Slots.listSubTree` root=`sidebar.panellist`：`dsh-msp` order 40 active）。
+  修复：`MSP` 加进 `TOOL` 白名单（网络/节点控制台本就是工具，归队后行位置与分组一致）；测试 fixture 换成线上真实行序（原来缺 `日常`/`个人助手`/`技能与连接器`/`MSP`，所以错位不报），新增一例钉「每个成员必须渲染在自己那一组的块里」；`verify-skin.mjs` 加 `membersOnOwnSide` 探针与一条 check；README 补「按标签 / 按 order」维护规则。
+  验证：`node tests/vivy-sidebar-core.test.mjs` 21/21、`node tests/vivy-skin-css.test.mjs` 11/11、三个文件 `node --check`；把 `MSP` 临时去掉再跑，新用例报「MSP is filed as core but renders behind VIVY工具」（用例有牙）；真实 Chrome 跑当前源码 + 真实 `theme.css` 的 fixture 三态（开/收工具/收心核）与改动前 3082 真机两态截图，见 `evidence/`。
+  未验证：端内真实像素（当前 3082 跑的是启动时缓存的旧脚本，`index.js` 在 import 时读文件）、`verify-skin.mjs` 全量活体（缺 Playwright chromium）、`npm test` 全量（Windows 沙箱拒绝 `node --test` 的 spawn，只直接执行了两个测试文件）。
+  下一步：主人 `npm run stop && npm start` → Ctrl+F5 → 按 `acceptance.md` 过 1–4，过了改 done。
+  日志：docs/logs/2026-12-sidebar-msp/v0.0.1-msp-tools-member/
+
+- [ ] **DV-EV-022 白日梦模型调用引用未定义的 `llm`：v0.1.0 一次窗口都没跑过** `sev-P1`
+  状态: **done（2026-12-03 06:1x，待重启真机验收）**｜ owner: lead ｜ 开始: 2026-12-03 05:57 ｜ 完成: 2026-12-03 06:1x ｜ Scope: `plugins/dsh-evolution/src/{daydream.mjs,client.js}`、`plugins/dsh-evolution/tests/daydream.test.mjs`、`docs/daydream.md`、`docs/logs/2026-12-daydream-runnable/`
+  现象：主人 05:25「白日梦功能：是否可以跑？跑过了没？为啥我看 ui 上面一次都没有跑起来」。`$DSH_HOME/evolution/daydream/` 从未生成；03:35 启动日志无 `daydream` 字样；面板今日 0/60、最近窗口空。
+  根因（三层叠加）：① `ask()` 用裸 `llm`，全文件无定义无 import，探针实测 `ReferenceError: llm is not defined`；② 调度器 `.catch` 只 `logger.warn` 不写 journal，面板读 journal → 从未触发/跳过/失败在 UI 上完全同形；③ `user/message` 每轮把 `turns` 清零、`turn/end` 只 +1，`minTurns: 3` 永不成立，唯一入口是单轮 ≥10 次工具调用。
+  修复：`ask` 改 `ctx.get('llm')`（缺失抛 `DAYDREAM_NO_LLM`，不进 `inject`）；失败写 `failed` 窗口（`reason` 进面板）；`user/message` 只清工具计数、用户轮跨轮累计到窗口运行；面板空态文案同步为「3 轮对话或 10 次工具调用」。
+  验证：`node plugins/dsh-evolution/tests/daydream.test.mjs` 11/11（新增真实 `ask` 路径、失败落盘、3 轮触发）；`node plugins/dsh-evolution/tests/dream.test.mjs` 37/37 回归；探针两场景：有服务 `noop / calls 1 / usage 11,4`，无服务 `DAYDREAM_NO_LLM`；三个文件 `node --check` 通过。
+  未验证：真机（需 `npm run stop && npm start` 重启；当前 PID 17516 于 03:35 启动，仍加载旧代码）。
+  下一步：重启后进「进化 → 白日梦」，确认 `evolution/daydream/<subject>/manifest.json` 生成、今日计数 >0、最近窗口出现条目（哪怕 failed 也算跑起来了）。
+  日志：docs/logs/2026-12-daydream-runnable/v0.0.1-llm-and-failure/
+
+- [ ] **DV-EV-023 每轮回复底部加白日梦轮次标签（已收编进 plugins/，读新接口）** `sev-P2`
+  状态: **waiting-user（2026-12-04 重做：`plugins/dsh-daydream-badge` 完成并通过 9 例；待停面板跑 setup 后重启验收）**｜ owner: lead ｜ 开始: 2026-12-03 09:0x ｜ 完成: 2026-12-03 09:1x ｜ Scope: `user-plugins/daydream-badge/`、`docs/logs/2026-12-daydream-badge/`
+  2026-12-04 重做：收编为 plugins/dsh-daydream-badge（客户端半 + 空宿主半，turnTail order 15），读 /dsh-evolution/api/daydream 与 /approvals?scope=global，四态取一（待批 / 已精炼 / 无事可记 / 不渲染）；旧实现移入 user-plugins/_retired/；测试 9 例。日志：docs/logs/2026-12-evolution-consolidation/v0.0.3-panel-and-badge/
+  启动修复状态: done ｜ owner: codex-dev-badge-20261204 ｜ 开始: 2026-12-04 06:42 ｜ Scope: `.artifacts/dsh-home/profiles/superagent-local` 的徽章注册 ｜ 下一步: 浏览器验收徽章 ｜ 日志: `docs/logs/2026-12-dev-badge-link/v0.0.1-profile-relink/`
+  需求：主人 07:0x「每一轮对话后有用量说明……做个小插件，显示是否进行了 daydream 或者是有提案待审批」。
+  实现：client-only 插件注册 `conversation.chat.turnTail`（order 15），复用进化插件已有的 `GET /dsh-evolution/api/daydream`，按窗口 `turns: [from,to]` 与当前轮号匹配；显示「无事可记 / 1 提案待批 / 已拒绝 / 失败 / 跳过 / 待审」。窗口在 turn/end 后 20 秒才开，标签挂载后 15/30/45 秒各重读一次自动更新；共享 3 秒缓存避免多轮 tail 各打一次接口；白日梦关闭或进化插件不可用时静默不显示。
+  验证：`node --check` 两个入口通过；`node scripts/setup-user-plugins.mjs --check` 显示 `dsh-daydream-badge [就绪]`。
+  未验证：真机渲染（需重启注册）、间隔样式、20 秒后自动转真实判定。
+  下一步：重启注册 → 刷新 → 按 acceptance.md B1–B5 验收。
+  日志：docs/logs/2026-12-daydream-badge/v0.0.1-tail-chip/
 
 - [ ] **DV-OPS-025 根仓 origin 指向已删除仓 AgentFederation：push/pull 默认目标全部失效** `sev-P1`
   状态: **done（2026-12-03 00:5x）**｜ owner: lead ｜ 开始: 2026-12-03 00:4x ｜ 完成: 2026-12-03 00:5x ｜ Scope: `.git/config`（不改代码）
@@ -415,6 +458,16 @@
   状态: waiting-user（`npm run stop && npm start` 之后语音页会多出「世界网关（千问）」线路，已是默认）｜ 详见 `## 活跃` 里的完整条目
   下一步：重启 → 语音页选「世界网关（千问）」点试听确认出声 → 按 `docs/logs/2026-11-world-gateway/v0.1.4-voice-dashscope/acceptance.md` 过失败路径。
 
+- [ ] **DV-PLUGIN-001 安装 dsh-msp 0.5.0（MSP 节点工具 / A2A / 左栏面板）** `sev-P2`
+  目标：主人 2026-11-27 17:22「安装这个插件进入dsh：https://github.com/msp-world/dsh-msp」——把本机 MSP 网络每个节点的工具与原生 `msp/a2a` 技能投影成 DSH 工具，附带面板页与三条通知开关。
+  状态: waiting-user（宿主半边已在线并实测；**客户端面板等页面重载或重启**，重启会打断会话，我不自己动）｜ owner: lead ｜ 开始: 2026-11-27 17:23 ｜ 完成: 2026-11-27 17:3x ｜ Scope: .artifacts/dsh-home/profiles/superagent-local/{package.json,pnpm-lock.yaml,node_modules/dsh-msp}、docs/logs/2026-11-msp/v0.1.0-profile-install/、TODOLIST.md
+  进度：`plugin_manager install_bundle dsh-msp@0.5.0` → `application: applied`、`warnings: []`；profile 的 `dependencies` 与 `dsh.profile.bundles` 都已写入；`GET /msp/state`、`GET /msp/graph` 回 200 且 `registrationErrors: []`；工具 `msp_status` / `msp_call_wait` / `msp_a2a` 已注册并实调（`msp_a2a list` 空、`msp_call_wait` 对未连接节点如实抛错）；self id `dsh-msp-8f781fc9`；本机没有 `~/.msp/nodes`，零节点、零 A2A、通知未弹过。
+  取舍：没走本仓 `third-party/` 档——插件没写 `dsh.compatibility.dshReleases` / `engines.dsh`，会被 `scripts/lib/third-party.mjs` 判兼容性不合格；改用 DSH 原生 `plugin_manager`（npm 正式包，也是该仓 README 的首选装法）。
+  验证：本仓无代码改动（`scripts/`、`plugins/`、`third-party/` 都没动）；`lib/index.js`/`lib/client.js` `node --check` 通过；活 slot 树里 `msp` 出现 0 次 → 面板尚未注册，需页面重载。
+  下一步：Ctrl+F5 看左栏是否出现 MSP 图标 → 仍无则 `npm run stop && npm start`（打断当前会话，主人决定）→ 按 acceptance.md 第 1–6 项填。
+  未验证：面板真实渲染与三条通知开关、真 MSP 节点的工具出现/启停/调用、`msp_call_wait` 三层等待、A2A 技能投影、通知三通道、signals、重启后客户端半边能否被新模块表收进去。
+  日志：docs/logs/2026-11-msp/v0.1.0-profile-install/
+
 - [ ] **DV-UI-022 今日卡契约 v2：卡片可带 genui nodes，11 节简报按新格式重写** `sev-P2`
   状态: waiting-user（代码、内容、隔离实例验证完成；**宿主 route 改了，要重启 3082 一次**）｜ owner: today-v2 ｜ 开始: 2026-11-16 23:43 ｜ 完成: 2026-11-16 23:5x ｜ Scope: plugins/dsh-daily/index.js、plugins/dsh-daily/client.js、tests/daily-today.test.mjs、tests/daily-client.test.mjs、.artifacts/dsh-home/today/2026-11-16.json、TODOLIST.md、docs/logs/2026-11-daily/v0.10.0-today-nodes/
   目标：主人 2026-11-16 23:5x「不错。我觉得要按照这类规范来。再试试看吧。」——今日卡从「标题+正文」扩成可带一棵 genui `nodes`（复用左栏 `renderSpec`，不写第二套），旧格式继续按标题+正文显示；把主人那份 11 节简报按新格式写回今天的卡文件。
@@ -447,8 +500,669 @@
   下一步：等主人看下一件事；本节不主动推进。
   日志：无（纯调研记录，未到交付门槛）
 
+- [ ] **DV-SETUP-004 上游不稳：重试预算用尽后等 20 秒自动发一条「继续」的 user plugin** `sev-P2`
+  状态: **waiting-user（0.2.0 已写好、已注册；运行中的实例仍是 0.0.1，等重启）** ｜ owner: lead ｜ 开始: 2026-12-03 19:2x ｜ Scope: `user-plugins/dsh-retry-window/`、`docs/logs/2026-12-retry-window/{v0.0.1-user-plugin,v0.0.2-auto-continue}/`
+  需求：主人 19:25「如果模型触发了 5 次重试，则等待 20 秒再次重试，重新触发重试。因为现在上游 api 不太稳定。这个放 user-plugins 就好。」→ 20:2x 更正：「这个供应商……重试了之后，不发新消息他不会继续」，改成重试用尽后**自动触发用户消息发一次「继续」** → 20:44「5 次重试用尽调整到 10 次吧」。
+  预算：次数属于 provider 策略，不在插件里。已改 `.artifacts/dsh-home/profiles/superagent-local/cordis.patch.yml` 的 `llm-pi-ai.providers.opendesign.retryPolicy = { mode: normal, maxRetries: 10 }`（改前备份 `cordis.patch.pre-retry10.yml`）；插件读 `policy.maxRetries` 自动跟随，代码未改。代价：10 次退避（500ms→10s）≈65 秒 + 20 秒等待 ≈85 秒才「继续」。
+  做法（0.2.0）：监听 `agent/request-error`；当 provider 策略是 `normal`、失败码在 `retryableCodes` 里、且本 step 已落盘的 `llm/retry` 次数 ≥ `maxRetries`（本机现为 10）时，等 `waitMs`（默认 20000，可被 turn 取消）→ 结束本轮 → `agent.whenIdle()` 落定后 `agent.followup({role:'user', content:'继续', source:{kind:'user'}})` 开新一轮。判据取自会话日志而非监听器顺序，不依赖插件加载先后；`mode: always`、不可重试码、`maxRetries:0`、`llm-retry` 未挂载时一律交回宿主（惰性）。两个关键点：①失败路径会把错误直接抛到 driver（`throwError`），轮内入队的消息会滞留，所以必须等 `whenIdle` 再 followup；②**不**做「你已打字就让位」——同一条错误路径也会搁浅你自己的消息，无条件补「继续」才不会卡死（你的那条按 FIFO 先跑）。
+  验证：`node user-plugins/dsh-retry-window/test.mjs` 10/10；`node scripts/setup-user-plugins.mjs --check` = 全部就绪；profile patch 用 js-yaml 解析出 `retryPolicy {mode:normal,maxRetries:10}`。未验证：真机整条链（10 次失败 → 20 秒 → 本轮结束 → 自动「继续」→ 新轮真的发出去）。
+  下一步：主人 `npm run stop && npm start`（一次重启同时载入 0.2.0 与 10 次预算；不必再跑 setup），再按 `acceptance.md` A1–A4/A5 验收（A2 靠日志 `spent all 10 retries ... queueing an automatic "继续"` → `queued an automatic "继续"` 与那条用户消息确认）。
+  日志：docs/logs/2026-12-retry-window/{v0.0.2-auto-continue,v0.0.3-retries-10}/（v0.0.1 = 旧的 retry 版）
+
+- [ ] **DV-EVO-022 技能进化（白日梦）判定窗口取的是会话开头 6000 字**：已修，已开上游 PR #63，待重启验证 `sev-P1`
+  状态: **waiting-user（代码 + 测试 + 上游 PR 完成；需重启 3082 载入新 lib 才能真机验证）**｜ owner: lead ｜ 开始: 2026-12-08 08:23 ｜ 完成(诊断): 2026-12-08 09:05 ｜ 完成(修复): 2026-12-08 09:50 ｜ Scope: `plugins/dsh-continual-harness/src/{store,driver,audit}.ts`、其 `tests/{store,driver}.spec.ts`、`docs/research/skill-evolution-gate-diagnosis.md`（新建）、`docs/logs/2026-12-evolution-gate-fix/`、TODOLIST.md
+  来源：主人 2026-12-08「检查一下为什么自主进化还是没跑起来，我指的是技能进化白日梦不是 autodream」。
+  **结论修正**：它**跑过两次**，不是没跑——`harness/reviews.jsonl` 恰好 2 条，各对应一次真实 `compaction/end`，两次都 `declined`。死因不是触发、不是崩溃、不是没人批，而是**判定阶段喂进去的轨迹只有会话说开头 6000 字**。模型自己在 rationale 里说了：「Only a compaction checkpoint and a completed design-doc edit are visible」。
+  两条独立缺陷（都有实测复现，用真实 `lib/types/store.js` 回放真实会话日志，surface `append`/`replace` 语义已模拟）：
+  ① **25 轮那条腿从不命中**：`driver.ts:85` 的计数是进程内存 `Map`，重启即清零（24h 内 16 次启动）。53 个会话只有 4 个总轮数 ≥25，且都被重启切碎；实测两个长会话 gate 只看到 21 / **2** 轮。两次 review 全是 `compact` 触发。
+  ② **轨迹取最早而不是最近**：`store.ts:481` 遇超长消息 `break`（不是截断继续）→ **95%（41/43）的会话逐字层是 0 行**（助手消息常超 200 字上限，最长 32,068）；`store.ts:509` 摘要层 `slice(0, body)` 取头部。两层叠加 = 只有开头。实测 `session-6e58a761` 的 6000 字窗口：注入上下文 **39%** + 纯工具轮 **28%** + 真正文 **27%**，覆盖 15:33→16:10 共 37 分钟，而 gate 在次日 05:10 跑 —— **盲掉最近 13 小时**。`session-0a4a6004` 更极端：compaction 后 surface 被折叠，gate 只看到 **2 条消息 / 522 字**。
+  顺带两处「成功也记成失败」：① `coordinator.ts:477` 技能候选**成功暂存**后返回 `code:'human-approval-required'`，`driver.ts:275` 的 `auditForExecution` 见 `error` 即判 `failed` → 面板记「执行失败」（已用真实返回复算确认）——第一次真产出候选那天会显示成失败；② `driver.ts:112` 只看 `compaction/end` 不看 `data.error`，58 次里有 4 次失败 compaction 也起了 gate。
+  最小修法（约 40 行，全在 `plugins/dsh-continual-harness/src/`）：`store.ts` 的 `break`→截断继续、`slice(0,body)`→`slice(-body)`、跳过无正文/纯工具轮、注入类消息不进摘要层；`driver.ts` 的失败 compaction 不起 gate、`approval==='pending'` 记新 outcome `staged` 而非 `failed`。
+  **溯源（2026-12-08 09:2x，主人追问「不是已全量切回原始版本了吗」后补查）**：**确实就在原版上，而缺陷也是原版自带的。** 根仓指针 `160000 commit a7bd5426…` = 子仓 HEAD = `origin/main`，`git rev-list --count origin/main..HEAD` 为 0，工作区干净。`git blame` 五处全指向导入快照 `d270109`（2026-11-08）；`store.ts` 之后两次提交（`6787f83`/`f729ac4`）对 `serializeTrajectory`/`TRAJECTORY_ROLE_CAPS`/`signalBudget` 的 grep 计数为 **0**，`driver.ts` 自导入起**一次未改**。所以这不是「老问题重现」，是**从来没被修过**：2026-12-03 的「全量回原版」解决的是**另一个问题**（删掉重复的第二段补丁生成器、技能精炼改走 native coordinator），那次切换是对的，只是不可能顺手修掉上游自带的截断 bug。**「回到原版」≠「回到正确实现」。**
+  **测试为什么一直是绿的**：`tests/store.spec.ts:736` 把超长消息放在**最前**、短消息放**最近**，`break` 从尾部扫第一条就过 → 断言绿；真实会话最近那轮常是长助手正文（最长 32,068 字）→ 第一条就 break。用同一算法喂两种顺序实测：测试顺序→`["recent prompt"]` ✅，真实顺序→`[]` ❌。即测试恰好只覆盖了「超长消息在中间」，避开了「在尾部」这个常态。
+  **上游自己自相矛盾**：`README.md:31`/`:145` 写 **"tail-biased truncation"**，`store.ts:509` 却是 `slice(0, body)`。按上游自己的规格，现在的行为就是错的。
+
+  **已修（2026-12-08 09:4x，主人拍板走路线 A：fork 上修 + 提 PR）**：fork 提交 `c813914`，上游 PR [jasen215/dsh-continual-harness#63](https://github.com/jasen215/dsh-continual-harness/pull/63)（OPEN，3 文件 / +267 −30）。
+  改动：`store.ts` 五处（超长消息截断继续而非 break、摘要按**行**从尾部截断、跳过注入上下文与空轮次、checkpoint 单独 4,000 字上限并剥掉样板、统一 `trajectoryLine()`）；`driver.ts` 失败 compaction 不起 gate；**fork 专属**（未进 PR）：`audit.ts`+`driver.ts` 新增 outcome `staged`，技能候选成功暂存不再误记 `failed`。
+  **实测对比**（真实会话日志按 surface `append`/`replace` 回放 + 真实构建产物）：`session-6e58a761` 6,000 字/逐字层 0 行 → **11,997 字/71 行**；`session-0a4a6004` **522 字 → 4,239 字**（含 8.8k checkpoint 摘要正文）。修复后 gate 最后看到的是「bridge.js 确实还在…我把它说清楚」，不再是 15:33 的开头。
+  **验证**：fork `vitest` **682/682**；上游真实历史应用后 **672/672**；两边 `tsc` + `oxlint` 干净；**反向对照** fork 7 红、上游 5 红（证明新测试抓得住旧行为）；根仓 evolution/harness 套件 **28/28**。
+  **PR 的一处硬约束**：不能整体覆盖 fork 的 store.ts——上游没有 `skill-owner.ts`、`render()` 无 `kinds` 参数、`approval` 联合类型无 `pending`，带上去报 `TS2307`/`TS2353`/`TS2367`。最终只逐片段移植轨迹函数与 driver 守卫。
+  **新 fork 的原因**：`vivy-dsh/dsh-continual-harness` 的 `isFork=false`、`parent=null`，是独立重新导入的仓，与上游无共同历史（`gh pr create` 报 `has no history in common`）。故新建 `mastwet/dsh-continual-harness`，用 `git format-patch` 把改动落到上游真实历史再开 PR。
+  **未验证**：宿主未重启（`lib/` 已含修复：`older characters omitted` 2 处、`showing the first` 0 处），**修复后的 gate 一次都没真跑过**；是否真会 approve 无数据；输入从 6,000 涨到 12,000 上限的延迟未测。
+  下一步：主人 `npm run stop && npm start` → 按 `docs/logs/2026-12-evolution-gate-fix/v0.1.0-trajectory/acceptance.md` 走 A1–A3（补丁生效）、B1–B3（长会话触发且 rationale 描述**最近**而非开头）。B2 是验收核心。
+  日志：docs/logs/2026-12-evolution-gate-fix/v0.1.0-trajectory/
+  **刻意不做**：不动 12,000 预算 / 20 分钟冷却 / `turnInterval` 默认值，不持久化计数器（重启清零只是「少触发」，不是「判错」；先修判错）。
+  未验证：修完是否**真的会** approve 一次（无对照数据）；逐字层恢复后单次输入会从 6,000 涨到近 12,000 字的延迟变化未测；全部结论来自磁盘日志回放，**没有**在运行宿主里打点。
+  日志：无（纯诊断，按 AGENTS §2「无交付 → 本轮无交付」精神记于本条）
+
+- [ ] **DV-DOC-001 IM 接入：dsh-im 已按源码级实装（fork 检出 + pin + 构建），待主人注册重启** `sev-P1`
+  状态: **waiting-user（代码/构建/测试完成；未注册 profile、未重启）**｜ owner: lead ｜ 开始: 2026-12-08 05:28 ｜ 完成(实装): 2026-12-08 06:00 ｜ Scope: `third-party/dsh-im`（新 submodule，pin `c4b1aa1` = upstream `v5.12.0`）、`third-party/pins.json`、`scripts/lib/third-party.mjs`、`scripts/setup-third-party.mjs`、`tests/third-party-setup.test.mjs`、`README.md`、`AGENTS.md`、TODOLIST.md、`docs/logs/2026-12-im/dsh-im-source-install/`
+  来源：主人 2026-12-08「dsh-im 已经 fork（https://github.com/vivy-dsh/dsh-im），请在 vivy 工具进行源码级实装」。
+  实装方式：**复用 `third-party/` 这一档**（submodule + `pins.json` 钉 tag + 自动装依赖构建 + `dsh plugin add link:`），不新造安装器。检出 pin 到 upstream 发布提交 `c4b1aa1`（v5.12.0），**不是** fork `main`（`9642128`，比发布点多 1 提交 / 25 文件 / +1372−427 行，且版本号仍是 5.12.0）。
+  顺带修掉两处会直接挡住它的**真缺陷**（都不是为本轮临时打洞）：① `satisfiesRelease()` 只认 `x.y.z+`，dsh-im 的精确列表 `0.2.2-rc.5` 会**抛错被判不兼容** → 裸版本号改为精确匹配（把它当下界会反向声称兼容未测版本，错得更远）；② `createRequire().resolve()` 对 ESM-only 包（`@tencent-connect/qqbot-nodejs` 只有 `import` 导出）抛 `ERR_PACKAGE_PATH_NOT_EXPORTED`，把**已装好的**依赖报成未安装 → 该错误码下改用 `findPackageJSON()` 判「在不在盘上」。另加锁文件分派：`package-lock.json` → `npm ci --ignore-scripts`，避免 `ERR_PNPM_NO_LOCKFILE`。
+  验证：`tests/third-party-setup.test.mjs` **19/19**；**反向对照**（回退 `third-party.mjs`）同一文件 **16/19**，红的正是新增三条；`--check` 三插件就绪、dsh-im 仅差「未注册」；源码构建的 `lib/` 与上游发布产物**字节一致**（`git status` 空）；包链接下 `import('@xmanrui/dsh-im')` 导出 `apply/inject/name`，`inject=['connection','credentials','typertGateway']`；dsh-im 自身 `npm test` **5304/5306**，2 项失败均为本机环境（`TMPDIR` 过长致路径被截断 —— `TMPDIR=/tmp` 复跑 26/26；宿主 `NO_PROXY` 含 127.0.0.1 致代理测试走不到代理 —— 去掉后 5/5）。
+  根仓全量 `npm test` **1975 / 1923 过 / 45 失败**：45 项与改动前基线**逐字相同**，全部落在 `surfcore-*`（其他会话在途的拆除），增量 3 项即本轮新增测试。
+  下一步：①主人 `npm run stop`（**会话内不能做，会杀掉本会话**）→ `npm run setup:third-party`（首次为 dsh-im 装 198 依赖 / 约 126 MB 并构建约 11 s）→ `npm start`；②按 `acceptance.md` 五步验收。
+  **两条必须先知道的边界**：① dsh-im v5.12.0 的 `consumeInbound` **仍只有飞书**（`multi-bot-controller.mjs:617`，别处零实现）——装上它**不会**让 QQ 消息进编排器，QQ 仍走 surfchannel；② 当前 profile 的 `node_modules/@deepseek-ai` 是**空目录**，`dsh.client.inject` 那 5 个客户端包能否解析未验证，若面板空白先查这一条。
+  未验证：真实装配（三服务是否齐、插件能否 activate）、面板渲染、QQ/飞书真实链路。
+  日志：docs/logs/2026-12-im/dsh-im-source-install/
+
+- [ ] **DV-FLOW-004 surfcore 退役设计盘点：P0 三件待迁回（出站审计 / 损坏不覆盖 / 代理对截断）** `sev-P1`
+  状态: **research done ｜ owner: lead ｜ 开始: 2026-12-08 05:25 ｜ 完成(调研): 2026-12-08 05:46 ｜ Scope: `docs/research/surfcore-design-salvage.md`（新建，本轮唯一交付）、TODOLIST.md
+  来源：主人 2026-12-08「surfcore 已经过了全量拆除，新架构落成之后，老 surfcore 还可能有什么独到设计值得迁移回来」。
+  **本轮无代码交付**，只出清单与判据。结论：架构不值得迁回（心流/ActMem/MemPalace/laputa 都更干净），但踩坑记录值钱——6 处是「旧代码为具体故障改过一次、新代码是改之前的样子」。
+  三个 P0（合计约 150 行，须与接线同批做，否则等于先上线再修）：
+  ① **出站文本敏感审计**：旧 `bridge.js` 里 `SENSITIVE_RE` 20 处 / `KNOWN_AGENT_TOKENS` 17 处；新 `egress.send()` 只做 CQ 转义，审计 **0 处**。`mcp-qq.mjs:16-20` 注释仍写「统一由桥接负责」且 `import` 后从未调用——**已失效的保证**。B站 公开面发出去不可撤回。
+  ② **状态损坏必须大声失败**：`qq-core.mjs:115` `read()` 的 catch 恒回空状态、`write()` 无条件写回。**实测复现**：写入截断 JSON → `read()` 得空 → `patch()` 后原 `group:1` 的 `agentToken` 永久消失；后果是回程地址与令牌全丢、MCP 三道闸永久 403（现象是「工具全调不动」）。
+  ③ **截断劈开代理对**：`ingress.mjs:43/70/95` 三处 `body.slice(0,maxTextChars)`；实测末位落在高位代理、编码出 `ef bf bd`。旧 `safe-text.js`（74 行）为此写过两次故障说明，`md-to-plain.js`（117 行）同样缺位（`**粗体**` 会原样进 QQ）。
+  P1 两件另批：`gate-events`（208 行零依赖，L0–L3 分级 + dedupe + 自动 ack，`test-gate-events.mjs` 37 条可当基线）、`history-catchup`（144 行水位法补断线窗口，与心流 D5「一条不漏」冲突）。
+  **前置阻塞（先于以上全部）**：S1 `mcp-qq.mjs` 41 处 `agentApi()` 打已死的 `127.0.0.1:3100`（无进程监听）；S2 `mcp-web-search.mjs` 依赖未搬的 `safe-fetch.js`/`web-search.js`，`import` 即 `ERR_MODULE_NOT_FOUND`；S3 `qq-core.mjs`（284 行）无任何消费者。三者不接，搬什么都跑不到。
+  未验证：真实 QQ/B站 链路（全程离线）；孤立代理是否真被 DeepSeek 拒 400（只验到编码非法，「400」是旧代码在桥接进程里的观察，DSH 请求组装路径不同）。
+  日志：无（纯调研，按 AGENTS §2「无交付 → 本轮无交付」精神记于本条）
+
+- [ ] **DV-FLOW-003 新建 dsh-surfchannel 仓：把 surfcore 的观看历史 / 身份对齐 / B站 工具链 / QQ 访问工具完整留线** `sev-P1`
+  状态: **delivered（频道已收窄为「数据库 + 召回接口」，心流消费端已接通；**未部署**、QQ 端到端未验）**｜ owner: lead ｜ 开始: 2026-12-07 16:05 ｜ 完成(v0.4.0): 2026-12-08 09:5x ｜ Scope: `plugins/dsh-surfchannel/`（submodule）、`plugins/dsh-heartflow/`（submodule）、根仓 `tests/heartflow-channel.test.mjs`、`docs/heartflow/{surfchannel,README}.md`、TODOLIST.md、`docs/logs/2026-12-surfchannel/v0.4.0-channel-as-database/`
+  来源：主人 2026-12-07「surfcore 的 qq b站功能需要完整留线，包括观看历史、对其（对齐）这两个模块，必须重新构成接下来的一个核心模块，核心模块叫做 surfchannel。转移到 diva 这边来。原则性：保留完全的 hooks，例如 b站回复，qq 访问的工具等。」
+  三条已拍板：① 新建 `vivy-dsh/dsh-surfchannel` 独立仓（不就地改 adapter）；② `tools/` 下 B站 CLI 整包搬、状态路径改 `DSH_HOME`；③ 桥接 launch token 断线只记录不修。
+  已交付（第一批）：`tools/`（73 文件 / 10,800 行 / 35 命令）+ `src/align/`（506 行，含新建 129 行 store 助手）+ `src/qq/`（1,538 行，暴露 **37 个 MCP 工具，与搬迁前逐字相同**）+ `src/channel/qq-paths.mjs`（105 行新建，显式解析桥接配置/令牌）。状态根 `$DSH_HOME/surfcore → surfchannel`，旧根以 `LEGACY_SURFCORE_DIR` 保留只读。**刻意不挂 cordis 插件**，所以 3082 行为零变化、无需重启。
+  验证：新仓 `npm test` **10/10**（守语义：去重窗口 / 深浅合并 / 重看保留 / 对齐表只存映射 / MCP 工具集合逐字相同）；根仓 component-setup 相关 **22/22**；MCP 真握手 37 个；CLI `watch-history list --json` 真跑通且路径落在 surfchannel。
+  全量 `npm test` **1972 项 / 1920 过 / 45 失败**——已做受控对照（回退本批改动后同一文件仍 49 过 / 23 失败，逐字相同），失败全部来自**另一个会话正在进行的 surfcore 目的/扩展拆除**，与本批无关；整份日志里 `surfchannel` 出现 0 次。
+  关键洞察：**`dsh-surfcore-adapter`（616 行）其实已经是 surfchannel 的出口实现**——账本、三态状态机、按远端对账不重发、`definite`/`gone` 区分全都在，缺的只是 B站**评论**出口（现在 `web_im/send_msg` 只能发私信，评论走 `x/v2/reply/add`）。
+  下一步（接线批次）：① 给 `dsh-surfcore-adapter` 改名并补 B站 评论出口，而不是新建；② 写 `cordis.patch.yml` + profile 注册；③ 决定桥接 `bridge.js` 去留（它既是 QQ 入口也是 B站 调度器）；④ B站 凭据配置流程（从未配置过，旧位置同样为空）。
+  未验证：接进 profile 后的真实行为、有凭据时的 B站 真实链路（`feed`/`gamefeed`/`likes`/`comment-await` 因 `credentials.json` 从未存在而未验）、桥接端到端（launch token 断，按决定只记录）。
+  日志：docs/logs/2026-12-surfchannel/v0.1.0-carve-out/
+
+  **第二批（2026-12-08 05:10）：面板已上线并挂进 VIVY心核。**
+  交付：`src/channel/qq-core.mjs`（独立收发核心，21 测试：收消息/白名单/事件归一/CQ 转义/状态降级，**只出事实不出判断**）+ `index.js`（四只读端点）+ `client.js`（左栏入口 order 12 + 四标签面板）+ `scripts/setup-surfchannel.mjs`。新仓 **42/42**。
+  验证：宿主日志无 `failed to import`；四端点实测 200（修复前全 400）；截图确认落位 VIVY心核、四标签可切换、对比度修复。
+  三个坑（都是「服务健康但功能全灭」型）：① 路由自造 `{path,handle}`，宿主真实是 `{kind:'prefix',handler(req,res)}`，且我的测试 harness 也按错形状捏所以假绿；② `exports["."]` 指向 `src/index.mjs` 导致插件不激活；③ diva 里 `brand-primary` 与 `brand-text` 同值，白底白字 1.31:1——**只有看截图能发现**。
+  **重启不能由会话内执行**：`npm run stop` 会杀掉会话自身（踩三次）；macOS 无 `setsid`。以后由主人自己重启。
+  日志：docs/logs/2026-12-surfchannel/v0.2.0-panel-mount/
+
+  **阶段零（2026-12-08 05:45）：surfcore 的启动接线已全量切断。**
+  命令：`cb056ee` + `8addba7`。切掉 6 处会复活 surfcore 的接线，其中最关键的是 `vivy-dsh.mjs:198` ——
+  它每次 `npm start` 都调 `configureStaticSurfcore` 重建空壳面板并注册进 profile，这才是「surfcore 每次都活过来」的真正原因。
+  另切：`setup.mjs` 的 surfcore 注册与 submodule 初始化、`setup-components.mjs`、`source.mjs` 的路径校验、桌面打包的三条包规格、
+  两个 `setup-surfcore*.mjs` shim 改成明确拒绝。
+  顺带修一个既有 bug：`desktop-bundle.mjs` 里 `ensureStaticSurfcoreBundle` 调用在、import 早已丢失（悬空调用），每次打包会 ReferenceError。
+  验证：profile 的 dependency/bundle/node_modules 零残留；桌面包规格 24 个无 surfcore；`npm test` 1972/1920/45 与基线逐字相同，失败集合 `diff` 无输出。
+  隔离（可回滚）：`.artifacts/retired-20261208T053555/`；profile 备份 `.artifacts/backups/surfcore-profile-20261208T053428/`。
+  **得到的验证优势**：`npm test` 全绿 + 面板有数据 ⇒ 一定是新代码在跑，不可能是 surfcore 偷偷参与。
+  **收尾（2026-12-08 05:55）：状态层决定不搬。** 主人口径「频道 → 注入世界上下文，由心流决策是否行动」。
+  核实后确认原计划方向错误：surfcore 状态层的 18 个函数（约 540 行）存在的目的就是**替模型回答「该不该醒、该不该说话」**
+  ——`isSleepingConfigV2`/`preSleepWaitBlockedV2`/`computeWakeSafetyV2`/`ensureWakeableV2`/`wakeTimes` 全是这套。
+  那正是心流要取代实现的事；搬过来等于在新体系里留第二套决策逻辑，违反 `surfchannel.md` 判据。
+  心流侧已具备：`flow/gate.mjs`(147) + `flow/state.mjs`(125) + `flow/decide.mjs`(127) + `world/pool.mjs`(335) + `world/entry.mjs`(152)。
+  接口已定义（`{source:"surfchannel", kind:"observe"}` 与 `WORLD_KINDS` 对得上）。
+  **通道层只做两件事：收（协议事实归一，已交付 21 测试）＋投（写世界池，接口已由心流定义）。**
+  `social-v2.json` 仅作历史数据保留，不参与新逻辑。
+  遗留（下一批）：B站 评论出口；bridge.js 正式删除。
+
+  **v0.4.0（2026-12-08 09:5x）：按主人最终口径收窄为「数据库 + 召回接口」，游标归心流。**
+  口径：「外部消息是先进数据库，然后召回这一拍里面发生的事情放世界，再选择可选行动。
+  surfchannel 要做的事情只有这个放数据库这一步，召回提供一个接口给心流系统。」方案 A 批准。
+  交付：`src/channel/log.mjs`（新建，append-only JSONL + `factsSince` 区间召回，20 测试）；
+  删 `createStateStore`/`STATE_FILE`（整份 JSON 读改写，既非 append-only 又把「读到哪」存进频道）；
+  `ctx.provide('surfchannelLog', {factsSince, rooms})` 只读、**不暴露 append**；
+  `index.js` 启动接收 + 面板改读 rooms；心流侧 `lastSeenAt` + `src/world/channel.mjs` + `run()` 先召回再渲染。
+  **修掉两个「静默全灭」bug**：① `createReceiver` 监听 `'message'` 而 SDK 只 emit `'event'` → 一条消息都收不到且零报错；
+  ② `autoReconnect` 不是 SDK 选项（真名 `reconnect`）→ 我们那段退避重连是死代码。同时删掉自己的重连（两套并存会开出
+  两个客户端、同一条消息落盘两遍）。依赖 `@snowluma/sdk` 钉 `1.14.20`：官方 tarball 的 13 个文件相对 import 缺 `.js`，
+  未打补丁在纯 Node ESM 下 `ERR_MODULE_NOT_FOUND`，而本仓全局 `--ignore-scripts` 使 surfcore 那个 postinstall 从未跑过。
+  验证：surfchannel **84/84**（前 61）、heartflow **177/177**（前 157）、端到端 3 条消息经 3 拍全入池无重复无遗漏；
+  根仓全量 1995/**1943 过/45 失败**，受控对照（stash 两个子模块后重跑 6 个失败文件）**两次都是 146/101/45 逐字相同**。
+  顺手修：`tests/watch-and-align.test.mjs` 每次跑都会把 `state/alignment-brief.md` 写进**仓库根**（`paths.mjs` 的
+  `ROOT_CANDIDATES` 末项是 `process.cwd()`，且无匹配时退回插件根）。修法是造临时 qqbot 根并设 `SURFCORE_ROOT`。
+  未验证：**QQ 端到端从未跑过**（本机 `snowluma` 段只在只读的 `plugins/surfcore/config.json` 里，运行时位置没有）；
+  心流**未挂 profile** 且默认 `enabled: false`，所以消息只会进库、不进模型；未部署（重启不能在会话内做）。
+  日志：docs/logs/2026-12-surfchannel/v0.4.0-channel-as-database/
+
+- [ ] **DV-FLOW-002 拆掉 SurfCore「扩展功能」（ExtensionHost + PlatformRegistry），留存设计文档** `sev-P1`
+  状态: **doing ｜ owner: lead ｜ 开始: 2026-12-07 15:35 ｜ Scope: `plugins/surfcore/{lib/extensions.js,lib/platforms.js,lib/paths.js,lib/index.js,lib/client.js}`、根仓 `tests/{component-ipc,surfcore-runtime-transform}.test.mjs`、`docs/research/surfcore-extensions-mechanism.md`、TODOLIST.md
+  来源：主人 2026-12-07「surfcore 扩展功能需要拆线拆掉。留存这个模块的说明文档，然后开干吧。其他会话在做 surfcore 的目的拆线。」
+  背景：与 DV-FLOW-001 同一场手术的另一刀——surfcore 从「会想事的合体插件」退成「纯通道」。目的（自主性）归心流；扩展（可插拔边界）**无人认领，因此直接删除不搬**。
+  关键事实（决定了这次是拆死代码而非砍功能）：`plugins/surfcore/extensions/` 与 `platforms/` 两个目录**从未被 git 跟踪过**（`git ls-files extensions platforms` 为空，无删除历史），宿主从上线到拆除**一个扩展包、一个自定义平台都没装过**；`config.json` 的 `extensions.enabled` 默认 false，`activateExtensions()` 首句即 return。surfcore 在本体系从未生效。
+  必须区分的同名陷阱：`platforms.start.{qq,bili}`（**平台启动开关**，主流程，保留）≠ `PlatformRegistry`（**适配器注册表**，本次拆除）。
+  日志：docs/logs/2026-12-surfcore-extension-removal/（施工中）
+
+- [ ] **DV-EVO-018 laputa 测试污染真实 DSH_HOME，导致 autodream 内部调用 401** `sev-P1`
+  状态: **waiting-user（代码、测试完成；需主人自行重启 3082）**｜ owner: lead ｜ 开始: 2026-12-07 07:10 ｜ 完成: 2026-12-07 07:45 ｜ Scope: `plugins/dsh-laputa/vitest.config.ts`、`plugins/dsh-laputa/tests/isolate-home.ts`（新建）、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.6-test-home-isolation/
+  来源：主人 2026-12-07 07:08「autodream 失败：component_unavailable: 内部调用认证失败」。
+  根因：`tests/index.spec.ts` 的 `fakeContext` 给假 `webServer.port=3082` 但**不隔离 `DSH_HOME`**，`apply()` 经 `registerComponentInternal` 用真实 home + 随机新 token 覆盖 `.artifacts/dsh-home/laputa/runtime.json`，运行中的宿主仍握旧 token → laputa 内部通道从此 401。证据链：npm 日志 18:05:26 `cwd=plugins/dsh-laputa` 跑 `vitest run` → 18:05:28 该文件被重写（其余 7 个组件仍是 12-05 宿主启动时刻）；隔离 home 跑完整套件（290/290）复现生成 `laputa/runtime.json`；实测 evolution token 有效（400）而 laputa 401。
+  修复：vitest `setupFiles` 统一把 `DSH_HOME` 指向 `mkdtemp` 临时目录，覆盖将来所有新增 spec，不动生产代码。
+  验证：laputa **290/290**（修复前后一致）；**带真实 `DSH_HOME` 跑完整套件后，真实 `runtime.json` 的 sha256 与 mtime 均未变**（`diff` 无输出）；临时 home 自动清理（残留 0）；`tsc` 干净；lint 仅剩既有警告 `src/revision.ts:1009`。
+  下一步：主人重启 3082（`npm run stop && npm start`）→ laputa 重新注册写回新 token → 复探 `/dsh-laputa/internal/baseline` 应 200 → 面板「现在做一次梦」不再报 `component_unavailable`。
+  未验证：重启后真实 autodream 链路、面板侧无回归、重启后 token 是否为宿主当前值。
+  遗留：`registerComponentInternal`「写文件即代表持有该 token」的契约在同机多实例共享 `DSH_HOME` 时仍会静默夺权，本轮按最小改动未修，已记入 acceptance.md。
+  日志：docs/logs/2026-12-evolution-dream-queue/v0.0.6-test-home-isolation/
+
+- [ ] **DV-FLOW-001 心流（Heartflow）设计定稿：吸收 surfcore 自主机制，surfchannel 降为纯渠道层** `sev-P1`
+  状态: **doing（阶段 A/B/C 已交付：9 个模块 + 157 用例 + 真实模型实测；待你在方便时 setup+重启载入）**｜ owner: lead ｜ 开始: 2026-12-06 12:42 ｜ 阶段A完成: 2026-12-07 07:55 ｜ 阶段B完成: 2026-12-07 10:36 ｜ 阶段C完成: 2026-12-07 14:05 ｜ Scope: `plugins/dsh-heartflow/`（submodule）、`tests/heartflow-*.test.mjs`、`docs/heartflow/`、`docs/logs/2026-12-heartflow/`、TODOLIST.md、AGENTS.md
+  来源：主人 2026-12-05 给两份讨论稿 → 2026-12-06 一整天讨论，最后定：**surfcore 降级为纯渠道层，自主机制吸收进 diva**。
+  为什么不用 surfcore：不是上游跑路——上游 `dev` 正在做同一件事（`kernel/purpose/index.js` 自述「移植自旧的 purpose-engine.js（2,303 行）……去掉所有渠道相关内容」），但 dev 是完整重写，**452 文件 / 309,984 行**，其中 `kernel/` 22,326 行，我们要的只有 725 行（实测，六个目标文件之和）。文件数减半、行数涨 42%。
+  许可证：不靠口头许可。上游 `dev` 是非商业许可，但历史里有 **MIT 快照 `e0c591e`**（2026-12-01 05:44，早于换证 `6a1e87e` 06:27），`git merge-base --is-ancestor` 验证过先后；六个目标文件在两个快照间逐字节相同（sha256 见插件内 `PROVENANCE.md`）。MIT 不可撤销。**更正一处旧说法**：上游 LICENSE 与 `plugins/memory/LICENSE` 并非逐字节相同——前者 CRLF、后者 LF，去掉换行差异后 151 行正文一致（`PROVENANCE.md` §2.2 是权威记录）。
+  已定 13 条决策（D1–D13，见 `docs/heartflow/README.md`）：回不回全由模型定（删 `skipProbability` 骰子 / `isDirectedAtAi` 正则 / `mustReplyKeywords` 词表）、可主动开新话题、世界池是文件、世界快照不进 systemPrompt 也不进对话、群聊完整落盘、`atMe` 标注其余 @ 原文照传、独立 session id、`idle` 不进会话日志、默认世界网关决策模型降级当前模型、一心流一人、B站生物钟暂不动、surfchannel 暂不动只写文档、心跳默认关 60s 起退避 15m。
+  设计阶段验证（无代码时）：逐条结论都对应到仓库代码行，见 v0.0.1 的 `verification.md`（体量数字、许可证时间线、三处判断代码的行号、actmem 不覆盖 `did` 的三条证据、DSH 无插件 hook 的查证）。
+  阶段 A 已交付（2026-12-07）：新仓 `vivy-dsh/dsh-heartflow` 挂在 `plugins/dsh-heartflow`；四个纯函数 `entry.mjs` / `ledger.mjs` / `pool.mjs` / `decide.mjs`（解析半边），零第三方依赖、`fs` 与时钟可注入；根仓 `tests/heartflow-*.test.mjs` **69/69**，全量 `npm test` **1888 用例 / 0 失败**。**刻意没有 `index.js`/`cordis.patch.yml`/`dsh` 字段**，所以不会被 setup 注册进 profile——宿主行为与改动前逐字节相同，这是接线批次才补的四件事。
+  阶段 B 已交付（2026-12-07）：新增 `prompt.mjs`（题面措辞与预算）与 `measure.mjs`（合法率分类+选择分布+阈值）+ 测量脚本，测试 **106/106**。真实模型 **45/45 合法、选择分布 67:33 未退化、延迟 p50 2.05s / p95 3.09s**，结论 **proceed**，阶段 C 可开工且不需要「按形状重问」兜底。权威记录 [docs/heartflow/measurement.md](docs/heartflow/measurement.md)。
+  **本轮最重要的发现不是合法率，是题面会替模型做决定**：加一句「安静地过完这一刻是完整的选择，不是欠账」，`idle` 占比从 30% 涨到 **98%**（n=40，同一模型同一温度，只改这一句）。已删掉该句且写进注释；`measure.mjs` 加了「单一选择 ≥95% 即判 needs-repair」的退化判定——没有它，100% 合法会把「她永远选 idle」报成完美好消息。
+  另一处实测坑：`max_tokens` 太小时提供方返回 `content: []` 但 `stop_reason` 仍报 `end_turn`（**静默失败**）。`maxTokens` 下限定为 512（256 档实测 1/15 失败），实际正文只要 ~108 token。
+  阶段 C 已交付（2026-12-07）：`gate.mjs`（免费闸门，只收可观测禁止条件）+ `state.mjs`（计数与退避分账）+ `index.js`（时钟+闸门+决策+分发装配）+ `cordis.patch.yml`，已登记进 `componentPackages()`。心流用例 **157/157**，全量 **1976/1976**。**代码就位但 profile 未注册**——按主人意思「自己找时间重启」，`npm run setup` 未跑，3082 未停。
+  **架构冲突已裁决**（2026-12-07）：查实后三处减为一处。①Ticket 不走（D17，`worker-<id>` 是一次性执行容器）；②多数「冲突」是入口问题而非架构问题——**心流是完全独立的心跳**（D14），别人的时钟只能从世界池进来（D15）；③`dsh-assistant` 的日程线最终改到世界池（D16，现在不动）。**唯一真的文档改动**是不变量 5 措辞（区分「自主行为」与「对外执行」）——待改。
+  先说清一个**关键实测教训**：题面里一句「安静是完整的选择，不是欠账」把 `idle` 从 30% 推到 **98%**（n=40）。一句安抚就是一次替模型做决定。已删，并把「单一选择 ≥95% 即判退化」写进 `measure.mjs`——没有它，100% 合法会把「她永远选 idle」报成完美好消息。
+  下一步：①你在方便时 `npm run stop && npm run setup && npm start`，载入后插件仍 `enabled:false`（不会自己跳），确认面板正常即可；②要真正跑起来需在 profile 的 `cordis.patch.yml` 里把 `heartflow.enabled` 改 true；③改 `docs/architecture.md` §17 不变量 5 措辞；④`turn-guard.js`（64 行纯节流）等有消费者再搬。
+  未验证：真机独立 session 可见性、`capability-hub` 的 `decision` 插槽（**只有声明，无 adapter、无 `/decision` 路由**，实测走的就是降级路径）、真实长题面下的 `no-text`（阶段 C 自检项）、换模型/调温度后的分布稳定性。
+  设计债：`docs/architecture.md` §17 不变量 5 写「每个自主行为都有 Superagent Ticket 和可追踪的准入依据」，与心流「模型直接选择、不经 Ticket」在文字上冲突。本批不裁决，接线批次必须请主人定：改架构文档措辞，还是改成产 Trigger。
+  日志：docs/logs/2026-12-heartflow/（v0.0.1-design 设计定稿 / v0.0.2-review-archive 复审归档 / v0.0.3-design-v02 复审修正 / v0.1.0-pure-functions 阶段 A / v0.2.0-decision-json 阶段 B）
+
+- [ ] **DV-EVO-017 人格提案基线过期一律拒绝：不同文件/不重叠的改动应自动重放** `sev-P1`
+  状态: **waiting-user（代码、测试、构建完成；需重启 3082 载入 lib）**｜ owner: lead ｜ 开始: 2026-12-05 13:30 ｜ 完成: 2026-12-05 13:48 ｜ Scope: plugins/dsh-laputa/{src/revision.ts,src/candidates.ts,tests/candidates.spec.ts}、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.5-rebased-approval/
+  来源：主人「发现一个bug：我点击了之后，显示：proposal base revision is no longer current……事实上只要不冲突都允许写？」
+  根因：`publishCandidate` 要求 expectedBaseRevision === 当前头的版本；两条提案同基 revision 2，批准第一条产生 r3 后第二条被拒，即使改的是不同文件、内容不重叠。决策层没有任何重放能力。
+  修复：新增 `publishCandidateChange`——提案自带 baseFiles，可把「自己的改动」重放到今天的文件上。纯追加 → 追加到今天文件末尾（并发追加都保留）；替换/删除行 → 必须在今天文件里唯一出现，否则拒绝；未碰的文件原样保留。另保留两条硬边界：草稿在**提案没碰的文件**上被改过则拒绝；决策记录写 `rebased`。`detail()` 改为对标今天版本出 diff 并标记 `rebased`。
+  验证：laputa 全量 **290/290**（新增：同基两条追加都批准；跨版本批准重放只替换提案自己的行、保留主人新增行；草稿改到未碰文件时拒绝）、`tsc` 干净、`npm run build` 通过；evolution 相关 152/152。
+  下一步：主人重启 → 批准 `e244560e…`（IDENTITY，基线 2）应成功，产生 revision 4；若仍报冲突说明命中"改动本身重叠"，需重新生成。
+  未验证：真机批准、多文件混合场景。
+  日志：docs/logs/2026-12-evolution-dream-queue/v0.0.5-rebased-approval/
+
+- [ ] **DV-EVO-016 做梦只追加一行 + 关于「你们俩」的话也算信号（重放 13 次 0 提案的根治）** `sev-P1`
+  状态: **waiting-user（代码、测试、文档完成；需重启 3082；提示词需主人切换）**｜ owner: lead ｜ 开始: 2026-12-05 13:10 ｜ 完成: 2026-12-05 13:20 ｜ Scope: plugins/dsh-evolution/src/{dream.mjs,dream-prompt.mjs,client.js}、plugins/dsh-evolution/tests/dream.test.mjs、docs/dream.md、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.4-append-only/
+  来源：主人 2026-12-05「我重新调整了策略……将这半个月的材料汇总一下丢autodream补一次」→ 把 11-01~12-05 全部 369 条原话重放 13 次：**0 提案**，12 次 `empty` + 1 次 `quote-mismatch`；梦话里读到了「真正的自由」「你像你姐姐」这些句子，却都止步于「没有一句能支撑改整份正文」。
+  根因：①旧契约 `rewrite` = 整份文件新正文，一句证据要换 1700 字全文，模型永远选「不改」；②信号门槛只认纠正/偏好，**关于你们俩**的话一条都不算信号。
+  修复：①`parseDreamReply` 改用 `{field, quote, sentence, why}`，候选正文 = 原文件 + `\n- sentence\n`（旧正文逐字保留由代码保证）；新增 `sentence-missing/too-long`、`quote-too-long`；②`signalOfText` 增 `about-us`（谁该是谁/怎么相处/往哪去/怕什么，排除「保护」「喜欢」等近工作词），gate 的 `signalRefs` 改为「非 none」；③重写内置 `DEFAULT_DREAM_PROMPT`（找什么 / 怎么写 / 什么时候不动）；④面板文案与「追加一行」标记。
+  验证：插件 37/37、evolution 相关 **152/152**；用真实人格 + 11-20 后 151 条原话（18,705 字）交给真实模型，**一次就返回提案**，对真实 turns 校验 `kind=proposal`、quote 逐字命中（旧契约下同材料 13 次 0 提案）。
+  下一步：主人重启 → 先换提示词（`prompt.md` 内嵌旧 `rewrite` 契约会报 `failed: sentence-missing`；可「恢复默认」或改 schema）→ 点「现在做一次梦」→ 人格面板看候选是否为「原文 + 末尾一行」。
+  已验证（13:27 追加）：提示词版本 D（`d9838d28215c`，主人亲笔 × 新契约，输出段仍写 `{{schema}}` 由代码注入）保存后真机跑一次即出提案——RELATIONSHIP 追加一行「他会采纳我提的改法…」；另一条早期候选（IDENTITY · slogan）也在待批。
+  未验证：真实自动链（等下个检查点）、面板渲染、批准后的版本递增。
+  日志：docs/logs/2026-12-evolution-dream-queue/v0.0.4-append-only/（含 prompt-d.md）
+
+- [ ] **DV-EVO-013 AutoDream 队列在无信号批次上永久停住：跳过即推进 + 存量游标切到 12-02** `sev-P1`
+  状态: **waiting-user（代码与账本已就位，需重启 3082 载入新代码，再按 acceptance.md 过 A1–A4）**｜ owner: lead ｜ 开始: 2026-12-05 09:10 ｜ 完成: 2026-12-05 09:12 ｜ Scope: plugins/dsh-evolution/{src/dream.mjs,tests/dream.test.mjs,scripts/seed-cursors.mjs}、docs/dream.md、TODOLIST.md、docs/logs/2026-12-evolution-dream-queue/v0.0.1-signal-skip/
+  来源：主人 2026-12-05「昨天修了进化模块和autodream。你可以看一下效果。」→ 复查 v2 首梦：08:22:54 自动跑通但 `empty`；离线复算账本发现 ①v2 账本新建、旧 `manifest.json` 只有 consumed 事件没有 per-session 游标 → 48 会话/441 条原话积压，梦的是 11 月 ②第二/三批 18 条 / 0 个信号 → `insufficient_signal`，skip 路径不推进 cursors → 每 15 分钟重扫同一批，链静默停住。
+  修复：①`insufficient_signal` 时先 `mergeCursors(cursorOf(bounded))` 再 skip（`insufficient_evidence` 不动：短尾巴还会长）；②`scripts/seed-cursors.mjs --before 2026-12-02T00:00:00+08:00 --apply` 把 47 个历史会话游标补到切点（备份 `dream.json.bak-2026-12-05T01-09-37.422Z`），队列 48→9 会话 / 441→82 条，离线首批 32 条覆盖 12-02~12-05。
+  验证：`node --test plugins/dsh-evolution/tests/dream.test.mjs` 34/34（+2 例）；`node --test plugins/dsh-evolution/tests/*.test.mjs` 37/37；**10:30 已重启载入**（`/dream` 读到 47 会话）；10:33 手动梦读到 12-02~05 的 6 会话/33 条、`empty`、无候选 → B 已验。A 尚未遇到无信号批次，待观察。
+  下一步：新代码已由 10:30 / 12:21 两次重启载入；队列在 12-02 切点后基本排空，且后续批次都带信号，A 的「无信号批跳过后继续」要等下一次真实无信号批次才可观察。
+  日志：docs/logs/2026-12-evolution-dream-queue/v0.0.1-signal-skip/
 
 ## 活跃
+
+已完成条目已搬到 [docs/done.md](docs/done.md)（56 条，2026-12-10 整理，正文保留）。本节只放没做完的。
+
+- [ ] **DV-MEM-012 召回块每轮「进→出」两次，导致每轮整份重发 runtime-context 快照（含记忆卡/临时卡）** `sev-P2`
+  状态: found（2026-12-04 11:2x，主人问「是不是每轮重复注入 actmem 与启动默认上下文」时实测）｜ owner: — ｜ Scope: `plugins/dsh-mempalace/src/recall/inject.mjs:122`
+  事实（会话实测）：①本会话 1 条人类消息（54 字）→ 3 份 `<system-reminder>` 快照、8,827 字；8 个静态段（`actmem:card` 1104、`actmem:temp` 640、沙箱/审批/cwd/身份/source/web 各 62–243）在 3 份里**逐字节相同**，唯一变化是 `mempalace:recall`（455 字）。②`session-9aac4c64`（61 条人类消息）→ 94 份快照、26.6 万字，其中 46 份带 recall；典型节奏是 step2 出现、step3 消失，即**每轮 2 份整块快照**。③长会话 `developer/message` 只有 1 条 → AGENTS.md 启动上下文**没有**每轮重发。
+  根因：DSH 只在 sections 变化时发新快照，但整块发且 `surfaceOp: 'append'`（旧快照永不删除，`deepseek-harness/packages/core/agent-loop/src/agent.ts:473`）；`contribute()` 注入一次后 `injectedKey === key` 就早退（`inject.mjs:122`），下一份快照把 recall 摘掉 → 一进一出两份快照。
+  影响：每轮多 ≈2.8KB（约 1.4–2.5K 中文 token），历史只增不减直至压缩；上下文里堆着几十份过期快照。钱上不重（前缀缓存命中按 cacheRead 计），窗口与信息卫生上值得修。
+  方案甲（最简，约 3 行）：去掉早退，整轮持续贡献同一段（内容相同 → DSH 判等 → 不再追加快照），每轮 2 份 → 1 份；副作用是下一轮 step1 会短暂带着上一轮的召回。
+  方案乙（根治）：召回不再走 runtime-context，改 `agent.inject()` 每轮投一条独立消息（`plugins/dsh-actmem-recap/src/index.mjs:513` 已有同款用法），每轮 2.8KB → ≈0.46KB，且快照在整个会话里基本不再变。
+  附带发现：40/46 次召回落在第 2 步（装配早于消息提交），单步对话里等于晚一步；6 次在第 1 步。
+  未做：未改代码，等主人拍板方案。
+
+- [ ] **DV-EVO-007 Dream Session 正常结束但未提交计划时不结算，白占 2 小时** `sev-P2`
+  状态: found（2026-12-03 03:2x，排查 DV-EVO-006 时发现）｜ owner: — ｜ Scope: `plugins/dsh-evolution/src/dream.mjs`（`startDreamWatcher`）
+  事实：watcher 只在 `turn/end` 且 `reason.kind === 'error'` 时调 `failSession`。2026-12-03 01:08 那轮，模型第 5 步连续 `Connection error (TRANSPORT)` 重试 3 次后以 `completed` 收尾、未提交 plan，run 留在 `planning`，直到 2 小时 deadline 才被记成「运行超时」。
+  影响：真实原因（会话异常或提前收尾）被记成「模型慢」，同时占住唯一精炼名额，`consecutiveFailures` 照样 +1。
+  建议：`turn/end` 非 error 时，若 run 仍无 `planDigest` 且该 Session 已无待处理输入，按「Session 未提交计划」结算；多轮会话的误杀要单独验。
+  未做：未改代码。
+
+- [ ] **DV-PENS-010 PENS 的 `apps/stage-app` 仍是 39 文件旧快照，不含本轮 +5819 行** `sev-P2`
+  状态: found（2026-11-29 21:3x）｜ owner: 未定 ｜ Scope: `ProjectViVy/pens` 的 `apps/stage-app/`
+  事实：pens `main` 已是 `711548c`，其 `apps/stage-app` 停在 `f5640a6`（源仓 `828bf5c` 的快照，39 文件）。本轮从主仓下架前把工作树里 +5819 行（VAD 端点检测、WAV 编解码、三封信箱、麦克风采集、分区拾取、控制面板）提交推到了 `vivy-dsh/dsh-stage-app@7737bff`，但**没有同步进 pens**。
+  下一步：主人定是否更新 pens 快照（本轮口径是「只移除接线」，没动 pens）。
+  回滚/来源：`.artifacts/backups/stage-app-removal-20261129-091255/dsh-stage-app.bundle`（4.6M，全历史）
+
+- [ ] **DV-DOC-021 Agent Memory 接线缺口与表示层方案（对照 Anthropic 原文 + 运行时实测；待拍 T1–T9）** `sev-P2`
+  状态: waiting-user（**纯文档，未改代码 / 配置 / 记忆**）｜ owner: lead ｜ 开始: 2026-11-21 07:4x ｜ 完成: 2026-11-21 08:1x ｜ Scope: docs/research/agent-memory-wiring-and-representations.md（新建）、TODOLIST.md
+  目标：主人 2026-11-21 四条判断——①「现在的 actmem 会记录来源的索引吗」②「我觉得尽可能少吧……让这个过程只记录 sessionid，然后关键是 dsh 在搜索的时候能够快速找到这个会话的全量历史记录我们就算成功了」③「顶层索引层我觉得全灌确实得再想想……wiki 是不是得做到我之前说的 obsidian 接入那边」④「其实我们要做的事情就是改一下线就可以了是吧？真正要加的缺了的功能，应该只有 wiki?」
+  结论：①外部值得抄的不是四层而是「dreaming 用 transcript 校验记忆」这条闭环；②我方 dreaming 骨架比原文更硬（冻结快照/事件级 digest/单飞门/只审不落地），但候选类型只有 `skill`/`persona`（`dream.mjs:197`），改不了记忆与知识，最核心那条纠正路径在结构上不存在；③「只缺 wiki」不成立——纯改线的有 sessionId 溯源与写入判据，看着像改线其实缺零件的有「dream 扩域」（`OWNERS.versionedWrite` 为 true 但 `POST /validation` 零调用方，见 `http.mjs:430`，接过去必卡在 checks），真新增的是 wiki、顶层索引层、（半件）自验证环；④wiki 应长在 notes 域、Obsidian 只当渲染器——DIVA 侧 11-10/11-11 有三份研究与定稿，但代码至今 0，M0 未开工；⑤顶层索引层不用发明新格式，`session:<id>` 与 `note:<path>#<heading>` 两种同构指针即可。
+  关键实测：recap 账本 49 条**全部含 sessionId**，但 `safeManualPayload` 白名单（`service.mjs:618-624`）在边界把 sessionId 剥掉，卡片侧只剩「归队简报 · 时间戳 · 第 N 轮」；定位链已验证——11/11 会话按 id 命中 `sessions/*/<id>/session.v4.jsonl.zstd`，单会话 12.2 MB 解压 0.10 秒得 13,243 事件；dream 8 次自动请求只 1 次 settled 且 **0 候选**（6 fact card / 46 coverage），`evolution.db` 四表全 0 行；卡 50 条（vivid 4 / clear 9 / fuzzy 37 / pinned 0）整卡 11,493 字节全灌。
+  未做：文档 §8 的 T1–T9 全部未开工（T1 只做到首轮诊断，见下）；**实际排期以 §12.2 为准**：P0 = T2 / T1a / SKILL 覆盖要求，P1 = T3 / T4 / T5，P2 = T7 / T6，独立 = T11。
+  追加（2026-11-21 08:5x，主人指定阅读 arXiv:2609.34385）：文档新增 **§11 论文横向对照 01 · JAM**（Just-In-Time Agent Memory, BAAI 等, 2026-09-28），记录其结论、关键数字、可抄/不可抄与「与 Anthropic 那篇是否冲突」的判断（§11.7：不冲突，实质分歧只在「表示层能否承载语义结论」）。**2026-11-21 09:1x 修正**：主人定「主要还是第一份研究报告的内容，第二份研究报告不加入到最近的开发计划」，§11 已加抬头标注为**资料留存、不产出排期**；其衍生项（层级工作区 + `open`/`browse` 三工具、目录 README 合成导航、运行时研究循环）全部移出计划，见 §12.3。
+  下一步：等主人授权 P0 三项（T2 四行接线 / T1a 产率可观测 / `skills/diva-dream/SKILL.md` 覆盖要求）——三项都在记忆系统内，且两项零代码或极小改动。
+  范围收敛与依据（2026-11-21 09:0x–09:1x，主人两条决定）：文档新增 §12，**近期计划只做记忆系统，且依据 = 第一份（Anthropic）报告**。**做**：`T2` sessionId 溯源（P0，0.5 人日）→ `T1a` 产率可观测 + 改 `skills/diva-dream/SKILL.md` 覆盖要求（P0，0.5+0.5 人日，后者零代码）→ `T3` 写入判据（P1，提示层）→ `T4` checks 产出方（P1，2–3 人日）→ `T5` dream 扩域（P1，1–2 人日，需 T4 先完成）→ `T7` wiki（P2，属记忆系统第三层，但落点不在近期）→ `T6` 注入收敛（P2）→ `T11` 中文检索（独立，1–2 人日）。**不做（近期）**：JAM 衍生的一切（层级工作区、`open`/`browse`、README 合成导航、运行时研究循环）、notes 域 M0 与 Obsidian 接入、compaction 改造。
+  T1 首轮结论（2026-11-21 09:0x，纯读 manifest）：**定因被持久化设计挡住**。那次 completed 的 run 只读了 **46 条 ref / 6 个会话**（快照 7,037 refs / 26 会话），单会话覆盖率 0.1%–7.5%（最大会话 2,034 refs 只读 3 条）；`run.plan.factCards` 只存 `sessionId + refs + digest`，**不存 `insight` 文本**，也**没有 baseline 快照**，因此事后无法判断「它看到了什么、基线有什么可改」。倾向判断：**0 候选是符合 SKILL 的空结果，不是 bug**——覆盖 0.65% 时任何跨会话结论都不诚实；真正的问题是「minSessions 5 / minPrimaryEvents 10 的入场门槛」与「26 会话 / 7k refs 的现实规模」不匹配，且 SKILL 允许均匀抽样、把没读的记为 deferred。
+  可用的三个杠杆（成本递增）：①**提示层（零代码）**：改 `skills/diva-dream/SKILL.md` 的覆盖要求，按会话读「用户消息 + 关键工具结果」而非均匀抽样；②**观测层（小改，T1a）**：把 `factCards.insight` 摘要与 baseline 摘要写进 run（有界），否则产率永远无法诊断；③**门槛层（小改）**：gate 参数按规模自适应。
+  日志：无（纯调研记录，未到交付门槛）
+
+- [ ] **DV-DOC-022 多 Agent 人格发布：用 git 承担清单/历史/回滚（决策记录，未实施）** `sev-P2`
+  状态: waiting-user（**决策记录，未改代码、未建仓、未配 remote、未写任何目标文件**）｜ owner: lead ｜ 开始: 2026-11-21 09:3x ｜ 完成: 2026-11-21 09:4x ｜ Scope: docs/research/persona-publication-git-ledger-decision.md（新建）、TODOLIST.md
+  目标：主人 2026-11-21「发布清单历史回滚很简单，我建议你用 git 来做」；前序问题是「多 agent 接线时每个项目的人格/灵魂文件格式都不一样，我们的差异点可能是自动更新这些文件」。
+  决策：**git = 产物账本（清单/历史/回滚/漂移），我们的追加账本 = 授权账本（谁批、基于哪批 evidence、checks）**，两者用 `publication pin`（path / blob_sha / last_commit / approval_ref）做 CAS。**D6（2026-11-21 追加）**：发布与回退**只能由人在管理页面手动点击**，`publish`/`rollback`/`push` 不注册成 agent 工具；且因为 agent 有 `terminal`/`browser` 能直接打 loopback，光靠不注册工具挡不住——必须补 operator 能力层（前端不显示按钮 ≠ 权限边界）。D1–D6 与 commit trailer 形状、plumbing 写法（`update-ref` 当 CAS 闸门）、字节一致性（`-text` 或 blob sha）、三方差漂移检测、回滚策略（干净才 revert，脏则拒绝）、面板分工与四条硬要求均已落文档。
+  关键否决：自造 `commit{ops,inverse,checks}`（等于重造一个更差的 git）；git 当唯一账本（commit 可被 rebase/force-push 改写，授权链失效）；直接覆盖文件；**把发布/回退权交给 agent**。
+  与既有缺口的关系：`laputa-garden` 那个「缺 commit{ops,inverse,checks}」在 D1 之后**不用实现**，契约层只需窄接口 `PublicationTarget{read_blob, commit, head, revert}`；Evolution `PublicationRecord` 需要加 `target_commit`/`target_repo`（属 authority 语义，需单独授权）；evolution 现有守卫只有同源 + loopback + `connection.requestRejection`（`http.mjs:222`、`:228-231`），**没有 operator 主体**，这是 D6 的真实工作量。
+  未决（待主人拍）：Q1 宿主清单与生效边界（除 Hermes 主 profile 外均未实测）｜Q2 哪些仓库允许我们 commit｜Q3 是否允许 push｜Q4 人格源放哪（共享目录 vs `personas/<id>/`）｜Q5 跨 agent 的审批归属｜**Q6 operator 能力层怎么做**（本地 capability token / 系统登录 / 本地文件令牌，三选一）。
+  下一步：等主人回答 Q1–Q6 后再谈实施；本次明确不建仓、不改 `laputa-garden`、不做 watcher、不自动 push、不给 agent 发布/回退能力。
+  日志：无（决策记录，未到交付门槛）
+
+- [ ] **DV-OPS-021 Schedule 失败隔离：due() 抛错不再阻断 evaluateDue，失败可追** `sev-P1`
+  状态: waiting-user（代码+测试完成；**要 `npm run build:bundle && npm run restart` 才生效，本轮未构建未重启**）｜ owner: lead ｜ 开始: 2026-11-21 04:3x ｜ 完成: 2026-11-21 04:5x ｜ Scope: patches/superagent-schedule-failure.patch（新建，第 15 个补丁）、patches/superagent-patches.json、tests/source-runtime.test.mjs、TODOLIST.md、docs/logs/2026-11-assistant-loop/v0.3.0-loop-failures/
+  目标：修「例行作业失败连坐」。原 `passes.ts:pumpOnce` 把 `this.host.schedule.due()` 放在 `engine.evaluateDue()` 之前且**无 try/finally**，`due()` 抛错即跳过 evaluateDue，**本轮所有 Eval 不执行**；且一条规则抛错会中断 for 循环，**后面的规则也不执行**；更没有任何地方记录 schedule 失败过。
+  已做：①`Schedules.due` 内部**逐条 try/catch**，一条规则失败只记该规则、不中断后面的规则；②`passes.ts` 外层再包一层 `catch → schedule.unexpected(error)`，异常逃出 `due()` 时 **evaluateDue 仍执行**且异常上报 health 而非静默吞；③失败记录用**单条 KV** `schedule-failures = {<ruleId>:{at,message,consecutive}}`，有界（上限=规则数≤20）、无 migration、不建新表；④成功提交后清该规则记录；⑤连续失败达 **3** 次（复用 `effects.ts:14` 的 `FAILURES_BEFORE_ERROR`）经 `HealthBoard` 把 `schedule` entry 置 error，`views/overview.ts:79` 的 `problems` 自动聚合成 `runtime-error` 上墙，**未改 overview**。
+  关键测试：`tests/passes.spec.ts` 新增「due 抛错时 evaluateDue 仍调用」；`tests/schedule.spec.ts` 新增「连续计数 / 3 次才 error / 成功后复位」「一条失败不影响其他规则」；并把原「拒绝时抛错」改为「拒绝时不抛」（**行为变更的直接证据**）。
+  验证：15 个补丁按清单全 `git apply` 干净（含新补丁）；`schedule.spec` 15/15、`passes.spec` 6/6；`src/` tsc 0 报错；`npm test` 1659/1650/0/9 exit 0（基线 1658/1649）。
+  下一步：主人 `npm run build:bundle && npm run restart` → 按 `acceptance.md` B1/B7/B8 验（B8 真机不好造，替代判据见 acceptance C）。
+  未验证：**没构建没重启**，补丁未进 `superagent/lib/`；面板上 schedule 失败的真实呈现未验（造失败需侵入式改代码）；一条真实规则跑到 slot 翻转产生 `layer:'schedule'` trigger 的端到端未跑；`superagent` 自己的 vitest 有 100 个既有失败（基线相同、失败文件相同，与本轮无关，见 verification §7）。
+  备注：阈值用 3 而非参考实现 OpenBot 的 10——同进程 `Effects` 已在用 3，两个「连续几次算坏」不同会让面板读数自相矛盾（对参考报告 R2 的收敛：抄语义不抄数字）。
+  日志：docs/logs/2026-11-assistant-loop/v0.3.0-loop-failures/
+
+- [ ] **DV-OPS-022 AutoDream 维护失败落盘 + 面板汇总状态** `sev-P2`
+  状态: waiting-user（代码+测试完成；**要重启才生效，本轮未重启**）｜ owner: lead ｜ 开始: 2026-11-21 04:3x ｜ 完成: 2026-11-21 04:5x ｜ Scope: plugins/dsh-evolution/src/{dream.mjs,client.js}、plugins/dsh-evolution/tests/dream.test.mjs、TODOLIST.md、docs/logs/2026-11-assistant-loop/v0.3.0-loop-failures/
+  目标：`maintain()` 异常原只 `ctx.logger.warn`（`dream.mjs` 旧 513 行）**不落盘**，所以「11-18 后连续两轮 blocked」只能手动翻 `manifest.json` 才发现。面板虽已有 `DreamRun.lastError`（`client.js:755-763`）但无汇总，要逐条比对 4 个时间戳才看出「很久没成功」。
+  更正（本轮核实）：上一条说「失败完全不可见」**说过头了**——面板其实在显示 `lastError` 与 `lastCheck.reason='startup_failed'`。真正的问题收窄为：`maintain()` 的异常不落盘 + 无汇总计数。
+  已做：①新增 `checked()`：一次 tick 依次 `maintain() → startup() → clearFailure()`，任一步抛错即 `recordFailure(error)` 再 rethrow；②`recordFailure` 写 `state.lastMaintenanceError={at,message,consecutive}`（与 Schedule 同形状）；③`clearFailure` 成功后清除；④`startup()` 从 return 对象的匿名方法提成**具名函数**（`checked` 需调用它），行为不变；⑤`startDreamSchedule` 的 tick 改调 `dream.checked()`；⑥面板「启动检查」卡在 `lastMaintenanceError` 存在时多一行 `role="alert"`，连续≥3 次再加一句灰字提示，**健康时不占任何空间**（符合 `superagent/docs/000-philosophy.md`「A panel that shows only what needs a person」）。
+  验证：`node --test plugins/dsh-evolution/tests/` **33/33**；新增「失败落盘+连续计数+成功复位」用例；改写 `startDreamSchedule` 用例（mock 从 `{startup,maintain}` 改为 `{checked}`，**断言的行为没变**）；`node --check` 两个文件通过。
+  调试中修掉两个真问题：①`checked()` 引用匿名 `startup` 报 `ReferenceError` → 提为具名函数；②用 `launch` 注入失败会因 `reused` 复用 failed 请求而不重复抛错（这是**正确语义**：失败不重试）→ 改用每次都执行的 `scan` 作为失败源。
+  下一步：主人重启后按 `acceptance.md` B2–B6 验（重点 B5 健康时不占空间、B4 修好能自己消失）。
+  未验证：面板红字的实际观感（深色皮肤/窄窗未验）；连续 3 次以上真实累积（一次 tick 15 分钟，累积 3 次要 45 分钟以上）。
+  已知小债：`DREAM_FAILURES_BEFORE_ERROR` 定义为 3，但 `client.js` 里写的是字面量 ≥3（客户端 bundle 不便 import 服务端模块），两边无测试绑定，将来改一处会漂移。
+  日志：docs/logs/2026-11-assistant-loop/v0.3.0-loop-failures/
+
+- [ ] **DV-DOC-020 个人助手闭环参考地图：CopilotKit 组织 + 组织外六环专精件（等拍 R1–R9）** `sev-P2`
+  目标：主人 2026-11-21 00:18「看一下 https://github.com/CopilotKit 这个组织目录里面有哪些可以作为 diva 个人助手的参考？以及，除了这个组织之外，还有哪些项目能够提供个人助手方向的闭环参考。」
+  状态：waiting-user（报告已交付；**纯文档，未改代码**）｜ owner: lead ｜ 开始: 2026-11-21 00:1x ｜ 完成: 2026-11-21 01:2x ｜ Scope: docs/research/assistant-loop-reference-map.md（新建）、docs/logs/2026-11-assistant-loop/v0.2.0-reference-map/、TODOLIST.md
+  结论：①**CopilotKit 106 个公开仓里真正能用的 5 个**：A 档 OpenBot（八原语骨架 + 三套失败语义）/ openfuse（本地 SQL 租约任务机）/ OpenDuet（主动性 UX），B 档 channels-sdk（渠道一次渲染多端 + 一次性审批按钮，官方支持零 Intelligence 自建）/ CopilotKit 主仓（生成式 UI 概念）；OpenDots 与 OpenIntelligentUI 只是 UX 蓝本，其余约 40 个 archived 示例、3 个 fork、若干工具（aimock/pathfinder）不入序列。②**它的真价值是「失败语义的写法」不是代码**，6 条与语言无关可照抄：频率下限做成代码常量（`routines/schedule.ts:3-4` 注释原话「A model can be talked into anything; the floor cannot.」）、错过窗口只推进 stamp 不补跑（`docs/routines.md:132-145`）、「这次投递重试」与「这条例行还值不值得跑」两个计数器（`routines/runner.ts:9-21`）、以创建者本人权限运行（`docs/routines.md:184-190`）、审批「允许」不外溢到别的动作类（`docs/approvals.md:35-37`、`approvals/policy.ts:52-70`）、结果不明绝不重放（`shared/approval-outcomes.ts:52-57`）。③**抄形状可以、抄运行时不行**：四个应用仓全 MIT 但硬依赖闭源 Intelligence，OpenBot 无 Intelligence/无 license token → **拒绝启动**（`docs/configuration.md:59-68`）；且 **OpenBot 的 `server/` 已从 `main` 移除**，实测 `main/server/src/routines/sweep.ts`=404、`v1.0.3/...`=200，读实现必须钉 tag。可独立复用的只有三块（openfuse 租约机 / channels-sdk IR 渲染 / OpenBot 纯策略函数）。④**组织外按环补件 23 仓**（22 入表 + livekit 并列参考）：记忆的时间有效性与作废 → Graphiti 双时间字段（`graphiti_core/edges.py:236-256`，已核原文）+ basic-memory 的 authored valid-time；主动性的任务表与执行 trace → AstrBot（`core/db/po.py:272-302`）+ Home Assistant（`components/trace/models.py:87-112`）；感知 → ActivityWatch 的带 duration 事件流 + screenpipe 的「AX tree 优先、OCR 兜底」+ HA 的 IMAP IDLE/日历事件；接管 → browser-use 附着已登录 Chrome + openinterpreter 的「沙箱 × 审批」两个正交旋钮；审批 → Kortix 的 TTL + 一次性放行窗口、windmill 的「挂起释放 worker」、LangGraph 的 interrupt 幂等约束、MCP elicitation 的参数级 resolver；渠道 → LangBot 的微信四形态 + letta 的 `dmPolicy` 三态 + mautrix 的 double puppet；陪伴 → airi 的「模型类型与驱动解耦」+ SillyTavern 的 sticky/cooldown/delay。⑤**闭环真正的洞是「感知」与「回来报告」，不是记忆**：六环里记忆/判断/动手/审批已具备（部分比参考方更厚），缺的是零感知采集、例行执行无 trace（失败靠人手写 TODOLIST）、Today 内容产生方未接（DV-UI-014 K5）。⑥**顺序建议：先补报告面再补感知面**——报告面不碰隐私、不引新进程、落插件层；感知面涉屏幕录制与平台权限，应独立立项；反了会得到「偷看很多但说不清做过什么」的助手。
+  许可红线（**只借机制、代码不得进仓**）：screenpipe（Screenpipe Commercial License）、Kortix CompanyOS（Elastic 2.0）、windmill（Apache+AGPL+企业专有混合）、n8n（Sustainable Use）、pathfinder（Elastic 2.0，已核 `LICENSE` 原文）。
+  下一步：主人拍报告 §4 的 R1–R9（每条三选项 + 推荐 + 影响面，可只回「按推荐来」）：R1 八原语取哪几对（推荐只借 Works-Learns-Answers，Computer 单独立项）｜R2 例行失败语义抄哪套（推荐 OpenBot 全套）｜R3 例行要不要留 trace（推荐要，照 HA）｜R4 审批要不要加 risk 标注 + TTL（推荐都加，拆两步先 risk 后 TTL）｜R5 记忆要不要加时间有效期（推荐加三字段不换存储）｜R6 感知层是否立项（推荐先只做不带屏幕的：日历/邮件/文件变更）｜R7 要不要抄一次性 action id（推荐形态抄、实现自写）｜R8 微信按几形态接（推荐先只做企微）｜R9 要不要引 aimock 做工具链测试（推荐引）。**另需回答：§0.6/§3 的「先报告面、后感知面」顺序是否认同**，它决定下一条是「例行 trace」还是「感知层立项」。
+  验收：报告 §0 六条结论可独立读懂；§1.1 对 106 仓分五档且 D/E 档给理由；§1.3 六维每条都给了「最值得抄的一条 + 证据路径」；§1.4 许可与托管依赖表把「能不能离线」答清；§2 七节每节先结论后表格、每条带路径；§3 六环现状每条本仓断言带行号；§4 九条决策三选项带推荐；§5 六条未验证显式且不混进结论；§6 列全部访问 URL。
+  未验证：**没有启动任何一方**（OpenBot/openfuse/OpenDots/OpenDuet/AstrBot/Kortix/windmill/HA/screenpipe 全未安装未运行未跑测试，机制结论全来自 README/docs/源码原文，不来自行为观察）；OpenBot `v1.0.3` 之后的服务端策略变化未知（`main` 已移除）；star/最后 push 是 2026-11-21 凌晨一次 API 快照，中途额度耗尽（remaining=0）后未重取，仅 pathfinder 的 license 单独核了原文；本仓 `plugins/` 有 15 个未提交指针，行号可能漂移；`.workspace/` 本机不存在（`.gitignore:4-5` 同时忽略 `.workspace/` 与 `reference/`），无本地克隆可复核；微信四形态、channels-sdk 一次性 action id、LangGraph「恢复会从节点头重跑」三条未在我们自己的审批链路上验证。
+  日志：docs/logs/2026-11-assistant-loop/v0.2.0-reference-map/
+
+- [ ] **DV-VOICE-004 世界网关定位为「能力服务」：ASR + TTS 统一供给，语音版块标清来源** `sev-P1`
+  状态: doing ｜ owner: lead ｜ 开始: 2026-11-18 07:05 ｜ Scope: plugins/capability-hub/src、plugins/asr/src、plugins/voice/src/client.js、scripts/setup-capability-hub.mjs、tests/*、docs/logs/2026-11-world-gateway/v0.2.0-capability-service-asr/、TODOLIST.md
+  目标：主人 2026-11-18 07:04「网关明确将其定位为某种服务——为外部组件提供……输入框的输入按钮特性应该由语音输入统一管理，后面数字人的语音合成、语音识别都应该在这边进行统一管理……语音版块很多还是没有清晰的标识，要明确可选究竟用的是本地语音包还是世界网关的包。现在我们在收世界网关接入能力，所以 asr tts 都需要真实能在语音版块接入。」——三件事：①能力服务化（asr/tts 都从 `capabilityHub` 取，消费者不各自直连上游）；②语音版块把「来源」写在明面上（本地包 / 世界网关）；③网关真能跑 ASR，并在语音版块的识别里可选。
+  已定事实（本轮实测）：base64 音频必须用 **data URL** 形状（`data:audio/wav;base64,…`）才被接受，裸 base64 串返回 500；兼容模式 `/audio/transcriptions` 是 404；ASR 走 `/api/v1/services/aigc/multimodal-generation/generation` + `parameters.format/sample_rate`。实测 4.4s 中文 wav → 200，转写与原文一致，耗时约 21s（含一次传输重试）。ASR 面板规范音频是 16kHz/16bit/单声道，故 `sample_rate: '16000'`。
+  下一步：hub 侧 asr 适配器 + `transcribe` + `/asr` 路由 → asr 插件 `gateway` 引擎（走进程内）→ 语音版块来源标识 → 测试与四件套。
+- [ ] **DV-DOC-017 世界网关：MOSS（模思）预接线 —— `moss` 接入点 + MOSS-Live 实时语音插槽** `sev-P2`
+  状态: waiting-user（代码、测试、文档完成；**要重启 3082 一次**才能看到六张卡）｜ owner: lead ｜ 开始: 2026-11-18 03:05 ｜ 完成: 2026-11-18 03:2x ｜ Scope: plugins/capability-hub/src/{capabilities.mjs,registry.mjs,candidates.mjs,catalog.mjs,client.js}、plugins/capability-hub/tests/{registry,candidates,catalog,client-render}.test.mjs、plugins/capability-hub/README.md、plugins/capability-hub/scripts/explore-endpoints.mjs、docs/research/moss-world-gateway-wiring.md、docs/logs/2026-11-world-gateway/v0.1.5-moss-prefab/、TODOLIST.md
+  目标：主人 2026-11-18 03:03「将 platform.moss.cn 的模型页与 MOSS-Live 参考接入，先做预制接线保证能力，后面再进行实际应用开发」——只接线（接入点、基址、模型候选、实时语音插槽），不做适配器与真实调用。
+  进度：`moss` 为第五个接入点（API 主机 `https://api.mosi.cn`，`platform.moss.cn` 是文档站，`api.moss.cn` 404；凭据名 `MOSS_API_KEY`）；四条能力候选 asr/tts/omni + 新增第六能力 `realtime`（`wss://api.mosi.cn/v1/realtime`、`moss-live-1.0`）；注册表按能力区分 `wss://`/`https://`，换接入点带出该家基址与首个候选，缺这类模型时保存被拒；面板删旧占位卡、加模思与实时语音真插槽；不接 embedding（模思没有向量）与 decision（Nex 属于 chat）。
+  验证：capability-hub 37 pass / 0 fail（candidates 6、catalog 6、client-render 5、http-catalog 4、http-tts 7、registry 9）；`npm test` 1480/1469/1/10，唯一失败是已知的 `memory-actmem` 04:00 前时间窗问题（单跑同样失败，与本轮无关）；`explore-endpoints.mjs` 无 key 实测模思 403 `missing bearer api key`，随机路径 404。
+  下一步：主人 `npm run stop && npm start` → 硬刷新 → 按 `docs/logs/2026-11-world-gateway/v0.1.5-moss-prefab/acceptance.md` 走七步；有 `MOSS_API_KEY` 后填凭据并跑 `explore-endpoints.mjs --check`。
+  未验证：模思候选 id 未用真 key 对账；没有模思适配器（tts 选 moss 报 501）、没有 MOSS-Live WS 客户端（浏览器不能带 Authorization 头，要服务端代理，每用户并发 1 条）；3082 真面板观感。
+  日志：docs/logs/2026-11-world-gateway/v0.1.5-moss-prefab/
+
+- [ ] **DV-VOICE-003 世界网关语音包（`voice-dashscope`）并设为默认线路** `sev-P2`
+  状态: waiting-user（三处面板级 bug 已修、隔离实例四个面板动作全过；**只差你再重启一次让新代码生效**）｜ owner: lead ｜ 开始: 2026-11-18 00:5x ｜ 完成: 2026-11-18 03:3x ｜ Scope: plugins/voice/src/{service.mjs,index.mjs,voice-packs.js,voice-tts.js,voice-diagnostics.js,client.js}、plugins/voice/README.md、plugins/capability-hub/src/{index.mjs,http.mjs,speak.mjs,adapters/dashscope-tts.mjs}、plugins/capability-hub/tests/{http-tts,speak}.test.mjs、scripts/setup-capability-hub.mjs、tests/{capability-hub-setup,voice-plugin,voice-gateway-inprocess}.test.mjs、package.json、TODOLIST.md、docs/logs/2026-11-world-gateway/v0.1.4-voice-dashscope/
+  目标：主人 2026-11-18 00:5x「可以开始做一个世界网关语音包了，原理是，从世界网关获取数据，然后根据情况来进行云端语音合成」；音色选 `Cherry`，线路设为默认。
+  进度：语音插件 2 线 → 3 线（`local`/`cloud`/`dashscope`），线路表收敛成 `ROUTE_PACKS` 常量；新增无进程的 `voice-dashscope` 包（`port: null`、`external: true`，只有接线后才出现在列表里；启动=探网关 `/health`，停止=空操作，卸载被拒绝并给替代做法）；网关侧新增唯一 invoke 路由 `POST /dsh-capability-hub/api/tts`（文本进 wav 出，`X-Duration-Ms`）与百炼适配器；`npm run setup:capability-hub` 幂等接线；已设默认线路 `dashscope` + 音色 `Cherry`。
+  顺手修三个真 bug：①`synthesizeToFile` 硬编码 `/v1/speak/file`（网关是 `/tts`，会 404）；②百炼流式 wav 头长度是占位值（44739241ms → 实际时长，新增 `repairWavHeader`）；③**语音插件服务端调网关必然 401**（服务端请求没有浏览器会话，架构上走不通，不是配置问题）——改为网关 `ctx.provide('capabilityHub', { speak })` + 语音插件 `ctx.inject` 订阅，两个入口共用 `speak.mjs`，拿不到服务才退回 HTTP。
+  验证：取 `HEAD` 基线确认既有 10 个失败（Windows 符号链接/云配置恢复事务），改完新增 0 个；最终 **263 项 261 通过 0 失败**（voice-plugin 156/154、voice-core 6、voice-policy 6、voice-settings-client 21、voice-send-pipeline 15、voice-registration 6、capability-hub-setup 5、voice-gateway-inprocess 4、capability-hub 七个套件全通过，新增 `http-tts` 7/7 与 `speak` 7/7）。全量 `npm test` 1484 项 1473 通过 1 失败（唯一失败在 `tests/memory-actmem.test.mjs`，该文件与被测模块本轮均未改、单独跑同样失败，既有问题未修）。隔离实例 3099（同一 profile 与 `DSH_HOME`，只改端口，3082 全程未动，pid 9884 起始 20:27）实测：四个错误分支正确（空文本 400、插槽关 409、无凭据 502、假 key 走到阿里云 401），真 key 下网关 `POST /tts` 200 / 153644 字节 / 3200ms（wav 有效、RMS −22.4dB 非静音），语音插件试听 200 / 88364 字节，缓存命中 18ms，时长随文本变化（2 字 400ms、84 字 18800ms，sha 不同，排除复用旧音频）。
+  第二轮（主人重启后反馈「跑不起来」）：查出三处独立的错——①探活 fetch 网关 `/health`（路由不存在，且服务端请求过不了会话校验 → 永远 401），面板因此永远显示「已安装 · 已停止」，而「测试合成」按钮正是在 `!pack.running` 时禁用的；②`manifests()` 先合并 `{id,url}` 补丁再判断要不要加网关包，补丁把 id 占住，`external: true` 与名称音色永远进不来，包被当成「本地包但端口空」；③「测试合成」自己又 fetch 了一次。修法：网关多暴露 `status()` 服务，探活与测试合成全走进程内；`manifests()` 改成先放完整定义再让补丁覆盖。隔离实例 3099 实测四个面板动作全过：列包 `running: true`、测试合成 200 / 115244 字节 / 2.4s、试听 200 / `audio/wav` / 119084 字节、启动停止 200；定向套件 270 项 268 通过 0 失败。
+  下一步：**再重启一次**（05:07 那个进程跑的是修复前的代码）→ 语音页选「世界网关（千问）」→ 点「测试合成」应出时长，点「试听」应出声。
+  未验证：3082 真面板第三条线路的观感（只在渲染测试里过）；重启后真面板里按钮到出声。接口层与真 key 合成均已实测。
+  日志：docs/logs/2026-11-world-gateway/v0.1.4-voice-dashscope/
+
+- [ ] **DV-DOC-009 世界网关 × 千问接入点：ASR / TTS / 向量 实测** `sev-P2`
+  状态: waiting-user（三项实测通过；等 D1/D2/D3 三个决定）｜ owner: lead ｜ 开始: 2026-11-17 20:46 ｜ 完成: 2026-11-17 22:1x ｜ Scope: scripts/probe-world-gateway.mjs、docs/research/world-gateway-qwen-maas-smoke.md、docs/logs/2026-11-world-gateway/v0.1.3-qwen-maas-smoke/、TODOLIST.md
+  目标：主人「世界网关中接入千问系列模型，主要测 ASR / TTS / 向量 能力」。**只做实测**：没改 `plugins/capability-hub`、没写 `registry.json`、没改 profile、没重启宿主。
+  结论：三项都能跑通，但没有一项走「OpenAI 兼容」那条最顺的路。向量 `POST /compatible-mode/v1/embeddings` 200，`dimensions` 1024 / 512 都真实生效；TTS 走 `aigc/multimodal-generation`（`qwen3-tts-flash`）与 `audio/tts/SpeechSynthesizer`（`qwen-audio-3.1-tts-flash`）都直接回 wav（24kHz/单声道/16bit），`/compatible-mode/v1/audio/speech` 404；ASR 走原生路径 + 公开 URL 输入，三个模型都 200，`qwen-audio-3.0-asr-flash` 识别正确、另两个首词错（只有一个 2 秒样本，不足以下结论）；兼容模式 `audio/transcriptions` 404。
+  两个坑：①**本机代理会掐断带音频 base64 的大请求体**（同样大小的非音频体也一样断，所以不是服务端拒收）——ASR 因此改走公开 URL 形状；②百炼直回的 wav 头长度是流式占位值（声明 2147483547 字节、实际 211200），不修头播放器会以为是 12 小时音频。
+  下一步：等主人定 **D1**（ASR 用现成的 `qwen-audio-3.0-asr-flash`，还是去控制台开通 `qwen-audio-3.1-asr-flash`）、**D2**（向量对照测做不做：20 条中文 query，本地 MiniLM vs `qwen3.7-text-embedding-flash@512`，做了才知道要不要动 mempalace 的 384 维硬校验）、**D3**（要不要给 capability-hub 写 asr/tts/embedding 三合一适配器——其中 TTS 那半已由 DV-VOICE-003 落地）。
+  未验证：本地音频走 base64 的 ASR 形状（被代理挡住）；omni 吃 `input_audio`（网络断，无结论）；兼容 chat 的 `modalities:['text','audio']` 参数位置；真实录音上的字错率；TTS 换音色的主观听感。
+  日志：docs/logs/2026-11-world-gateway/v0.1.3-qwen-maas-smoke/
+
+- [ ] **DV-RUN-001 DeepSeek 登录 403 与 dev 运行退出排查** `sev-P1`
+  状态: waiting-user（诊断已交付；待崩溃前日志定位首次关闭原因）｜ owner: codex-20261116-runtime ｜ 开始: 2026-11-16 ｜ Scope: TODOLIST.md、docs/logs/2026-11-runtime/v0.1.0-login-dev-diagnosis/（只读排查，未改产品）
+  目标：区分账号登录 403、inspector 关闭后发布、dev-web tsc 退出的根因与因果关系。
+  验证：直连/代理 current 均 CloudFront 403；本机 grant 读 summary 为 HTTP 200/code 0/bizCode 0；真实 inspector source 关闭后状态事件复现同栈 exit 1；客户端 tsc 单次增量构建 exit 0。
+  下一步：补堆栈前约 30 行日志，确定 inspector 首次关闭触发源及 tsc 是否独立故障；建议先禁用实验性 inspector 止损，备选根仓生命周期补丁。本轮未改配置、未重启、未执行真实推理。
+  日志: docs/logs/2026-11-runtime/v0.1.0-login-dev-diagnosis/
+
+- [ ] **DV-UI-021 genui 收口到 superagent：普通会话不再有 dsh-ui 能力** `sev-P2`
+  目标：主人 2026-11-16 06:0x「这个工具可以限定范围为仅 superagent 和其 worker 可用吗？还有 html 我觉得也最好限定一下」→ 选 A。事实：genui 是 profile 级 bundle，段/工具/技能对每条会话都可见（本会话实测），而 superagent master 因为 `complete: true` 整段替换收不到教学、两个工具也被 allow 白名单与 WORK_TOOLS 挡掉——现状正好相反。本轮：① 新本地插件 `plugins/dsh-ui-scope`，在 `agent/created` 上对非 superagent agent 遮蔽 `genui:fence` 段（空文本）、`deny` render_ui/validate_dsh_ui、注册同名 `genui` 残桩技能（模型与用户两头都不可调用）；② `patches/superagent-genui.patch` 把一段「画界面」教学拼进 `composePrompt`，并把两个工具加进 master 的 allow 列表与 WORK_TOOLS；③ html 自由 UI 保持 `FREE_HTML_UI=false`，边界写死为「只属于 master 的左栏」。白名单：`^(orchestrator|worker)-` 及其 parentSession 链上的子 agent。
+  状态：waiting-user（代码、补丁、构建、测试、profile 接线都完成；**等重启一次**验收）｜ owner：lead ｜ 开始：2026-11-16 06:1x ｜ 完成：2026-11-16 06:4x ｜ Scope：plugins/dsh-ui-scope/、scripts/lib/component-setup.mjs、patches/superagent-genui.patch、patches/superagent-patches.json、tests/ui-scope.test.mjs、tests/source-runtime.test.mjs、TODOLIST.md、docs/logs/2026-11-daily/v0.9.0-ui-scope/
+  进度：① `plugins/dsh-ui-scope` 三处闸门（空段遮蔽 `genui:fence` / `deny` 两个工具 + `tools/change` 补晚注册 / 同名 `genui` 残桩技能），白名单 `^(orchestrator|worker)-` 及 parentSession 链 8 层；② `patches/superagent-genui.patch`（第 14 条）把 `uiPrompt` 插在 handoff/环境/policy 之前、两个工具进 `WORK_TOOLS` 与 master allow 列表；③ profile 手工接线（宿主在跑，`setup:components` 要求先停），`node_modules/dsh-ui-scope` 是 junction，lock 未更新。
+  验证：`node tests/ui-scope.test.mjs` **9/9**；`npm test` **1450 项 / 1440 通过 / 0 失败 / 10 跳过**；`node scripts/build-bundle.mjs` exit 0，`superagent/lib/index.js` 里 `画界面（本安装独有的额外能力）` 与 `WORK_TOOLS` 尾部两个工具名都在；`git -C superagent status --short` 空。
+  下一步：主人 `npm run stop` → `npm start` 后按 `docs/logs/2026-11-daily/v0.9.0-ui-scope/acceptance.md`：普通会话问「画一张卡试试」应拿不到；日常面板里让她画卡应能出；面板提示词预览 master/worker 两侧都该有 `## 画界面（本安装独有的额外能力）`。
+  未验证：重启后的运行期（普通会话是否真看不到工具/技能、master 与 worker 是否真拿到）。
+  日志：docs/logs/2026-11-daily/v0.9.0-ui-scope/
+  阻塞：无（等重启验收，非阻塞）
+
+- [ ] **DV-UI-015 左栏支持「自由 UI」：她写的 `html` 围栏渲成沙箱 iframe** `sev-P2`
+  目标：用户 2026-11-15 15:4x 定稿——走 OpenClaw / hanako 那条路，允许 agent **自由创建界面**，不限于白名单 spec。落点选左栏气泡：正文里的 ` ```html ` 围栏渲染成 `sandbox="allow-scripts"` 的 iframe（**无** `allow-same-origin`），srcdoc 内再压一层 CSP（`connect-src 'none'`、图只认 data:/blob:、禁表单）。右栏仍是 spec，两条路并存、互不影响。
+  状态：doing（渲染器与安全边界完成、纯浏览器半边，硬刷新即生效）｜ owner：本会话 ｜ 开始：2026-11-15 15:46 ｜ Scope：plugins/dsh-daily/client.js、tests/daily-client.test.mjs、TODOLIST.md、docs/logs/2026-11-daily/v0.4.0-free-ui/
+  进度：`splitUiFences()` 切段（未闭合围栏当文字，不吞正文）、`uiDocument()` 拼沙箱文档、`uiFrame()` 建框、`.dl-msg--ui .dl-bubble{flex:1 1 auto}` 放宽气泡；高度由框内 `body` 盒子回报（80–620 夹紧，`event.source` 认帧，不认别的消息）。没闭合 / 没有围栏的回复一个 iframe 都不长。
+  验证：`tests/daily-client.test.mjs` 29/29（含围栏切分、sandbox 属性、srcdoc 断网、普通气泡不长框）；真 Chrome 探针 `.artifacts/dsh-daily-check/frame-probe.mjs` = **SANDBOX OK**：脚本跑得起来、碰父页面被挡、父 `localStorage` 被挡、`document.cookie` 抛 SecurityError、`fetch` 被 CSP 断、高度回报 131px；像素 `ui-frame.png`（气泡 784 / 框 756，无页面错误）。
+  下一步：① 硬刷新后在左栏直说「用 html 围栏做个面板」验一次真手感；② 要让她**主动**写还缺一条模型侧规则（master 提示词里没有这条）——两条候选：在聊天里告诉她一次（ActMem 会记住，零代码）或给 master 加一段 scoped 说明（要动 superagent 补丁，等重启）。
+  验收：发一句带 `html` 围栏的回复 → 气泡里出现一个框、框里是她写的界面；框内脚本能跑、联网被挡；不带围栏的回复不长框。
+  备注：genui **没装**（用户选了先试这条路）。
+  追加（2026-11-15 22:3x，由 genui-install 记）：主人当晚决定改走 genui，这条自由 html 通道已用 `FREE_HTML_UI = false` 停用（代码、沙箱边界与测试都保留，恢复=改回 `true` + 重启面板）；本条转 waiting-user，等 genui 那条路定型后再决定去留。`plugins/dsh-daily/` 未被根仓库跟踪，回滚=删掉 `splitUiFences`/`uiDocument`/`uiFrame` 与那三条 CSS。
+  未验证：真宿主 3082 里的手感（本轮没重启）；`npm test` 1399/1393/0/6 已过，全在 verification.md
+  追加（2026-11-15 16:1x，用户定稿两条通道）：**master 写 `html` 围栏是为了表达（左栏），today 围栏由 worker 写（右栏）**——master 或定时事件派工 → worker 干完把内容写成今天的界面。本轮只做「文件 → 右栏」这一小段：
+  　· 文件约定：`$DSH_HOME/today/<YYYY-MM-DD>.html`（worker 直接写文件，不经过任何数据库）。
+  　· 宿主半边 `index.js` 从空 `apply()` 变成 `GET /dsh-daily/api/today?date=…`（校验照 `dsh-superagent-reset`：本机 host、非 GET 同源、`connection.requestRejection`；日期正则 + `basename` 挡穿越；单页上限 512 KB；没有文件返回 404 且不记日志）。
+  　· 右栏 Today：有页面 → `sandbox="allow-scripts"` 的 iframe（与左栏共用 `sandboxFrame`/`uiDocument`/高度回报），标题条写「worker 写的」；没有 → 回落示例卡，标题条写「还没有人写，下面是示例」，旁边一个「刷新」按钮（手动流程下不必整页刷新）。
+  　· 验证：`tests/daily-today.test.mjs` 7/7（200 / 404 / 400 穿越 / 超大文件 / 403 / 503）；`tests/daily-client.test.mjs` 32/32（有页面→iframe 且示例卡退场、404→回落、fetch 抛错→不炸）；真 Chrome `today-worker.png`（frame 572×249、示例卡 0、标签「今天的界面 · worker 写的」、无页面错误）；`npm test` 1409/1403/0/6。
+  　· **这条要重启才生效**（host 半边新增路由）；左栏那条仍是硬刷新即可。
+  　· 未做（下一步，别当已完成）：① worker 提示词里没有「收尾把今天页面写到这个文件」这条规则——现在只能手动放文件验；② 派工触发（master / 定时）没接，定时那条还卡在 master 没有 `schedule_*` 工具（DV-UI-014）；③ master 不知道今天卡上写了什么，聊天时可能跟卡上内容对不上。
+  　· 证据 `docs/logs/2026-11-daily/v0.5.0-today-channel/`。
+  　· 追加（2026-11-15 16:3x，抄 openhanako 的「卡片品味」）：主人问 hanako 的动态 UI 卡片是怎么做的——查清它**不是生成结构，是让 agent 直接写 HTML**，效果靠两样东西：① 宿主从主题里抠 CSS 变量注入 iframe `:root`；② 一份 20 KB 设计指南当工具/技能加载。我们只补了这两样，没照搬它的 HTTP 路由（它必须走 http 是因为它渲染进程有 `script-src 'self'`；我们没有 CSP，srcdoc + 自设 CSP 已实测等价）。
+  　· 实现：`client.js` 新增 `UI_TOKENS`（11 个 `--dl-*`）与 `uiThemeVars()`（从 `.dl` 的 computed style 采、带 `<>{}` 的值丢弃、失败返回空），`uiDocument(code, vars)` 注入 `:root`，基础排版（h1–h3/table/pre/blockquote/hr）改用 `var(--dl-*,兜底)`；拿不到变量时不写空 `:root`。`sandboxFrame` 在 `load` 后 ping 一次，框内加 `message` 监听重报高度（补首报竞态）。新增 `skills/card-guide/SKILL.md`（5.8 KB，按 DIVA 纸墨改写禁令：保留品牌渐变、字重 400/600/650、字号 ≥11px），加进 `scripts/lib/skills.mjs` 的 `PROJECT_SKILLS`。
+  　· 验证：`tests/daily-client.test.mjs` **35/35**（+3 条：变量注入与顺序、无变量不留空 `:root`、采集清洗与 `<`/`>` 丢弃）；真 Chrome `ui-frame.png` 卡片吃上 `--dl-paper-2`/`--dl-ink-3`/`--dl-rule-soft`/`--dl-grad`；`card-guide` 装进 `$DSH_HOME/skills/` 后**当场出现在可用技能列表**（无需重启）；`npm test` **1412/1406/0/6**。
+  　· 未做：① 卡片按钮没有回路（`postMessage` 发得出、宿主没接收端，指南里明写别承诺点了就执行）；② 换肤后卡片跟不跟着变没验；③ master 提示词里没有「想画界面先 load card-guide」，所以她**不会主动画**，只能被要求画。
+  　· 追加（17:3x，按钮回路，主人拍 T2a）：先查清 hanako **没有这个回路**（`InteractiveCard` 只认 `hana.card-resize`，`InteractiveCard.tsx:105`；CSP `connect-src 'none'` 连 `fetch` 都断），它的按钮只能在框内自己动。三档（T1 框内自嗨 / T2 回话 / **T3 直接派单**）摆开，主人选 T2a＝**点一下只把话填进输入框，不自动发**。实现：`uiPickText`（去空白、CRLF 归一、截 500 字）、`deliverUiPick`、`setUiPickSink`，`watchUiHeight` 的单一 message 监听里加 `uiFrameOf(event.source)` 闸——**只认我们自己挂的框**，别的一律不理；输入框已有字时另起一行不覆盖，光标落到末尾。**没做派单**：右栏 Today 是 worker 写的，卡片若能直接派活，worker 写的 HTML 就能间接生成工单，派活必须走她正常接单路径。
+  　· 验证（按钮）：`tests/daily-client.test.mjs` **38/38**（+3：点了不进 `harness.sends`、已有输入另起一行、空话/非字符串/超长清洗、无接收端安静丢弃）。指南第 ③ 模板同步改为「`dlUiPick` 的值必须是主人会说的话」。
+  　· 证据 `docs/logs/2026-11-daily/v0.6.0-card-polish/`。
+  阻塞：无
+
+- [ ] **DV-UI-009 「日常」左栏接 superagent 主会话（微信式）+ 右栏三页改 genui `dsh-ui` spec 渲染** `sev-P1`
+  目标：左栏只渲「她的话 / 你的话」两种气泡，接 superagent 的主编排会话（用户 2026-11-14 23:0x 定稿：就是要接 master）；右栏按主人的分块 = **Today / 任务 / 悄悄话**（2026-11-15 15:5x 定稿：记忆页不用留、能力页也不用），全部由 genui `dsh-ui` spec 渲染；悄悄话是**占位页**，等《心流》自主能力系统与《野兔》情绪系统上线再接。genui 只 vendor 子集进本插件，不全局安装。
+  状态：doing（实现与自测完成，运行期待重启）｜ owner：本会话 ｜ 开始：2026-11-14 22:06 ｜ Scope：plugins/dsh-daily/、tests/daily-*.test.mjs、docs/logs/2026-11-daily/v0.2.0-chat-and-cards/、TODOLIST.md
+  进度：中途试过「独立建一条日常会话」，用户否掉——按 `superagent/src/app/sessions.ts:235-237`，只有 `masterId` 那条会被挂上 superagent 的提示词与工具，别的会话只走 `limitSubagent`，接不上派活。现已改回认 `orchestrator-<hash>` 主会话（`runtime.ts:104`、`:210`）。右栏已 vendor genui 19 种节点（来源 `.workspace/genui` @ `3357603`，MIT，见 `plugins/dsh-daily/VENDORED-genui.md`），四页手写 DOM 全部删除。
+  验证：`tests/daily-client.test.mjs` 26/26；`.artifacts/dsh-daily-check/render3.mjs` ALL PASS；`.artifacts/dsh-daily-check/shot-page.mjs` 真 Chrome 截图 `gcards 9 / groots 5 / legacyPanels 0 / 无页面错误`；`npm test` 1385 项 / 1379 通过 / 0 失败 / 6 跳过（上一轮那条 `memory-actmem` 时间窗失败本次因运行时段在 4:00 后未出现，仍未修）。
+  追加（2026-11-15 11:3x，用户定稿）：「新建聊天」**只折叠显示**——左栏仍绑同一条 master 会话，点头部按钮把之前的气泡收进「展开更早的 N 条」，可展开/收起，不发消息、不建会话、不改历史；分界按会话 id 存 `localStorage`（`dsh-daily/fold/<sessionId>`），刷新后仍收着。证据 `docs/logs/2026-11-daily/v0.2.1-folded-chat/`、真 Chrome 三态 `fold-{0-before,1-new-chat,2-expanded}.png`；纯浏览器半边，刷新即生效、不用重启。
+  追加（2026-11-15 12:4x）：分界会过期——master 会话被搬走重建后 seq 从头数，本地那条旧分界指向不存在的消息，会把新的一段一起吞掉。现在 `lastSeq < 分界` 即作废并从 `localStorage` 抹掉（`client.js` 的 `stale`/`boundary`）；测试 27/27。证据 `docs/logs/2026-11-daily/v0.2.2-stale-fold/`。
+  追加（2026-11-15 15:5x）：**右栏四页改回主人的三块**——`Today / 任务 / 悄悄话`，记忆页与能力页删除（四页本是照搬 OpenToday 原型），悄悄话只做占位（一张卡说清以后放什么、等什么才做，无任何控件）。`client.js` 1815 → 1640 行；`MEMORY`/`SKILLS` 与两个 View 全删。验证：`tests/daily-client.test.mjs` 26/26、`render3.mjs` ALL PASS、真 Chrome 三张截图无页面错误、`npm test` 1396/1390/0/6。证据 `docs/logs/2026-11-daily/v0.3.0-three-pages/`。**纯浏览器半边，硬刷新即生效，不用重启。**
+  下一步：等用户 `npm run stop` + `node .artifacts/dsh-home/reset-master-session.mjs` + `npm start`（用户 12:4x 选定「删整条 master 会话」），再按 `docs/logs/2026-11-daily/v0.2.0-chat-and-cards/acceptance.md` 验收（三页页签、筛选、窄窗、焦点环），最后加 `docs/logs/2026-11-daily/v0.3.0-three-pages/acceptance.md` 那五组勾选。
+  验收：左栏无推理块/工具行/命令回显；两张示例卡带「示例」角标且坏节点只丢自己；三页从 spec 出；悄悄话页只有一张占位卡、没有任何开关与筛选。
+  清理清单（只搬不删，可回滚）：`reset-master-session.mjs` 搬走 master 会话目录 + `storages/session_projcache/sessions/orchestrator-4d18….json` + `storages/dsh-context/overview-cache.v1.json` → `backups/20261115-master-session/`；`orchestrator.sqlite`（工单/设置/提示词）、ActMem、人格、skills 都不动。`cleanup-autodream.mjs` 那份清单里的 dream 会话与 refine 工作区本轮未动。
+  备注：`plugins/dsh-daily/` 在根仓库里未被跟踪，回滚靠 `.artifacts/dsh-daily-backup/20261115-before-genui/` 的三份原始文件（覆盖到 genui 之前）；只撤「新建聊天」按 `docs/logs/2026-11-daily/v0.2.1-folded-chat/acceptance.md` 末尾的六处删。
+  未验证：运行期收发闭环与真页面手感（等用户重启后看）
+  阻塞：无
+
+- [ ] **DV-UI-010 把 DIVA 人格接回主会话（去掉 master 的 complete + 发布人格 r1 + 启用 laputa）** `sev-P1`
+  目标：「日常」左栏那条 master 会话的系统提示词里真的有 `laputa:persona`，说话用人格口吻；路由与派活不退化。
+  状态：doing（实现与静态验证完成，运行期待重启）｜ owner：本会话 ｜ 开始：2026-11-15 00:05 ｜ Scope：patches/superagent-persona.patch、patches/superagent-patches.json、tests/source-runtime.test.mjs、docs/logs/2026-11-persona/v0.1.0-master-prompt/、TODOLIST.md
+  进度：根因两层——① `superagent/src/app/sessions.ts:244-249` 给 master 的 policy 段标了 `complete: true`，装配时 `sections: [completeSection]`（`deepseek-harness/packages/core/system-prompt/src/index.ts:653-685`），人格段整段被丢；② laputa 在本机其实是 disabled（bundle 默认 `enabled:false`、profile 无覆盖），人格六件套全 0 字节。已打补丁去掉 `complete` 并用 `withTemporaryPatch` 重建 `superagent/lib`；已用面板开关启用 laputa；已发布人格 revision 1（1355 字）。
+  验证：`git -C superagent apply --check ../patches/superagent-persona.patch` exit 0；构建后 `superagent/lib/index.js` 里 `complete: true` 0 命中；`git -C superagent status --short` 为空；`tests/source-runtime.test.mjs` 29/29（清单断言十一条→十二条）；laputa `status` 为 `enabled=true initialized=true revision=1 chars=1355`，六份正文与 `revisions/r000001/` 逐字节一致。
+  下一步：等用户 `npm run stop` + `node .artifacts/dsh-home/cleanup-autodream.mjs` + `npm start`，按 `docs/logs/2026-11-persona/v0.1.0-master-prompt/acceptance.md` 验收；路由若退化则撤补丁重建。
+  验收：日常里问「你是谁」用人格口吻回答且不再出现 `dream_…` 汇报；明确请求仍进工单；`npm test` 全绿。
+  备注：人格正文是起步稿（只依据 README 9-19/23 与 architecture 的所有权 invariant），用户可在「设置 → 人格」改文本并发布新 revision，不涉及代码。laputa 的启用是可逆的（面板开关或 profile 那行改回 false）。
+  未验证：重启后人格是否真的进 master 提示词；去掉 `complete` 后 master 多吃到的系统段会不会影响路由
+  阻塞：无
+
+- [ ] **DV-UI-013 「初始化 Superagent 会话」做成设置项（插件 dsh-superagent-reset）** `sev-P2`
+  目标：用户 2026-11-15 12:5x 定稿——不再手动跑脚本，把「删整条 master 会话」做成一行动作：设置 → 通用 → 一行「初始化 Superagent 会话」；二次确认后只写排队标记，真正搬移由 `npm start` 在 host 起来之前做。
+  状态：doing（实现与静态验证完成，待注册与重启验收）｜ owner：本会话 ｜ 开始：2026-11-15 13:05 ｜ Scope：plugins/dsh-superagent-reset/、scripts/vivy-dsh.mjs、scripts/lib/component-setup.mjs、tests/superagent-reset.test.mjs、TODOLIST.md、docs/logs/2026-11-superagent-reset/v0.1.0-settings-row/
+  进度：三件——① host 半边 `index.js` 挂 `/dsh-superagent-reset/api`（status/queue/cancel，校验抄 `dsh-laputa/src/http.ts:211-250` 的 `allowedHost`/`sameOrigin`/`connection.requestRejection`，写操作还要 `content-type: application/json` + 请求体 `confirm: true`）；② client 半边注册 `settings.general.item`（id `superagent-reset`、order 80），两段式确认、排队后变「已排队 · 取消」，并回显上次结果；③ `lib/reset.mjs` 管排队标记、目标盘点（master 会话 + 投影缓存 + 洞察缓存）、rename 进 `backups/reset-<时间戳>/`。启动器在 `pruneLogs()` 之后、spawn 之前消费标记（`scripts/vivy-dsh.mjs`）；`componentPackages()` 已加本插件，注册靠 `npm run setup:components`。
+  验证：`node --test tests/superagent-reset.test.mjs` 11/11；`npm test` 1397 项 / 1391 通过 / 0 失败 / 6 跳过；`client.js`/`index.js`/`vivy-dsh.mjs` 均 `node --check` 通过。
+  下一步：等用户 `npm run stop` + `npm run setup:components` + `npm start`，硬刷新后在「设置 → 通用」确认这一行；按 `docs/logs/2026-11-superagent-reset/v0.1.0-settings-row/acceptance.md` 验收。
+  验收：行标题与说明在；点「初始化」出现二次确认；确认后显示「已排队 · 取消」；启动时控制台打印 `Superagent reset: moved N item(s) to backups/reset-…`；日常页变空且发一句不被折叠行吞掉。
+  备注：搬移一个字节都不删，全在 `backups/reset-<时间戳>/`；`orchestrator.sqlite`、ActMem 记忆卡、人格、skills 不进这套。`plugins/dsh-superagent-reset/` 与 `plugins/dsh-daily/` 一样未被根仓库跟踪。
+  未验证：真 host 里的注册与渲染（本轮没停过服务）、`settings.general.item` 那一行在设置页的实际排版、`connection.requestRejection` 在自建 prefix 路由上是否照旧可用
+  阻塞：无（等重启验收，非阻塞）
+
+- [ ] **DV-EV-019 AutoDream 改成独立会话类型：代码与构建已完成，等一次重启验收** `sev-P1`
+  目标：时间到 → 准备语义 → 启动 autodream 精炼会话 → 提交人工审批；全程不经 Superagent 准入/工单。
+  状态：doing（实现完成；运行期验收待重启）｜ owner：本会话 ｜ 开始：2026-11-13 01:55 ｜ 完成：2026-11-13 03:50
+  下一步：用户执行 `npm run restart` + 硬刷新，按 `docs/logs/2026-11-autodream-native/v0.1.0/acceptance.md` 走 A1–F1。
+
+- [ ] **DV-UI-007 「日常」页面插件（dsh-daily）：加载错误已修复并重启，待刷新验收** `sev-P2`
+  目标：左栏「插件」上方一个独立入口「日常」；主面板照搬参考原型的两栏工作台（左对话栏 + 右 Today/任务/记忆/能力 四页），文案一条不改，只把皮换成 DIVA 核心元素，不接数据。
+  状态：waiting-user（module 导出修复 done；12/12 测试通过；已挂 127.0.0.1:7890 代理并重启，runtime ready）｜ owner：codex-daily-module-20261114 ｜ 开始：2026-11-14 ｜ Scope：plugins/dsh-daily/client.js、tests/daily-client.test.mjs、TODOLIST.md、docs/logs/2026-11-daily/v0.1.2-module-export/
+  下一步：硬刷新 http://127.0.0.1:3082；先按 v0.1.2-module-export/acceptance.md 确认加载，再按 v0.1.1-copy/acceptance.md 验收页面。2026-11-14 已按用户要求保存代理并在沙箱外成功重启，status 无服务错误、proxy.needs_restart=false。
+  验收：入口在「插件」之上且不被折进 VIVY心核；两栏不溢出、各自滚动；四页文案与原型一致（400+ 行逐行比对已过）；勾选/切页/任务筛选/开关可用。
+  Scope：plugins/dsh-daily/、tests/daily-client.test.mjs、plugins/dsh-vivy-studio/sidebar-core.js、plugins/dsh-vivy-studio/README.md、scripts/lib/component-setup.mjs、TODOLIST.md、docs/logs/2026-11-daily/
+  日志：docs/logs/2026-11-daily/v0.1.2-module-export/（加载修复）；v0.1.1-copy/（页面照搬）
+  未验证：真 GUI 像素（缺面板 token；离线 Chrome 四页截图已出）；重启后「日常」是否真的落在分组之外（逻辑上已改白名单，运行期未印证）；1080 以下窄窗折行
+  备注（2026-11-14 22:06）：本条只保「两栏框架 + 右栏任务/记忆/能力三页 + 入口接线」；左栏真对话与右栏卡片转 DV-UI-009，原型里那段假对话与 Today 简报随之退场。
+  阻塞：无（已重启，等刷新验收）
+
+- [ ] **DV-DOC-001 IM 接入与统一网关：方案已出，待拍板** `sev-P2`
+  目标：用户就 D1–D5 做出选择后，按选定路线实施（A / B1 / B2 / C）。
+  状态：waiting-user（**2026-12-08 进展：dsh-im 的源码级实装已完成，见 NOW 里同名条目**）｜ owner：4741b8045c5b ｜ 开始：2026-11-10 08:31
+  下一步：用户已给出需求「对话 + 主动探索，且以官方支持为前提」→ 先确认 §11.5 的战略转向（QQ 走官方机器人而非 SnowLuma 个人号），再回答 D1–D5。
+  验收：`docs/research/im-gateway-unification.md` §6 五条决策都有结论，且用户明确选定路线。
+  Scope：docs/research/im-gateway-unification.md（本文档轮次纯文档）；实装见 `third-party/dsh-im`（DV-DOC-001 @ NOW）
+  日志：docs/logs/2026-11-im-gateway/v0.0.1-im-gateway-survey/（调研）；docs/logs/2026-12-im/dsh-im-source-install/（实装）
+  未验证：见 DV-DOC-002；另有 dsh-im 装进 profile 后的真实装配与面板、真实 QQ 闭环
+  阻塞：无（等用户决策，非阻塞）
+
+  2026-12-08 更正两处已过时的判断：① 「dsh-im 未安装」「dsh-im 源码行为未读」**已不成立**——fork 已按 `v5.12.0` 检出到 `third-party/dsh-im` 并读完（13 渠道 + office；host 入口 `inject=['connection','credentials','typertGateway']`；`lib/index.js` 10.4 MB（esbuild 打包产物），源码构建字节一致）。② 「dsh-im 声明兼容 `0.2.1-rc.2`」已过时——v5.12.0 声明的是精确列表 `0.2.0-rc.2 / 0.2.1-rc.2 / 0.2.2-rc.5 / 0.2.3-alpha.3`，**覆盖本机 rc.5**；但这份声明原先会让本仓的检查器直接抛错，已修（见实装日志）。③ 「与 rc.5 `app.asar` 补丁的兼容性」仍未验证，且本轮**没有**触发它——源码级安装走的是 profile `link:`，不经过 `app.asar`。
+
+- [ ] **DV-DOC-002 补齐各平台「主动消息」官方规则核实** `sev-P3`
+  目标：把 §11.3 表里标「未核实」的格子全部换成官方文档原文。
+  状态：todo ｜ owner：未认领 ｜ 开始：—
+  下一步：逐条核对 ①飞书应用机器人主动私聊是否有隐性限额 ②Discord/Slack/WhatsApp/Matrix 官方条文 ③QQ 官方机器人「允许主动发送」开关默认值 ④QQ 机器人类目/资质门槛。
+  验收：§11.3 与 §11.6 中不再有「未核实」标记，且每条附官方 URL。
+  Scope：docs/research/im-gateway-unification.md
+  日志：docs/logs/2026-11-im-gateway/v0.0.1-im-gateway-survey/
+  未验证：本条自身即未完成
+  阻塞：无（飞书/企业微信官方文档为 SPA，`web_fetch` 抓不到正文，需人工在浏览器中查看后回报）
+
+- [ ] **DV-DOC-007 千问 Token Plan 接入：选型已出，等 key** `sev-P2`
+  目标：把已有 Token Plan 接进 DSH（P0′），再决定决策模型/ASR 的接入顺序。
+  状态：waiting-user ｜ owner：本会话 ｜ 开始：2026-11-11 06:05
+  下一步：用户提供 `sk-sp-` key（或告知已存于 `.credentials.yaml` 的哪个 ref）→ 按 `cordis.patch.yml` 增 `qianwen-token-plan` provider，重启后验文本/带图/内置 web_search 三条。
+  验收：模型选择器出现 `qwen3.8-flash` 等条目；三条验证各有一次成功响应；`docs/research/qwen-platform-model-integration.md` §10 结论成立。
+  Scope：`.artifacts/dsh-home/profiles/superagent-local/cordis.patch.yml`（本轮**尚未改动**）
+  日志：docs/logs/2026-11-qwen-platform/v0.0.1-model-selection/
+  未验证：Token Plan 端点真实可用性、内置 web_search 质量与 Credits 消耗、决策模型 systemone 在本机可调
+  阻塞：无（等 key，非阻塞）
+
+<!--
+条目模板（复制这一段，字段名不要改）：
+
+- [ ] **DV-SC-012 一句话标题** `sev-P2`
+  目标：可验证的一句话。
+  状态：todo ｜ owner：未认领 ｜ 开始：—
+  下一步：动词开头 + 具体文件或命令。
+  验收：跑什么 / 看什么。
+  Scope：plugins/surfcore/src/memory-card.js
+  日志：docs/logs/2026-11-memory-decay/v0.7.24-decay-window/
+  未验证：—
+  阻塞：无
+-->
+
+- [ ] **DV-UI-001 日常页 v0.1 评审：框架成立，待抽卡槽 + 接真数据** `sev-P2`
+  目标：把「日常」从静态样本推进到「数据驱动 + 卡片可复用」。
+  状态：waiting-user ｜ owner：本会话 ｜ 开始：2026-11-14 16:46 ｜ 评审完成：2026-11-14 16:55
+  现状：`plugins/dsh-daily` v0.1.0 已按正规路径接线（profile `link:` + `dsh.profile.bundles` + `node_modules` 软链 + `component-setup.mjs` 登记）；`client.js` 927 行手写 ModuleLoader bundle、无构建；两个注册点 `sidebar.panellist`（id `daily`, order -5, label thunk）与 `main`（key `daily`）；四页 Today/任务/记忆/能力；样式 `.dl` 作用域 + 自有 `--dl-*` 变量。
+  结论：框架成立——官方 slot 契约、入口与面板 key 同名、`label` 走 thunk 合法（`resolveSlotLabel` 支持）、`.dl` 作用域不污染、侧栏图标走 currentColor。决定它能走多远的是五点：①卡槽未抽出（邮件卡/待确认卡/步骤条/进度条/周条是写死 JSX）；②状态只在 `useState`，切页即丢；③不被折进「VIVY心核」靠改 `dsh-vivy-studio/sidebar-core.js` 白名单，属跨插件隐式约定；④`.dl` 变量不在 `--dsw-*` token 体系，深色主题不跟随；⑤文案硬编码（产品名固定中文合理，页内 400+ 行文案将来要翻译）。
+  下一步：用户拍板是否做 P0（把 5 块卡抽成 `{kind, props}` + 统一 `renderCard`，视觉零差异、只换数据源），再 P1（接 `todo_write` 列表或审批/待确认，只读）。
+  验收：P0 后四页视觉零差异且 `node --test tests/daily-client.test.mjs` 全绿；P1 后至少一张卡内容来自真实会话数据。
+  Scope：plugins/dsh-daily/、docs/
+  日志：—（本轮只评审，无交付）
+  未验证：GUI 是否已加载 16:17 最后一版 `client.js`（截图是 13:45 的）；`node --test tests/daily-client.test.mjs` 本轮未跑（沙箱拒绝外部进程命名管道）；根 `npm test` 里 `voice-registration` 的 2 条 Windows `ERR_UNSUPPORTED_ESM_URL_SCHEME` 与本页无关但会让全量红
+  阻塞：等用户拍板是否做 P0
+
+### L0 启动器 / 脚本 / 测试 / 补丁
+
+- [ ] **DV-OPS-011 实现 DSH 开发循环脚本** `sev-P2`
+  目标：实现 `scripts/dev.mjs`，供 Justfile 的帮助和 `dev *args` 配方调用，执行 build、watch 与前台服务循环。
+  状态：waiting-user ｜ owner：本会话 ｜ 开始：2026-11-18 04:51 ｜ 完成实现：2026-11-18 ｜ Scope：scripts/dev.mjs、scripts/lib/dev-loop.mjs、tests/dev-runner.test.mjs、TODOLIST.md、docs/logs/2026-11-justfile/v0.0.1-cross-platform/
+  下一步：用户手动重跑 `just dev`，验收真实 build/watch/server 与 Ctrl-C 收尾；若有启动错误再按日志修复。
+  验收：`just` 默认帮助可运行；`just dev` 可启动构建/监听/前台服务并转发参数；Ctrl-C 能收尾。
+  Scope：scripts/dev.mjs、Justfile、tests/
+  日志：docs/logs/2026-11-justfile/v0.0.1-cross-platform/
+  实测：macOS 上 `just dev -- --no-serve --skip-build` 的 watcher 就绪，收到 SIGINT 后退出码为 130，进程组内的存活进程在约 0.5 秒内全部退出。
+  未验证：完整构建、前台服务启动及带服务的 Ctrl+C；Windows PowerShell runner 未实机验证。
+  阻塞：等待用户手动启动验收；项目 profile 已无启动配置解析错误，`--dump-config` 通过。
+
+- [ ] **DV-OPS-008 同步 diva 上游 20 个提交，capability-hub 待拉取** `sev-P1`
+  目标：本地 `main` 快进到 `diva/main`（a431930），子模块指针与上游一致，全量测试与基线对齐。
+  状态：waiting-user ｜ owner：本会话 ｜ 开始：2026-11-13 04:01 ｜ Scope：根仓库、plugins/_shared、7 个升级子模块、2 个新子模块
+  下一步：①用有 `vivy-dsh/word-gateway` 权限的凭据补拉 `plugins/capability-hub`（当前 401，目录为空）；②决定是否把本地 surfcore `bridge.js` 的入站语音改动提交，以消掉 pin 漂移。
+  验收：`git submodule status` 无 `-` 前缀；`npm test` 失败集只剩已知项。
+  完成情况：根仓库 `main` 已 ff 到 a431930，`plugins/_shared` 本地 `rawResponse`/`callComponentRaw` WIP 经 stash→快进→pop 保住；memory / laputa / continual-harness / evolution / vivy-studio / vivy-tone 已升到上游指针；`third-party/dsh-context` 已按 pin 检出到 `v0.83.1`；备份分支 `backup/pre-sync-20261113`。
+  实测：净化环境（去掉 `SURFCORE_*`、`NODE_OPTIONS`、`DSH_HOME`、指向工作区的 `TMPDIR`）后根全量 1417 项 / 1408 通过 / 7 失败：5 项是 surfcore `bridge.js` pin 漂移（pin 已指向提交字节，工作区仍有未提交改动，非本次同步引入；换回旧 pin 即转绿）、1 项是上游 memory `33c9d03` 在注释里新写 `MemPalace` 触发的 `ownership-boundaries` 断言、1 项 evolution lazy-store 既有失败。插件自测：laputa 281/281、evolution 20/20、vivy-tone+studio 96/96、continual-harness 689 项仅 `project.spec` 的 `TMPDIR` 相关 1 项（净化后 6/6）。
+  未验证：DSH 未重启，插件升级与 pin 变更尚未在运行实例中生效。
+  阻塞：`word-gateway` 私有仓无凭据（401），非本轮可解。
+
+- [ ] **DV-OPS-005 上游贡献：Superagent Windows 补丁整理成 PR（卡推送凭据）** `sev-P3`
+  目标：把 `patches/superagent-windows.patch` 提成上游 `deepseek-ai/dsh-superagent-prototype` 的 PR；其余本地改动逐条评估，判「不做」的留证。
+  状态：waiting-user（分支 / 提交 / PR 文案已备好，缺 GitHub 凭据）｜ owner：本会话 ｜ 开始：2026-11-14 00:40 ｜ 完成：2026-11-14 01:05
+  已做：①`.artifacts/upstream/superagent-windows` 干净克隆自上游 `main@8c32a9d`，分支 `fix/windows-support`，提交 `9e56763`（作者沿用本仓既有身份 `mastwet`）；②`absolute()` 原来不认 UNC，改为 `/^(?:\/|[A-Za-z]:[\\/]|\\\\[^\\])/`，并补 `describe('windows')` 两条单测（回退 `src/` 三个文件即红，已验证）；③钉住的 `superagent/` 上把 11 个补丁全打后 `tsc --noEmit` 退出 0，工作区恢复干净；④构建期补丁更新为 7,048 字节 / 3 文件（**只收 `src/`**：根仓 `tests/windows-deployment.test.mjs` 把补丁打进只含 `superagent/src` 的夹具，带测试文件会让 3 条用例全红），`node --test tests/windows-deployment.test.mjs` 3/3 通过。
+  结论（候选裁决）：只有这一条值得上游。`plugins/dsh-see-now` 的面板是产品取舍（我们 `HEAD` 与上游 `main` 同为 `1d98dd5`，差异全在未提交的面板），应先开 issue 问；`scripts/lib/surfcore-*.mjs` 是本项目集成层（组件 IPC、记忆委托、面板外壳），不是上游 bug；`third-party/dsh-context` 干净。
+  下一步：用户按 `docs/logs/2026-11-upstream-contrib/v0.1.0-superagent-windows/acceptance.md` 推送并开 PR（A 手工 push / B `gh auth login` + `gh pr create`）。
+  验收：上游出现指向 `main` 的 PR 且只含 4 个文件；或用户明确放弃贡献，则本条改 done 并保留补丁。
+  Scope：patches/superagent-windows.patch、.artifacts/upstream/superagent-windows（缓存，不入库）、docs/logs/2026-11-upstream-contrib/v0.1.0-superagent-windows/
+  日志：docs/logs/2026-11-upstream-contrib/v0.1.0-superagent-windows/
+  未验证：上游 CI 的 Linux / macOS 矩阵、真实 `gh` / `lark-cli` 在 Windows 上被解析后的启动
+  阻塞：本机无 git 推送凭据（`git push --dry-run` → `could not read Username`），`gh` 未登录（`hosts.yml` 只有用户 `mastwet`、无 token）
+
+- [ ] **DV-UP-001 SurfCore 上游现状：stable v0.8.9 / dev 整架构重写，待拍 D1–D4** `sev-P2`
+  目标：就「是否从 v0.8.6 升到稳定 v0.8.9」与「dev 线是否跟」拿到结论，避免凭印象挑版本。
+  状态：waiting-user（报告已交付，等 D1–D4）｜ owner：本会话 ｜ 开始：2026-11-13 02:50 ｜ 完成：2026-11-13 03:15
+  事实：上游 `main`=v0.8.9（0ce8580，2026-11-06）、`dev`=v0.8.9-dev.6（af0ded7，2026-11-12，整包重写、后端未接线）；我们钉 59ec3066=v0.8.6；v0.8.6→v0.8.9 为 351 文件/+33240−1160；9 个锚点文件实测 **3 条渲染链断裂**（`src/bridge.js`、`lib/index.js`、`lib/scheduler.js`），其余 6 个原样可用。
+  排序：`docs/research/surfcore-upstream-status.md` §10.5 —— P0 6 条（环境适配/直接坏）、P1 11 条（行为正确性）、P2 7 组（与 ActMem/plugins-memory/vivy-tone 正面冲突，不吃）、P3 dev 线；每条标了落点与成本（断裂面 / 模块级）。硬结论：P0 六条里 4 条在 `bridge.js`，所以「吃 P0」等价于「重锚 bridge.js」。
+  下一步：等 D1（A 维持 v0.8.6 推荐 / B 升 v0.8.9 / D 单点移植）、D2（是否接受「重锚+语义复核」一整轮）、D3（dev 线只观察推荐 / 订阅 / 弃）、D4（是否先清 DV-TEST-001 再升）；见 `docs/research/surfcore-upstream-status.md` §8。
+  验收：§8 四条都有结论；若选 B，`npm run setup:surfcore` 无 `SURFCORE_PATCH_DRIFT`、`node --test tests/surfcore-*.test.mjs` 全绿、`plugins/surfcore` 的 `test:audit` 与基线可对比。
+  Scope：docs/research/surfcore-upstream-status.md、docs/logs/2026-11-surfcore-upstream/v0.1.0-upstream-survey/、TODOLIST.md（**纯文档，未改代码，未动子模块指针**）
+  日志：docs/logs/2026-11-surfcore-upstream/v0.1.0-upstream-survey/
+  未验证：`renderHostBootSource`/`renderHostWorkdirSource` 两层锚点（未导出，探针只覆盖 `renderHostSource`）；`setup:surfcore` 与 `test:audit` 未跑（只读纪律）；dev 包在本机 rc.5 上能否加载（未试，上游自述后端未接线）
+  阻塞：无（等用户决策，非阻塞）
+
+- [ ] **DV-SC-014 SurfCore fork release manifest 与 HEAD 对齐** `sev-P2`
+  目标：让 SurfCore fork 的 `release/install-manifest.json` 与当前提交跟踪文件和 blob 哈希一致。
+  状态：todo ｜ owner：未认领 ｜ 开始：—
+  下一步：在 `vivy-dsh/surfcore` 工作分支刷新 release manifest，提交 metadata follow-up，再验证 audit。
+  验收：`node scripts/release-manifest.mjs --verify-ref HEAD` 输出 `问题 0 个`；release-manifest audit 通过。
+  Scope：plugins/surfcore/release/install-manifest.json、SurfCore fork branch、root gitlink（若提交变更）
+  日志：docs/logs/2026-11-upstream-components/v0.0.1-source-sync/
+  未验证：当前 fork HEAD 的检查报告 27 个问题（清单 753 项 / 跟踪文件 758 项）。
+  阻塞：无；不影响本机源码启动，发布 fork 更新前需处理。
+
+- [ ] **DV-UP-003 云端向量 live 验收（等 key）** `sev-P2`
+  目标：用户提供 key 后跑一次真实 embedding，确认维度/延迟/端点与面板自检闭环。
+  状态：waiting-user ｜ owner：p0-spaces-cloud-20261113 ｜ 开始：2026-11-13 03:50 ｜ Scope：plugins/dsh-mempalace/src/store/cloud_embedding.mjs、scripts/embedding-probe.mjs
+  下一步：世界网关「向量化」插槽启用并填真实 baseURL + `DASHSCOPE_API_KEY` → 面板「设置 → 模型与网络 → 探测向量接口」，或 `node scripts/embedding-probe.mjs --dim 512 --json` → 把实测维度写回 DV-UP-002 的 verification.md 第 13 行，并把 `cloudEmbeddingDim` 对齐后点「重建缺失向量」。
+  阻塞：无（等用户提供 key）
+
+- [ ] **DV-UI-004 SurfCore 面板铺满 + 四段固定骨架** `sev-P2`
+  目标：SurfCore 面板整块铺满面板区（不再套居中卡片），内部固定「头部 / 标签栏 / 内容 / 底部操作」四段；只有内容区滚动，页脚不再浮在内容上，面板外不再有第二条滚动条。
+  状态：doing（生成器已改、bundle 已重建；新页面已量到铺满 + 单滚动区）｜ owner：本会话 ｜ 开始：2026-11-13 05:20 ｜ 完成：2026-11-13 05:42
+  下一步：用户在真实窗口硬刷新复核观感；要再调宽度/留白只动 `panelShellCss` 一处。
+  验收：`.surfcore-panel` 的 `scrollHeight === clientHeight`；`.qbw-app` 宽度等于面板宽度且无外边框；`.qbw-foot` 计算值 `position:static`；1440 宽下面板 1160×900，1024 宽 744×768。
+  Scope：scripts/lib/surfcore-panel.mjs、docs/architecture.md、docs/logs/2026-11-surfcore-panel/v0.0.1-full-bleed-shell/
+  日志：docs/logs/2026-11-surfcore-panel/v0.0.1-full-bleed-shell/
+  未验证：深色主题与大字号观感；非 split（设置页 section）模式不走这条外壳
+  阻塞：无
+
+- [ ] **DV-EV-016 Dream 候选 staging 授权错配（漏传 requestId / baseline 走 GET）** `sev-P1`
+  目标：同一 Ticket 拥有多个 Dream Input 时，skill/persona 候选 staging 与 baseline 都绑定本轮请求，不再解析到旧请求或旧路由。
+  状态：doing（代码与测试已改，**未跑测试**，待 build + 重启）｜ owner：本会话 ｜ 开始：2026-11-11 06:14
+  下一步：`pnpm -C plugins/dsh-continual-harness build` → `npm test` → `npm run stop && npm start` → 手动 refine 一次，plan 应返回 `planned`、execute 返回 `completed`（候选 `pending_review`）。
+  验收：refine 的 plan 不再报 `Exact skill entry absent from frozen Dream plan`；baseline 返回 persona revision/draftDigest 与技能列表，而不是 `Unknown Laputa owner operation`；`node --test tests/dream-evolution.test.mjs`、`tests/dream-tool.test.mjs` 与 laputa `vitest run` 通过。
+  Scope：plugins/dsh-evolution/src/{dream.mjs,dream-tool.mjs}、plugins/dsh-continual-harness/src/{skill-owner.ts,skill-owner-runtime.ts}、plugins/dsh-laputa/{internal.mjs,tests/internal.spec.ts}、plugins/dsh-evolution/tests/{dream.test.mjs,dream-tool.test.mjs}、docs/dream-executor.md
+  日志：docs/logs/2026-11-dream-staging/v0.1.0-owner-request-binding/
+  未验证：pwsh 仍被工作区 TMP 拒绝（DV-OPS-001 待重启），本轮一条测试都没跑；失败的那次 run（ticket `c0674ee…`）仍为 blocked，未清理。
+  阻塞：无（重启由用户执行；本会话由运行中实例托管）
+
+- [ ] **DV-EV-015 Dream 执行器模式：无 shell、只提交候选** `sev-P1`
+  目标：AutoDream/refine 的 worker 只能用 `dream_refine` 读冻结材料并提交计划，工具集里没有任何能写工作区或执行命令的工具。
+  状态：doing（待重启验收）｜ owner：75422f6e1b54 ｜ 开始：2026-11-10 10:57 ｜ Scope：patches/superagent-dream.patch、plugins/dsh-evolution/src/{dream-tool.mjs,index.mjs,dream.mjs}、skills/diva-dream/SKILL.md
+  下一步：`npm run stop && npm start` 后手动触发一次 refine，确认 Dream 会话只剩 `skill`/`dream_refine`，按 `docs/logs/2026-11-dream-executor/v0.1.0-dream-mode/acceptance.md` 验收。
+  验收：Dream 会话发起 `pwsh`/`write` 被工具列表拒绝；`dream_refine claim/evidence/plan/execute` 全链路跑通；非 Dream 会话调用该工具被拒。
+  日志：docs/logs/2026-11-dream-executor/v0.1.0-dream-mode/
+  未验证：运行中实例仍是旧 Executor（补丁只在新进程生效）；`dream_refine` 在真实 worker 会话中的可见性、以及 `evidence` 分页对 4.4 MB 材料的内存/上下文表现，均需重启后实测。
+  阻塞：无（需要停面板重启，而本会话由运行中的实例托管）
+
+- [ ] **DV-DOC-005 Obsidian 笔记 ↔ MemPalace 双向可行性** `sev-P2`
+  目标：评估「笔记建索引进 mempalace + agent 读写笔记 + 特殊 wing 隔离」三件事能不能做、卡在哪、代价多少。
+  状态：waiting-user（方案已定稿 §11–§12，待拍五件事或直接开 M0）｜ owner：98d23d997447 ｜ 开始：2026-11-11 00:22
+  下一步：默认「枢纽投影 + 300s 定时扫描 + 本地多语嵌入（预留 EmbeddingProvider 接缝）+ 先只读」被接受即可开 M0（notes 表 + 扫描 + 三个工具，2.5–3 人日）。
+  验收：`docs/research/obsidian-mempalace-feasibility.md` §2 卡点有证据、§11 三步检索链路与自动索引链路可执行、§12 嵌入方案取舍有依据。
+  Scope：docs/research/obsidian-mempalace-feasibility.md（新建，**纯文档**）
+  日志：docs/logs/2026-11-obsidian-mempalace/v0.0.1-feasibility/
+  未验证：中文多语嵌入与外部 API 嵌入的检索质量、FTS5 trigram 体积/延迟、Obsidian 外部写入冲突提示、面板页签成本
+  阻塞：无（等用户决策，非阻塞）
+  备注：决策已记录——**C 禁用**（笔记是 mempalace 专属能力）；存储用 A（独立 notes 域），可见性用 D-lite（只投影枢纽笔记）；检索走「搜记忆 → 命中带 path/heading/行号 → obsidian_read 读原文」三步；自动索引走「启动对账 + 300s 定时增量 + 写入即更新」，不做 fs.watch；嵌入先本地多语（L1），外部 API（L2/L3）留接缝不默认启用。
+
+- [ ] **DV-DOC-006 外置全模态 provider 可行性（百炼 / 硅基流动）** `sev-P2`
+  目标：回答「接外置 provider 做 ASR/TTS/媒体理解/JEV 能不能做、接在哪、代价多少」，并给出顺序。
+  状态：waiting-user（报告已交付，待 D1–D5 决策）｜ owner：未认领 ｜ 开始：2026-11-11 05:40
+  下一步：用户回答报告 §8 的 D1–D5；默认 A（配置级 chat 路由，0.5d）→ B（ASR 云端引擎，1–2d）→ D → C → E。
+  验收：`docs/research/omni-modal-external-providers.md` §0 五条结论有证据、§3 每条路径有落点与工作量、§7 未验证项可补。
+  Scope：docs/research/omni-modal-external-providers.md（新建，**纯文档**）
+  日志：docs/logs/2026-11-omni-providers/v0.0.1-feasibility/
+  未验证：qwen3-asr-flash 的 OpenAI 兼容路径、omni 音视频单价、硅基流动语音价格与 systemone 质量、TTS 返回格式
+  阻塞：无（等用户决策，非阻塞）
+
+
+<!-- 以下条目来自 diva/main：与本地 main 合并时补入，描述的是已落地或等待重启的工作 -->
+
+- [ ] **DV-CON-003 技能与连接器：技能页接真实管理 + MCP 全量移植参考插件 + 系统级技能开关** `sev-P1`
+  目标：主人 2026-11-27 10:47「技能与连接器版块，技能方面需要具备有真实管理的能力……把插件的代码移植到我们现有的技能与连接器版块」；11:11 追加「MCP 现在目前还是占位符。请替代为真实，如果没有接则不显示。SKILL 要加一个显示系统级 skill 的按钮」；11:45「MCP没见？但是选择栏必须要有啊」；11:5x「MCP你也不能这么写。你还是全量移植别人插件里面的实现吧，别瞎猜瞎做了」→ owner 在选项里选「原样搬运它的 MCP 引擎」。定为：技能 = 读宿主 `ctx.get('skills').snapshot()`，启停写回 `SKILL.md` 的 `disable-model-invocation` / `user-invocable`（宿主 watcher 生效），编辑/新建/删除/复制只动 `$DSH_HOME/skills`（删除进回收站可回滚）；MCP = 把 `dsh-plugin-tool-management@0.23.0` 的 MCP 引擎（MIT）逐字节搬进 `plugins/dsh-connectors/mcp/engine/`，补宿主接线与本仓页面，服务器条目直接写 `cordis.patch.yml`；技能页默认只列我的技能，按钮展开只读系统级技能。
+  状态: waiting-user（代码与测试全绿，**等 owner 重启宿主**；重启会打断当前会话，我不自己动）｜ owner: lead ｜ 开始: 2026-11-27 10:52 ｜ Scope: plugins/dsh-connectors/{skills.js,mcp.js,http-util.js,index.js,client.js,README.md,package.json}、plugins/dsh-connectors/mcp/**（engine + host.js + LICENSE）、tests/{connectors-skills,connectors-mcp,connectors-client}.test.mjs、TODOLIST.md、docs/logs/2026-11-connectors/v0.4.0-skills-live-management/
+  进度：技能侧宿主 API（list/read/write/toggle/create/delete→回收站/copy）+ `GET|PUT|POST /dsh-connectors/api/skills` 已接，客户端技能页改为真数据（两个开关、编辑、两步删除、只读项「复制为我的技能」、新建弹窗）；「显示系统级技能（n）」按钮默认收起非 `$DSH_HOME/skills` 的技能。MCP 侧**推翻前稿的手写只读归组**：`mcp/engine/**` 与上游 v0.23.0 逐字节相同，`mcp/host.js` 补 `ensurePaths/readPatch/writePatch/readJsonFile(Strict)/writeJsonFile/withWriteLock(AsyncLocalStorage 可重入)/message/wait/tools` + 补丁备份 + 启动对账；`mcp.js` 改为单路由 `POST {op,args}` → `mcpm-*`；`index.js` 加 `tools.guard` 执行拦截与 agent 作用域可见性；客户端 MCP 页重写为移植版（页头统计、搜索/层级筛选、分组折叠行、状态点、新增/编辑/详情/重启/删除/导入/导出/整理补丁/全部启用、详情逐工具开关、「上次运行时」标记、停用表损坏横幅 + 重置）。**MCP 标签常驻**（主人 11:45 明确要求）。
+  验证：`connectors-skills` 11/11、`connectors-mcp` 6/6、`connectors-client` 5/5（`node --check` 七个文件通过）；引擎用例覆盖「增→列→启停→逐工具→删」真补丁往返、全新安装不是停用表损坏、备份命名能被重启收尾正则认出、被打断的重启能按备份恢复、`tools.guard` 真拒停用工具；旁路 `google-*`/`gmail-*`/`vivy-sidebar-core`/`component-boundaries`/`contracts`/`ownership-boundaries` 全过。未验证：重启后真机路由与页面行为、真实 MCP 服务器、`tools.restrict` 在真宿主里的可见性效果（见 acceptance.md）。
+  下一步：宿主已重启（`$DSH_HOME/connectors/mcp/` 已由新 `host.js` 建出，405 消失、MCP 页出真内容）→ 按 `acceptance.md` B 组走一遍「新增 → 写补丁 + 备份 → 启停 → 详情逐工具开关 → 删掉」，A 组走技能开关/编辑/新建/两步删除/复制，C 组看概览（状态胶囊完整、六格等高、按钮对齐、数字与徽标一致），D 组看 PENS 占位页（CENTER 未连接、套件 3 个 / 能力 5 项、无开关无底栏）。**13:1x 撤掉技能页底部栏；13:2x 整理概览页；13:4x 按 owner 口述把 PENS 改成占位版**（`PENS-CENTER` 连接状态 + 套件 bundle / 能力 ability 两块，能力派生 `PENS_ITEMS` 喂概览计数；不连 CENTER、不写任何东西），F5 即见。**坑（13:05 实测，下次重启还会遇到）**：启动器 `status` 曾显示 `pids: []` / `manually_stopped: true`，`npm run stop` 抓不到在跑的进程、`npm start` 会撞端口 —— 兜底是先 `Get-NetTCPConnection -LocalPort 3082 | Select-Object OwningProcess` 拿 pid、`Stop-Process -Id <pid> -Force` 再 `npm start`；这个 pid 丢失问题本身还没修，属启动器缺陷。
+  日志：docs/logs/2026-11-connectors/v0.4.0-skills-live-management/
+
+- [ ] **DV-ASSIST-016 任务安排加「删除」（与「取消」并存）** `sev-P1`
+  目标：主人 2026-11-27 10:5x「删除必须要有。而且你的测试数据也要去掉。不能留测试数据。所以可以做成取消和删除两个按钮。」——现状：`cancelled` 行按冻结矩阵不渲染任何动作，取消掉的记录永远躺在列表里，只能改数据文件清。
+  状态：waiting-user（代码与测试全绿，**等 owner 重启宿主**；重启会打断当前会话，我不自己动）｜ owner: lead ｜ 开始: 2026-11-27 10:50 ｜ Scope: plugins/dsh-assistant/{index.js,scheduler/scheduler.js,README.md}、plugins/dsh-daily/client.js、tests/{assistant-contract,assistant-scheduler,daily-client}.test.mjs、TODOLIST.md、docs/logs/2026-11-daily/v0.13.1-schedule-remove/
+  进度：宿主 `scheduler.remove({id, expectedVersion?})` 已加——先卸底层 DSH 任务再摘记录；已经不在回 `{ok:true, deleted:false}`（幂等），版本不符回 `version_conflict` 且一条不动，**底层卸不掉就不删记录**（否则留一条谁也管不到的定时任务）。路由 `POST /dsh-assistant/api/schedules {action:'remove'}` 已接；降级门面同步加 `remove`。客户端矩阵：`scheduled`/`paused` 带删除，**`cancelled`/`succeeded`/`missed`/`unknown` 只剩删除**（原先返回 `[]` 就是「点不到」的根因）；详情键两步确认（第一次只变红底「确认删除」+ 一句「只是不想再跑，点『取消』」，第二次才发），删成后关详情回列表，回包 `deleted:false` 照实写「已经不在了」。
+  验证：`daily-client` **195 / 195 / 0 / 0**（191→195）、`assistant-contract` 30/30（+4）、`assistant-scheduler` 16/16（+2）、全仓 **1891 / 1885 / 0 / 6 跳过**、`scope-css --check` 385 条 / 55639 字节零 diff、`preview --check` 3 页一致。变异自查两边各自跑：宿主三条（忽略 disarm 失败 / 去掉 CAS / 不摘记录）各红 2 条；客户端一条（拿掉矩阵的删除支）**红 6 条**；都还原并核 sha（`9cbe5bf987724afb` / `21e3edaa23b5ae6f`）。
+  数据：**两条测试 schedule 已从库里摘掉**（`sch_ba7c8653da6b` E7 验收示例、`sch_3b856fdd4677` 本轮改期测试），备份 `.artifacts/sdd/daily-full-switch/schedules-backup-2026-11-27T02-44-48-190Z.json`；`GET /dsh-assistant/api/schedules` 现回 `items: []`，任务页空态已截图 `review/live/37-task-empty.png`。
+  下一步：**owner 重启宿主**（`npm run stop` / `npm start`，会打断当前会话）→ 刷新页面 → 真机点一遍「取消 → 删除」并填 `acceptance.md` 6 行 → 归档。
+  未验证：重启后新路由与页面按钮的真机行为（4 项，见 `acceptance.md`）；`memory` 适配器档没真跑过；深色下 `btn--danger` 观感没看过。
+  日志：docs/logs/2026-11-daily/v0.13.1-schedule-remove/
+
+- [ ] **DV-CON-002 邮件筛选加回来 + 人工入口（自然语言 → 单轮 LLM → 自动填 `source:gmail`）** `sev-P1`
+  目标：主人 2026-11-25 20:3x「之前我们把邮件等事件过滤器关了，看看能不能把这个过滤器加回来，并且加个可以人工配置的入口…」；定为两处：个人助手页写自然语言偏好、点更新 → 单轮 LLM 生成条件并写到 Superagent 来源配置；Superagent 字段即推荐结果，可手改。偏好默认句「评估对用户高价值的，忽略任何营销和社交媒体通知。」
+  状态: waiting-user（代码、测试、日志完成；**要重启 3082 一次**，重启会中断当前会话）｜ owner: lead ｜ 开始: 2026-11-25 20:50 ｜ 完成: 2026-11-25 21:4x ｜ Scope: plugins/dsh-connectors/{gmail-source,mail-filter,index,google-mail-tools,client,README}、plugins/dsh-daily/client.js、tests/{gmail-watch,gmail-filter-plan,daily-client}.test.mjs、TODOLIST.md、docs/logs/2026-11-connectors/v0.3.0-gmail-filter/
+  进度：Gmail 配置 v2（`subjectAny`/`fromAny`/`excludeSubjectAny`/`excludeFromAny` 四个列表 + `filterPreference`/`filterUpdatedAt`/`filterReason`/`filterWarnings`，旧 `subjectContains`/`fromAddress` 读时折叠）；`matchAll` 语义改为「不按包含条件筛选，但排除条件始终生效」；`scope()` 三态；来源卡多出四个 rows 与偏好文本域。新增 `mail-filter.js`（prompt/清洗/合并/单轮生成/门面）与 `GET|POST /dsh-connectors/api/google/mail-filter`（`orchestrator.settings` CAS + `llm.stream` + 默认模型；缺服务 503、冲突 409、笼统偏好 422 且不写）。个人助手页新增「邮件筛选」卡（预填偏好、更新筛选、改回不过滤、显示模式/条件/理由/警告/错误原文）。
+  验证：`gmail-watch` 10/10、`gmail-filter-plan` 18/18、`daily-client` 117（113 通过 / 4 既有跳过）、`google-mail-tools` 3/3、`google-connection` 3/3、`google-assistant` 4/4、`connectors-client` 3/3、`daily-{job,preference,sources,today,briefing-worker}` 19/9/8/29/13 全过、`component-boundaries`/`contracts`/`ownership-boundaries` 全过；变异检查（删排除分支 → 2 红；关掉笼统偏好拦截 → 1 红）均被杀。全量 `npm test` 因沙箱 spawn EPERM 跑不了，`source-runtime`/`user-insight` 两处环境阻塞，未据此宣称全绿（详见 verification.md §4）。
+  下一步：主人 `npm run stop && npm start`，Ctrl+F5 → 打开「个人助手 → 邮件筛选」点一次「更新筛选」（用默认偏好句），按 acceptance.md 十项验；确认后在来源卡里核对四个条件字段与准入行「所有新邮件（排除 N 条）」。
+  未验证：真实模型生成结果、真实新邮件被排/被放行的端到端、重启后路由与落盘（全部依赖重启）。
+  日志：docs/logs/2026-11-connectors/v0.3.0-gmail-filter/
+
+- [ ] **DV-DEV-START-003 首次启动等前端就绪后再开浏览器**
+  状态: waiting-user（启动顺序修复并重启验证；待首次页面无刷新验收） ｜ owner: codex-dev-startup ｜ Scope: scripts/dev.mjs、tests/dev-startup.test.mjs、docs/logs/2026-11-runtime/v0.4.0-first-load-ready/
+  目标：修复首轮前端编译中浏览器已打开，页面空白需刷新的启动竞态。已验证首轮构建后才打开浏览器、HTML 与 4 个首屏资源成功。启动测试 3/3；全量 1744 通过、5 项 source-runtime 换行断言失败、10 跳过。下一步：首次页面视觉验收；DeepSeek 账号 HTTP 202 非 JSON / 403 独立错误待调查。
+  日志：docs/logs/2026-11-runtime/v0.4.0-first-load-ready/
+
+- [ ] **DV-ASSIST-001 个人助手闭环接线：VIVY工具 配置面 + 每日作业（一期实现 + 样式回改，等刷新验收）** `sev-P1`
+  状态: waiting-user（一期实施完成；17:40 主人报「个人助手页面没有样式」已修，只改客户端，Ctrl+F5 即可）｜ owner: 本会话 ｜ 开始: 2026-11-23 16:41（实施 17:0x–17:3x，回改 17:4x–18:0x）｜ Scope: plugins/dsh-daily/{index,client,job,sources}.js、plugins/dsh-vivy-studio/sidebar-core.js、tests/daily-{job,sources,today,client}.test.mjs、tests/vivy-sidebar-core.test.mjs、docs/logs/2026-11-assistant-loop/v0.3.0-wiring-and-config/、TODOLIST.md
+  目标：主人 2026-11-23 16:41「个人助手闭环好像是不是有一些没有完善的地方？接上的话，具体有哪些工作？……配置得齐全，例如个人助手板块的配置应该在 vivy 工具中做一个专门的版块……先不写代码，先调研，综合看看。」→ 17:0x「按推荐来」批准 v2 §8 的 D1–D12。
+  进度（一期落地，零模型）：①`job.js` 作业层——配置规范化/原子写/状态/时区/到点/产物白名单/保留期清理/`appReady` 定时器；②`sources.js` 六路只读源——TODOLIST NOW、工单 HTTP、提案最新版、schedule 24h 窗口、会话 todo、会话 goal（默认关），每路「读不到」独立进 warnings；③宿主 `/today` 多带 `brief`，新增 `GET/PUT /config`、`GET /status`、`POST /run`（digest 回 501），依赖仍 `['webServer','connection']`、路由仍 1 条；④`client.js` 新增「个人助手」面板（六段、draft+dirty、保存失败列 problems）与 Today 顶部两区（三态：没跑过/跑了没东西/跑挂了），注册 `main key=assistant` + 左栏 `id=assistant order=17`；⑤`sidebar-core.js:54` TOOL 白名单加 `个人助手|assistant`，否则会被折进 VIVY心核。
+  验证：`node --check` 五个文件过（client 首次少括号已修）；daily-job 17/17、daily-sources 8/8、daily-today 36/36、daily-client 69（65 过 / 0 挂 / 4 跳过）、vivy-sidebar-core 8/8；daily 五文件批次 130 项 126 过 0 挂 4 跳过。回改另有静态渲染 + 真浏览器截图（1440/1100/760，无横向溢出、对比度告警 14→0），证据 `docs/logs/2026-11-assistant-loop/v0.3.0-wiring-and-config/evidence/assistant-panel.png`。`npm test` 全量**没跑成**（沙箱禁 spawn 子进程），基线 1472/1462/0/10 未复核；component-setup/source-runtime 的 19 项失败是 EPERM spawn 与既有 fixture 问题，单独复跑同样失败，与本轮无关。
+  下一步：主人 Ctrl+F5（只改客户端，不必重启）→ 左栏 VIVY工具 点「个人助手」应看到带卡片的分段面板，数字框与兴趣主题可编辑、保存后状态刷新；再按 B1–B10 验收。过了改 done；仍裸样式就重启一次排除宿主缓存，并把现象写回来。
+  未验证：真宿主刷新后的观感（线上 3082 对无凭据自动化请求回 401，截图走的是静态渲染）；真机 1280/680 窄窗；首刷真实条数（推断只有 TODOLIST 3 条）；worker 自动产出链路仍空。
+  日志：docs/logs/2026-11-assistant-loop/v0.3.0-wiring-and-config/；后续每日推荐编辑见 DV-ASSIST-004。
+  阻塞：无（等主人重启，非阻塞）
+
+- [ ] **DV-ASSIST-011 个人助手完整闭环总 Epic** `sev-P1` ｜ 状态: blocked（E7 真机 16/18：搜索已修，剩输入串旧工单、trace 缺 ticket，禁止关闭）｜ owner: codex-e7-real｜ 开始: 2026-11-25 05:43 ｜ 完成度: E1–E6 全交付、E7 隔离真宿主三场景取证 ｜ Scope: plugins/dsh-assistant/、plugins/dsh-daily/、plugins/dsh-evolution/、tests/assistant-*.test.mjs、docs/personal-assistant-contract.md、docs/superpowers/plans/2026-11-25-assistant-epic.md、docs/logs/2026-11-assist/、TODOLIST.md
+  目标：E1–E6 开发，E7 统一验收。工作承载持久目标，任务承载调度，悄悄话承载主动建议与能力提案。Slack、Teams 延后。见[架构与子任务](docs/superpowers/plans/2026-11-25-assistant-epic.md)。
+  进度：契约 `docs/personal-assistant-contract.md` 已冻结（含 §4「投递单路径」、§6 whisper 动作矩阵与 `history`、§9 两套语汇）。E1 调度+状态取证、E2 偏好回流、E3 任务页、E4 工作承载、E5 悄悄话、E6 追溯全部交付；四个页面（Today/工作/任务/悄悄话）接同一份宿主投影，页面只读宿主 `state`、不自己推导。 文档切片（2026-11-25 10:0x，doc-e7-dispatch）：`docs/architecture.md` 新增 §8.5「派工投递单路径（2026-11-25 E7 验收）」并把 §8.2 来源清单补上「本机受信输入」；E7 派工结论与 6 处需要改的行已入目标架构（代码侧无新增改动，日志 docs/logs/2026-11-assist/E7-doc-dispatch/）。
+  验证：全量 `node --test tests/*.test.mjs` **1756 项 / 1745 过 / 1 挂 / 10 跳过**（唯一失败 `memory-plugin.test.mjs:2408` 为既有 Bilibili 网络 flaky，与本次无关）；助手六套 **117/117**。E7 隔离真宿主取证：场景 1 **14/14**（`.artifacts/assist-epic/e7-rehearsal.json`：47ms 原生提醒、恰好 1 条、routine 单路径 0 条原生提醒、同槽位 duplicate、重启后旧槽位 409 version_conflict）；场景 2 真 Gmail→决策→whisper 14s（`e7-scenario2.json`）、blocked→恢复→accepted 且 trace 四段（`e7-scenario2b.json`）、**派工闭环 12s 出工单且重放 0→1→1**（`e7-dispatch-inputs.json`，11 项自检全 true）；场景 3 纠正段全绿、单来源失败可读（`e7-daily-rehearsal.json`）。真机视觉已核四页 + 追溯降级态（看板 3097）。
+  本轮修掉的真 bug：**派工走 `context.receive` 被 Policy 判 `not_human`→`ignore`→工单从未产生**（闭环缺口；改走本机受信输入 `POST /orchestrator/api/inputs`，`receive` 降为兜底）、`createAssistantWhisper` 没把 `dispatch` 传下去导致悄悄话静默回退旧通道、logger 形状错位导致宿主 fatal 退出、routine 双通知、简报空结果静默、错误被吞、`readBrief` 丢 `basis`、trace goal/schedule 缺 `node/upstream/downstream` 三键、工作页「完成」顶层 `satisfied` 400。
+  最新真机验收：主人授权后重启一次，鉴权已解除；`.artifacts/assist-epic/e7-real.json` verdict=partial，18 项 / 16 过 / 2 失败（搜索修复后的最新证据）。目标→安排→改期、旧槽位 409、同键 duplicate、收尾取消/暂停均通过。真实 local/human 输入 fanout 给旧工单而非新 accept；建议 trace 缺 ticket。真简报已复验 mail=5/web=24/digest=6、basis 6/6、warnings=0（日志 v0.8.0-background-search-account）。Evolution crossSession HTTP 200，但本轮 completed/0 candidates，候选样本 unverified。
+  验收器修正：Today date 参数及真实字段、内部 trigger 读取、open/ended 工单、accepted 动作矩阵、finally 清理；最终助手+验收测试 120/120。中间全量 1762/1747/5/10，五项 source-runtime CRLF/LF 断言，未宣称全绿。
+  下一步：输入接线维护者解决独立任务共用 local subject 线程；助手维护者补历史订阅场景下的工单关联/trace；后台搜索已通过账号接线修复并真机验证；E7 其余两项修复后复验。真 Gmail 第二封 once vs always、本轮 Evolution 候选回引仍未通过/未验证；非空推荐 basis 已通过。
+  日志：docs/logs/2026-11-assist/E7-real-continuation/（最新）；E7-acceptance/（总记录）；证据 .artifacts/assist-epic/e7-real*.json。
+  阻塞：实际功能未通过；已不依赖重启窗口或主人提供 token。
+
+- [ ] **DV-ASSIST-004 每日推荐编辑与双区写入** ｜ todo ｜ 接续 DV-ASSIST-001 的一期验收；手动与定时产卡，改偏好、编辑失败及交错扫描后仍能读到正确的两区。
+  决策原话：「用不着专门盯。我的建议是，既然已经开放了工具，那么每日总结的worker肯定会自己调用google工具去调查这些东西。」
+  进度：已接每日简报 Worker 与 Today 手动生成入口。Worker 主动读取 Gmail 收件箱和 Google Calendar 忙闲，在有兴趣主题时调用 DSH 自带公开搜索。来源失败可见，成功读取的部分仍可产卡。见 docs/logs/2026-11-assistant-loop/v0.6.0-daily-briefing-worker/
+  验证：本地真实授权触发简报，Today 回读 4 张 Gmail 原文卡，来源无告警。当前未配置兴趣主题，真实公开搜索仍待验收。
+
+- [ ] **DV-ASSIST-006 提醒、例行和跨会话目标** ｜ todo ｜ 用三个交办样本验证规则、选时、改期、暂停与成功条件，完成工单后仍可接续目标。
+  进度：已验证扣除忙碌时段的选时算法。待接持久交办、建议、工单成果和审阅回写。
+
+- [ ] **DV-ASSIST-007 了解用户** ｜ 待验收 ｜ 个人助手设置默认允许 Agent 自主了解用户。Laputa 引导完成后首次运行，之后周期更新。
+  决策原话：「我觉得个人助手要放一个功能：允许agent自主了解用户，默认打开。开干吧，只干这一个，记得参考duet项目。」来源选择「Gmail＋工作区＋桌面」。
+  验证：真实 Gmail 与桌面首次运行已完成，生成 5 条观察；工作区、取消和纠正由隔离夹具覆盖。
+  补充：个人助手可单独允许 Superagent 主会话按需调用，默认关闭。
+  日志：docs/logs/2026-11-assistant-loop/v0.7.0-user-insight/
+
+- [ ] **DV-ASSIST-008 用户未交办的提醒与能力提案** ｜ todo ｜ 验证建议接受、忽略、静默与 Evolution 候选；悄悄话展示沿用既有前置。
+
+- [ ] **DV-ASSIST-009 任务状态与异常处理取证** ｜ 待洞察 ｜ 取成功、等待、重试样本，列出 Ticket/Assignment/Effect/Receipt 的可恢复操作和用户可见缺口。
+
+- [ ] **DV-ASSIST-010 成果和过程可追溯性** ｜ 待设计 ｜ 依据 009 样本设计来源、决定、运行、回执和成果的串联与展示。
+
+- [ ] **DV-PENS-002 PENS 独立应用外壳选型：Electron vs Tauri（VRM + Live2D + 可唤醒子窗口）** `sev-P2`
+  状态：waiting-user（调研完成，**一行实现代码都没写**；等主人拍 D1–D10）｜ owner: lead ｜ 开始: 2026-11-21 19:35 ｜ 完成: 2026-11-21 19:44 ｜ Scope: docs/research/pens-app-shell.md、docs/logs/2026-11-pens/v0.2.0-app-shell-research/、TODOLIST.md
+  结论：推荐 **Electron 45 线**（当前 stable 45.4.1 / Chromium 156；本仓 `deepseek-harness/apps/desktop` 同栈：Electron 44.7.0 + electron-builder 26.17 + electron-updater 6.8.9）。判据：VRM（three-vrm 3.5.5 MIT）与 Live2D（Cubism Core）都是 WebGL2（three r163 起不要 WebGL1）；「唤醒子窗口」13 项能力里 Electron 有 `forward:true`（穿透中仍收 mousemove，是宠物模式命中区切换的关键，Tauri/Wails 只有整窗开关）；Windows 上 `setAlwaysOnTop` 的 level 也只决定任务栏上/下，不保证盖全屏。Tauri 2.12.7 体积/内存更优且有 v2 先例（Utsuwa 63MiB NSIS、Meuxe），但 Windows 透明+置顶+穿透切换有 4 条未闭合 issue（#15947 同类桌宠生产故障、#16341 长驻变黑、#13906 resize 错位、#15490 每次 show() 白闪），且 WebView2 自我更新、锁版本要 FixedRuntime +180MB。
+  必修的设计约束：Windows 透明窗**必须 frame:false**；透明区**不能点穿**（整窗 `setIgnoreMouseEvents` + 命中区）→ 宠物模式 = 全虚拟屏透明窗；隐藏态要 `backgroundThrottling:false`；「透明窗不可缩放」文档与代码冲突（PR #49428 已修、v45 需实测）；**热键唤醒不等于拿到键盘焦点**（Win32 前台锁）。
+  两个必须拍板的底座问题：①Live2D Core EULA v2.1 §1.5 把「加载任意模型的应用」定义为 **Expandable Application**（A 类单独申请）——PENS 就是这类外壳，D9；②现有 Live2D 栈是 PIXI 6.5.10 + pixi-live2d-display 0.4.0（2022 年、最后 push 2024-08、锁 Pixi6），D10。
+  下一步：主人拍板 §6 的 D1–D10（重点 D3 单窗双模式 vs 多窗、D6 Live2D 先还是 VRM 先、D8 验收数字、D9 许可路径）。拍板后先做 M0 最小壳 demo，量七个数字（冷启、唤醒延迟、唤醒后焦点、透明 60fps 的 CPU/GPU、常驻内存、装包体积、多显示器拖动），再定是否切 Tauri。
+  未验证：没有任何 demo 实测——透明合成、帧率、内存、装包体积、独占全屏覆盖、唤醒焦点全未量；Live2D 许可条件未问官方。
+  日志：docs/logs/2026-11-pens/v0.2.0-app-shell-research/
+
+- [ ] **DV-VOICE-005 把世界网关做成 diva 的默认语音能力（A 策略：网关优先，失败回退本地）** `sev-P1`
+  状态: waiting-user（2026-11-21 实现并验证；**要重启 3082 一次**）｜ owner: lead ｜ 开始: 2026-11-19 00:41 ｜ 完成: 2026-11-21 17:2x ｜ Scope: plugins/asr/src/{service.mjs,store.mjs}、plugins/voice/src/{service.mjs,voice-diagnostics.js,client.js,index.mjs}、scripts/setup-capability-hub.mjs、tests/、docs/logs/2026-11-world-gateway/v0.2.1-gateway-default/、TODOLIST.md
+  目标：主人 2026-11-19 00:41「之后看看能不能将这个世界网关语音包作为 diva 默认的，这样就不用一启动然后发现没有语音输入输出能力了，其他用户一进来就能够启用 diva 的语音能力。」
+  已定策略：**主人 2026-11-21 选 A**——网关优先，失败自动回退本地；不采用 B（纯网关、缺 key 就明说不可用）。硬约束不变：世界网关 = 百炼账号的 key + 该账号自己的 workspace 域名 + 联网 + 按量计费，**不能打包我们的 key**。
+  进度：①默认值 `normalizeRoute()` 兜底 local → dashscope、`ASR_DEFAULTS.engine` 从 sensevoice 改为 gateway（旧配置写过的不覆盖）；②`voice` 新增 `synthesizeWithFallback` + `routeOverride`（**只换线路不换音色**）+ `lastFallback`，`rules()` 带出 `gateway`/`fallback`；③`asr` 新增 `GATEWAY_CODES` + `pickReadyBackup()`（只认 `status().ready===true`，不为兜底偷偷下模型），回退结果带 `fallback`、审计带 `fallbackFrom`、**不写缓存**；缓存键带引擎前缀；④`activeEngine()` 在配置的引擎未注册时退回第一个已注册引擎；⑤面板总览：网关就绪标签 + 未就绪 alert（写清缺什么）+「上次已回退到谁」；⑥`setup-capability-hub` 读到 `DASHSCOPE_API_KEY` 就写进 `refs:`（已有绝不覆盖，没 key 就打印「填 key 即用」）；⑦`selfCheck` 在进程内改问 `hub.status('tts')`，不再向自己发必 401 的 HTTP。
+  验证：语音+识别 336/333/0/3；全量 1501/1490/1/10（唯一失败是 `memory-plugin` 的并行时序抖动，单跑 234/234 全过，与本轮无关）；新增 8 条用例并抓到三个真 bug（回退吃掉音色 / 缓存键冒号在 Windows 非法 / `saveRules` 遇空网关地址就报错）；`setup-capability-hub` 的三个凭据场景在临时 home 实跑过。详见 verification.md。
+  未验证：3082 真面板观感、真 key 的「回退」一跳、真机自检、整个 `npm run setup`、别人机器上的首装体验。
+  下一步：主人 `npm run stop && npm start` → 按 acceptance.md 的 A/B 两段走（B 段临时改名凭据验回退，可回滚）。
+  日志：docs/logs/2026-11-world-gateway/v0.2.1-gateway-default/
 
 - [ ] **DV-EVO-023 人格提案「追加变成删除」：重放锚点是整份文件、批准不合草稿、面板显示假删除** `sev-P1`
   状态: **waiting-user（代码 + 测试 + 构建完成；未提交，未重启 3082）**｜ owner: lead ｜ 开始: 2026-12-08 15:52 ｜ 完成(诊断与方案): 2026-12-08 16:2x ｜ 完成(实现): 2026-12-09 08:25 ｜ Scope: `plugins/dsh-laputa/src/{revision,candidates,client}.{ts,js}`、其 `tests/{revision,candidates}.spec.ts`、`docs/persona-candidate-merge.md`、`docs/logs/2026-12-persona-merge/v0.1.0-line-merge/`、TODOLIST.md
@@ -705,12 +1419,6 @@
   未验证：**未复现任何实验**（没跑 OSWorld-Persona、没下载模型、没编译 CTI）；3,259 vs 3,279 不一致原因未查明；本地模型部署只列 Linux + NVIDIA 580+ + Container Toolkit，托管模型不受此限但未实测。
   日志：无（纯文档，按 DV-FLOW-003 先例不建 logs 目录）
 
-- [x] **SurfCore 运行时退役，保留静态面板**
-  状态: done ｜ owner: 01a2347c-dee5-77f0-b995-d58d4bbb5a80 ｜ 开始: 2026-12-08 ｜ Scope: 启动、安装、打包、静态面板、旧 profile 注册
-  结果：旧运行时撤下，3082 已重启。Chrome 验证概览、QQ、B站、观看历史、身份对齐五个分区可打开，旧 API 返回 404。
-  下一步：如需发布桌面版，在打包时验证安装产物。
-  日志：docs/logs/2026-12-surfcore-ui-only/
-
 - [ ] **DV-FLOW-003 SurfCore「token 预算 / 诊断」移植前调研：两块都不该整体搬，实际是四个小件** `sev-P1`
   状态: **waiting-user（纯调研，未改任何代码）**｜ owner: lead ｜ 开始: 2026-12-07 15:29 ｜ 完成: 2026-12-07 15:41 ｜ Scope: `docs/research/surfcore-token-and-diagnostics.md`（新建）、TODOLIST.md
   来源：主人 2026-12-07 15:29「讨论 surfcore 的拆线问题：有几个东西是必须要移植到 diva 本体独立组建的，其中包括 token 预算和诊断，其中诊断肯定还是主要面向于 mempalace 或者是世界能力的诊断，换句话说必须做本土化适配。先调研一下。」
@@ -720,7 +1428,6 @@
   未验证：各模块在 diva 里实际搬过去后的行为（本轮只读代码，未运行、未移植）；`context-telemetry` 与 `tokenUsage` 的重叠度未量化。
   未决（待主人拍）：Q1 额度作用域要不要保留 `qq`/`bili` 分档；**Q2 诊断汇总面落哪个插件**（独立新插件 / `dsh-assistant` / `capability-hub` 三者语义都通）；Q3 `context-telemetry` 要不要一起搬；Q4 `owner-audit` 与 Superagent 审批是否重复；Q5 心流决策调用记进 `other` 还是单开一类。
   日志：docs/research/surfcore-token-and-diagnostics.md（本轮纯文档，未建 logs 目录）
-
 
 - [ ] **DV-OPS-026 `.dsh` 路径改造有漏网：加载器正则认不出 3 种写法，SurfCore 健康审计仍在读真实 `~/.dsh`** `sev-P1`
   状态: **waiting-user（①正则+单测已交付并全绿；②③④ 未做；旧残留已隔离，需重启验证）**｜ owner: lead ｜ 开始: 2026-12-06 18:55 ｜ 完成(①): 2026-12-07 07:2x ｜ Scope: scripts/surfcore-loader.mjs、tests/surfcore-integration.test.mjs、docs/logs/2026-12-dsh-home-bleed/v0.0.1-loader-regex/、`~/.dsh`（已隔离）、TODOLIST.md
@@ -733,978 +1440,47 @@
   未验证：SurfCore 自家 `npm run test:audit`；真机重启后的闸门事件与设置页提示；Python 写口（不在本轮范围）；`~/.dsh` 是否会被某个 `|| ~/.dsh` 兜底重建。
   日志：docs/logs/2026-12-dsh-home-bleed/v0.0.1-loader-regex/
 
-
-- [x] **DV-TEST-013 `dsh-continual-harness` 的 4 例红：没有 Evolution 时报「已跳过」而非「控制面缺失」** `sev-P2`
-  状态: **done（2026-11-30 00:0x）——原判断是误判，真因是测试环境泄漏** ｜ owner: lead ｜ Scope: plugins/dsh-continual-harness/tests/plugin.spec.ts
-  原现象：`plugin.spec.ts` 的 `it.each` 四组参数（`{global:true}` / `{global:false}` / `{rollback_id}` / `{instructions,cross_session}`）全部失败，断言是 summary 应含 `DSH_HOME`，实际拿到 `Dream request skipped: in_progress`。
-  **真因**：`apply()` 用 `process.env.DSH_HOME` 判断 Evolution 通道是否存在。在面板自己的 shell 里跑测试时该变量指向真实 home，`callComponent` 找到正在运行的 Evolution，于是「没有控制面」的用例**真的提交了 Dream 请求并启动了 Dream Session**——拿到的是生产 journal 里的真实 `in_progress`，不是 `coordinator.ts` 的语义缺陷。
-  实锤：带 live `DSH_HOME` 跑 4 红；`env -u DSH_HOME` 跑 4 绿；生产 journal 里当场多出 `dream_3178cd6f-…`（`sessionId: manual-gate`）与 `sessions/…/dream-784d534e-…`。副作用已清理（日志 verification.md §5）。
-  已做：用例在断言期间删除 `DSH_HOME`；新增一条「`DSH_HOME` 存在但无进程监听 → 必须 fail-closed 且什么都不创建」。现在**带着 live `DSH_HOME`** 也 5/5 绿。
-  日志：docs/logs/2026-11-evolution-chain-repair/
-
-- [ ] **DV-PENS-010 PENS 的 `apps/stage-app` 仍是 39 文件旧快照，不含本轮 +5819 行** `sev-P2`
-  状态: found（2026-11-29 21:3x）｜ owner: 未定 ｜ Scope: `ProjectViVy/pens` 的 `apps/stage-app/`
-  事实：pens `main` 已是 `711548c`，其 `apps/stage-app` 停在 `f5640a6`（源仓 `828bf5c` 的快照，39 文件）。本轮从主仓下架前把工作树里 +5819 行（VAD 端点检测、WAV 编解码、三封信箱、麦克风采集、分区拾取、控制面板）提交推到了 `vivy-dsh/dsh-stage-app@7737bff`，但**没有同步进 pens**。
-  下一步：主人定是否更新 pens 快照（本轮口径是「只移除接线」，没动 pens）。
-  回滚/来源：`.artifacts/backups/stage-app-removal-20261129-091255/dsh-stage-app.bundle`（4.6M，全历史）
-
-- [x] **DV-OPS-017 将正式 3082 切换到主仓**
-  状态: done ｜ owner: codex-main-cutover-20261129 ｜ 开始: 2026-11-29 05:28 +0800 ｜ Scope: 3082 服务启停、主仓本机 profile 和运行数据切换
-  已做：副本已停，53 份会话日志与运行数据迁入主仓。3082 PID 29346，lsof 核对 cwd 为项目根且指向副本的打开路径数 0，Chrome 验收通过。
-  下一步：DV-SETUP-002 启动器行为留在原条目跟踪。
-  日志：docs/logs/2026-11-main-runtime-cutover/
-
-
-- [x] **DV-UI-027 恢复正式部署的 VIVY 侧栏分组**
-  状态: done ｜ owner: codex-sidebar-20261128 ｜ 开始: 2026-11-28 06:31 +0800 ｜ Scope: .artifacts/upstream-checkout/plugins/dsh-vivy-studio/{sidebar-core.js,theme.css}、部署副本侧栏测试、3082 重启验证
-  已做：在正式部署恢复 panelEntry 识别和收起态文件夹，个人助手、连接器和小组件保持工具归组。3082 已重启，真 Chrome 和全量测试通过。
-  下一步：如需视觉验收，可复核其他皮肤和移动端。
-  日志：docs/logs/2026-11-full-sync/sidebar-groups/
-
-
-- [x] **DV-OPS-016 全量同步 diva 上游到本机正式服务**
-  状态: done ｜ owner: codex-fullsync-20261128 ｜ 开始: 2026-11-28 06:11 +0800 ｜ Scope: diva/main 及全部 gitlink、独立工作区、本机 profile 迁移与 3082 验证
-  已做：.artifacts/upstream-checkout/ 的 diva/main 1d81c96 已接管 3082，保留 DSH rc.5、原数据副本和本地扩展，29 个子模块和 28 个 bundle 已核对。Chrome 验证日常四页、个人助手、技能和 MCP，测试 1897 通过、0 失败、5 跳过。
-  下一步：若要使用 Gmail，补齐 Google OAuth 客户端配置。真实外部搜索待验。
-  续跑：按用户要求重启 3082 并复验通过。本轮无交付。
-  掉线恢复：正式 profile 从默认的 2 个 bundle 恢复到 28 个，3082 已通过验收。配置被替换的触发原因待查。
-  日志：docs/logs/2026-11-full-sync/
-
-
-- [x] **DV-OPS-015 调查并升级本地 DSH 最新版**
-  状态: done ｜ owner: codex-dsh-latest-20261128 ｜ 开始: 2026-11-28 05:44 +0800 ｜ Scope: DSH 上游版本与 gitlink、启动器 DSH 版本校验、本机安装、docs/logs/2026-11-upstream-runtime/
-  已做：npm latest 的 0.2.2-rc.5 已构建并上线 3082，原 profile 的 26 个 bundle 齐全，1650 项测试通过。
-  下一步：后续重跑一键安装前，将 See Now 补丁与现有主题 CSS 改动协调。真实外部搜索和浏览器观感仍待验。
-  日志：docs/logs/2026-11-upstream-runtime/
-
-
-- [ ] **DV-OPS-014 构建并启动上游完整运行环境**
-  状态: done（旧版本安装按用户最新指示结束） ｜ owner: codex-upstream-setup-20261128 ｜ 开始: 2026-11-28 05:41 +0800 ｜ Scope: .artifacts/upstream-checkout/ 的构建、运行与插件登记，3082 本机服务启停
-  下一步：转入 DV-OPS-015 验证 DSH 最新版。
-  交付记录：见 DV-OPS-015，沿用同一日志目录。
-
-
-- [x] **DV-OPS-013 核对远端并安装全部子模块**
-  状态: done ｜ owner: codex-sync-20261128 ｜ 开始: 2026-11-28 05:25 +0800 ｜ Scope: 根仓远端引用、Git 子模块登记与固定提交、项目本机安装、.artifacts/upstream-checkout/、docs/logs/2026-11-local-sync/
-  已做：最新 diva/main（1d81c96）已检出到 .artifacts/upstream-checkout/，27 个子模块全部按固定版本检出，含 dsh-assistant 和 dsh-connectors。原 main 的 27 个子模块也已核验。
-  下一步：如需部署到原 main，仍需协调合并冲突并做运行验收。
-  未验证：独立检出的完整运行时安装与 profile 登记。其全量基线为 1829 通过、15 失败、1 取消、40 跳过。
-  日志：docs/logs/2026-11-local-sync/
-
-
-- [ ] **DV-DOC-021 Agent Memory 接线缺口与表示层方案（对照 Anthropic 原文 + 运行时实测；待拍 T1–T9）** `sev-P2`
-  状态: waiting-user（**纯文档，未改代码 / 配置 / 记忆**）｜ owner: lead ｜ 开始: 2026-11-21 07:4x ｜ 完成: 2026-11-21 08:1x ｜ Scope: docs/research/agent-memory-wiring-and-representations.md（新建）、TODOLIST.md
-  目标：主人 2026-11-21 四条判断——①「现在的 actmem 会记录来源的索引吗」②「我觉得尽可能少吧……让这个过程只记录 sessionid，然后关键是 dsh 在搜索的时候能够快速找到这个会话的全量历史记录我们就算成功了」③「顶层索引层我觉得全灌确实得再想想……wiki 是不是得做到我之前说的 obsidian 接入那边」④「其实我们要做的事情就是改一下线就可以了是吧？真正要加的缺了的功能，应该只有 wiki?」
-  结论：①外部值得抄的不是四层而是「dreaming 用 transcript 校验记忆」这条闭环；②我方 dreaming 骨架比原文更硬（冻结快照/事件级 digest/单飞门/只审不落地），但候选类型只有 `skill`/`persona`（`dream.mjs:197`），改不了记忆与知识，最核心那条纠正路径在结构上不存在；③「只缺 wiki」不成立——纯改线的有 sessionId 溯源与写入判据，看着像改线其实缺零件的有「dream 扩域」（`OWNERS.versionedWrite` 为 true 但 `POST /validation` 零调用方，见 `http.mjs:430`，接过去必卡在 checks），真新增的是 wiki、顶层索引层、（半件）自验证环；④wiki 应长在 notes 域、Obsidian 只当渲染器——DIVA 侧 11-10/11-11 有三份研究与定稿，但代码至今 0，M0 未开工；⑤顶层索引层不用发明新格式，`session:<id>` 与 `note:<path>#<heading>` 两种同构指针即可。
-  关键实测：recap 账本 49 条**全部含 sessionId**，但 `safeManualPayload` 白名单（`service.mjs:618-624`）在边界把 sessionId 剥掉，卡片侧只剩「归队简报 · 时间戳 · 第 N 轮」；定位链已验证——11/11 会话按 id 命中 `sessions/*/<id>/session.v4.jsonl.zstd`，单会话 12.2 MB 解压 0.10 秒得 13,243 事件；dream 8 次自动请求只 1 次 settled 且 **0 候选**（6 fact card / 46 coverage），`evolution.db` 四表全 0 行；卡 50 条（vivid 4 / clear 9 / fuzzy 37 / pinned 0）整卡 11,493 字节全灌。
-  未做：文档 §8 的 T1–T9 全部未开工（T1 只做到首轮诊断，见下）；**实际排期以 §12.2 为准**：P0 = T2 / T1a / SKILL 覆盖要求，P1 = T3 / T4 / T5，P2 = T7 / T6，独立 = T11。
-  追加（2026-11-21 08:5x，主人指定阅读 arXiv:2609.34385）：文档新增 **§11 论文横向对照 01 · JAM**（Just-In-Time Agent Memory, BAAI 等, 2026-09-28），记录其结论、关键数字、可抄/不可抄与「与 Anthropic 那篇是否冲突」的判断（§11.7：不冲突，实质分歧只在「表示层能否承载语义结论」）。**2026-11-21 09:1x 修正**：主人定「主要还是第一份研究报告的内容，第二份研究报告不加入到最近的开发计划」，§11 已加抬头标注为**资料留存、不产出排期**；其衍生项（层级工作区 + `open`/`browse` 三工具、目录 README 合成导航、运行时研究循环）全部移出计划，见 §12.3。
-  下一步：等主人授权 P0 三项（T2 四行接线 / T1a 产率可观测 / `skills/diva-dream/SKILL.md` 覆盖要求）——三项都在记忆系统内，且两项零代码或极小改动。
-  范围收敛与依据（2026-11-21 09:0x–09:1x，主人两条决定）：文档新增 §12，**近期计划只做记忆系统，且依据 = 第一份（Anthropic）报告**。**做**：`T2` sessionId 溯源（P0，0.5 人日）→ `T1a` 产率可观测 + 改 `skills/diva-dream/SKILL.md` 覆盖要求（P0，0.5+0.5 人日，后者零代码）→ `T3` 写入判据（P1，提示层）→ `T4` checks 产出方（P1，2–3 人日）→ `T5` dream 扩域（P1，1–2 人日，需 T4 先完成）→ `T7` wiki（P2，属记忆系统第三层，但落点不在近期）→ `T6` 注入收敛（P2）→ `T11` 中文检索（独立，1–2 人日）。**不做（近期）**：JAM 衍生的一切（层级工作区、`open`/`browse`、README 合成导航、运行时研究循环）、notes 域 M0 与 Obsidian 接入、compaction 改造。
-  T1 首轮结论（2026-11-21 09:0x，纯读 manifest）：**定因被持久化设计挡住**。那次 completed 的 run 只读了 **46 条 ref / 6 个会话**（快照 7,037 refs / 26 会话），单会话覆盖率 0.1%–7.5%（最大会话 2,034 refs 只读 3 条）；`run.plan.factCards` 只存 `sessionId + refs + digest`，**不存 `insight` 文本**，也**没有 baseline 快照**，因此事后无法判断「它看到了什么、基线有什么可改」。倾向判断：**0 候选是符合 SKILL 的空结果，不是 bug**——覆盖 0.65% 时任何跨会话结论都不诚实；真正的问题是「minSessions 5 / minPrimaryEvents 10 的入场门槛」与「26 会话 / 7k refs 的现实规模」不匹配，且 SKILL 允许均匀抽样、把没读的记为 deferred。
-  可用的三个杠杆（成本递增）：①**提示层（零代码）**：改 `skills/diva-dream/SKILL.md` 的覆盖要求，按会话读「用户消息 + 关键工具结果」而非均匀抽样；②**观测层（小改，T1a）**：把 `factCards.insight` 摘要与 baseline 摘要写进 run（有界），否则产率永远无法诊断；③**门槛层（小改）**：gate 参数按规模自适应。
-  日志：无（纯调研记录，未到交付门槛）
-
-- [ ] **DV-DOC-022 多 Agent 人格发布：用 git 承担清单/历史/回滚（决策记录，未实施）** `sev-P2`
-  状态: waiting-user（**决策记录，未改代码、未建仓、未配 remote、未写任何目标文件**）｜ owner: lead ｜ 开始: 2026-11-21 09:3x ｜ 完成: 2026-11-21 09:4x ｜ Scope: docs/research/persona-publication-git-ledger-decision.md（新建）、TODOLIST.md
-  目标：主人 2026-11-21「发布清单历史回滚很简单，我建议你用 git 来做」；前序问题是「多 agent 接线时每个项目的人格/灵魂文件格式都不一样，我们的差异点可能是自动更新这些文件」。
-  决策：**git = 产物账本（清单/历史/回滚/漂移），我们的追加账本 = 授权账本（谁批、基于哪批 evidence、checks）**，两者用 `publication pin`（path / blob_sha / last_commit / approval_ref）做 CAS。**D6（2026-11-21 追加）**：发布与回退**只能由人在管理页面手动点击**，`publish`/`rollback`/`push` 不注册成 agent 工具；且因为 agent 有 `terminal`/`browser` 能直接打 loopback，光靠不注册工具挡不住——必须补 operator 能力层（前端不显示按钮 ≠ 权限边界）。D1–D6 与 commit trailer 形状、plumbing 写法（`update-ref` 当 CAS 闸门）、字节一致性（`-text` 或 blob sha）、三方差漂移检测、回滚策略（干净才 revert，脏则拒绝）、面板分工与四条硬要求均已落文档。
-  关键否决：自造 `commit{ops,inverse,checks}`（等于重造一个更差的 git）；git 当唯一账本（commit 可被 rebase/force-push 改写，授权链失效）；直接覆盖文件；**把发布/回退权交给 agent**。
-  与既有缺口的关系：`laputa-garden` 那个「缺 commit{ops,inverse,checks}」在 D1 之后**不用实现**，契约层只需窄接口 `PublicationTarget{read_blob, commit, head, revert}`；Evolution `PublicationRecord` 需要加 `target_commit`/`target_repo`（属 authority 语义，需单独授权）；evolution 现有守卫只有同源 + loopback + `connection.requestRejection`（`http.mjs:222`、`:228-231`），**没有 operator 主体**，这是 D6 的真实工作量。
-  未决（待主人拍）：Q1 宿主清单与生效边界（除 Hermes 主 profile 外均未实测）｜Q2 哪些仓库允许我们 commit｜Q3 是否允许 push｜Q4 人格源放哪（共享目录 vs `personas/<id>/`）｜Q5 跨 agent 的审批归属｜**Q6 operator 能力层怎么做**（本地 capability token / 系统登录 / 本地文件令牌，三选一）。
-  下一步：等主人回答 Q1–Q6 后再谈实施；本次明确不建仓、不改 `laputa-garden`、不做 watcher、不自动 push、不给 agent 发布/回退能力。
-  日志：无（决策记录，未到交付门槛）
-
-- [x] **DV-MEM-003 记忆溯源接线：recap 的 sessionId 落进记忆卡** `sev-P1`
-  状态: done（代码、测试、**真实链路验收**完成；需重启 3082 让新写入生效）｜ owner: lead ｜ 开始: 2026-11-30 08:4x ｜ 完成: 2026-11-30 09:0x ｜ Scope: plugins/dsh-actmem-recap/src/{index.mjs,remember.mjs}、plugins/memory/src/{service.mjs,card-engine.mjs}、tests/{memory-provenance,actmem-recap}.test.mjs、docs/logs/2026-11-memory-card-context/v0.6.0-provenance/
-  目标：主人 2026-11-30「我觉得要溯源。这个特别重要。以后所有 actmem 是能够索引到原会话的」＋「dsh 自身有索引 session 的能力，加个 sessionid 自动索引不就完了？」
-  关键判断：**不打开全文搜索**。`ctx.sessionQuery` 的 `readSession/readEvent/listEvents` 是精确读取，本 profile 可用；`searchSessions`（FTS5）因 `session-query-sqlite` 的 `openAt: never` 而关闭。主人要的是「按 id 取回原会话」，不是「搜关键词」，所以没动那一行配置。
-  已做：①`index.mjs` 调用传 `sessionId: String(session.id)`；②`remember.mjs` 转发；③`service.mjs` 的 `safeManualPayload` 放行并校验 `/^[A-Za-z0-9_-]{1,128}$/`；④`card-engine.mjs` 新增导出 `sessionAnchor()` 并把锚点落进 `provenance.externalId`（形如 `session:session-<uuid>`）。
-  设计：用 `session:` 前缀（卡上已有 `manual:<hash>` 与裸 uuid，带前缀才分得清「会话引用」与「内容哈希」）；**不写 `conversationKey`**（它有 `group:`/`private:` 分区语义，DSH 的 `session-<uuid>` 会破坏可见性判断）；非法/缺失 id 一律降级回 `manual:<hash>`，**不抛错**（记不住出处的记忆仍有价值）。
-  验收（真实链路）：用本会话 id 实测 —— 卡片锚点 → 裸 id → 会话目录 → **3979 个事件、43ms、追回首条用户消息**（正是本次对话第一句）。
-  验证：`npm test` **1816 项 1809 过 0 失败 7 跳过**（上一轮 1807/1800，+9 用例）；`memory-provenance` 9/9；`actmem-recap` 39/39（真起回环 HTTP + 真 service 的端到端，新增锚点断言）；持久化往返（关服务重开锚点仍在）已覆盖。
-  未验证：3082 真机**新写入**是否带锚点（当前进程是旧代码）；进程内 `ctx.sessionQuery.readSession` 调用（我用等价磁盘数据验的）。**历史 59 条无法补锚点**——当时没记录，属信息从未存在。
-  日志：docs/logs/2026-11-memory-card-context/v0.6.0-provenance/
-
-- [ ] **DV-MEM-004 临时记忆卡 v2：按轮次补齐 recap 覆盖不到的近期对话（已重启验收通过）** `sev-P1`
-  状态: done（2026-11-28 22:0x 重启后验收通过）｜ owner: lead ｜ 开始: 2026-11-28 09:45 +0800 ｜ 完成: 2026-11-28 22:1x ｜ Scope: plugins/dsh-actmem-recap/src/{temp.mjs,index.mjs}、plugins/dsh-actmem-recap/{cordis.patch.yml,README.md}、tests/actmem-recap.test.mjs、.artifacts/upstream-checkout/ 对应镜像、docs/logs/2026-11-memory-card-context/v0.2.0-temp-card/
-  目标：主人 2026-11-28「做临时记忆卡功能.这个临时记忆卡可配置.临时块给1000字吧,不需要区分平台」→ 之后追加「如果没recap的会话都要短期进这个池子，如recap了必须退出池子」「我要确保用的所有近期的对话内容都能完全覆盖到哪怕只是一个简单索引」「完整sessionid也挺笨的」。
-  设计：主卡零改动。独立 `$DSH_HOME/actmem-recap/temp.jsonl` 只追加；`turn/end` 时写入；新会话首次装配注入 `actmem:temp`（runtime context，order 131，紧跟 `actmem:card` 的 130）。
-  v2 四处修正：①退出单位从「会话」改成「**轮次**」（recap 只覆盖到它生成那一刻，之后新轮次必须回池子）；②窗口 10 分钟 → 24 小时；③分层渲染（最近 3 条全文 + 其余一行索引带 8 位短 sessionId），索引行不写「记不清了」；④冻结只对非空生效（空也冻会让开早的会话永久看不到）。
-  重启后验收（22:01:37 起）：**黑洞 0**（重启后 1 个 `turn/end`，1 个有覆盖）；`actmem:temp` 在 22:02:17 首个快照即出现，顺序 `actmem:card(130) → actmem:temp(131)`；渲染 613/1500 字守住预算；写入侧 22:03:07 写入 turn 18；主卡 53 条零污染。
-  验证：`tests/actmem-recap.test.mjs` **34/34**（工作区与 live 两份）；真实 `SystemPrompt` 装配探针 5/5；`npm test` 1673 项 9 失败，与开工前基线逐条相同（全是 SurfCore，本轮未碰）；`diff -r` 两份 `src/` 逐字节一致。
-  未验证：索引区在真实上下文里的呈现（账本仅 3 条，`fullEntries: 3` 装得下，尚未触发索引分支——正常使用几轮后自然出现）；QQ 会话（链路半残废，主人已说明后面再修）；跨机器（设计上不支持）。
-  下一步：无。后续若要看索引区，累计超过 3 条后开新会话即可。
-  日志：docs/logs/2026-11-memory-card-context/v0.2.0-temp-card/
-
-- [ ] **DV-OPS-021 Schedule 失败隔离：due() 抛错不再阻断 evaluateDue，失败可追** `sev-P1`
-  状态: waiting-user（代码+测试完成；**要 `npm run build:bundle && npm run restart` 才生效，本轮未构建未重启**）｜ owner: lead ｜ 开始: 2026-11-21 04:3x ｜ 完成: 2026-11-21 04:5x ｜ Scope: patches/superagent-schedule-failure.patch（新建，第 15 个补丁）、patches/superagent-patches.json、tests/source-runtime.test.mjs、TODOLIST.md、docs/logs/2026-11-assistant-loop/v0.3.0-loop-failures/
-  目标：修「例行作业失败连坐」。原 `passes.ts:pumpOnce` 把 `this.host.schedule.due()` 放在 `engine.evaluateDue()` 之前且**无 try/finally**，`due()` 抛错即跳过 evaluateDue，**本轮所有 Eval 不执行**；且一条规则抛错会中断 for 循环，**后面的规则也不执行**；更没有任何地方记录 schedule 失败过。
-  已做：①`Schedules.due` 内部**逐条 try/catch**，一条规则失败只记该规则、不中断后面的规则；②`passes.ts` 外层再包一层 `catch → schedule.unexpected(error)`，异常逃出 `due()` 时 **evaluateDue 仍执行**且异常上报 health 而非静默吞；③失败记录用**单条 KV** `schedule-failures = {<ruleId>:{at,message,consecutive}}`，有界（上限=规则数≤20）、无 migration、不建新表；④成功提交后清该规则记录；⑤连续失败达 **3** 次（复用 `effects.ts:14` 的 `FAILURES_BEFORE_ERROR`）经 `HealthBoard` 把 `schedule` entry 置 error，`views/overview.ts:79` 的 `problems` 自动聚合成 `runtime-error` 上墙，**未改 overview**。
-  关键测试：`tests/passes.spec.ts` 新增「due 抛错时 evaluateDue 仍调用」；`tests/schedule.spec.ts` 新增「连续计数 / 3 次才 error / 成功后复位」「一条失败不影响其他规则」；并把原「拒绝时抛错」改为「拒绝时不抛」（**行为变更的直接证据**）。
-  验证：15 个补丁按清单全 `git apply` 干净（含新补丁）；`schedule.spec` 15/15、`passes.spec` 6/6；`src/` tsc 0 报错；`npm test` 1659/1650/0/9 exit 0（基线 1658/1649）。
-  下一步：主人 `npm run build:bundle && npm run restart` → 按 `acceptance.md` B1/B7/B8 验（B8 真机不好造，替代判据见 acceptance C）。
-  未验证：**没构建没重启**，补丁未进 `superagent/lib/`；面板上 schedule 失败的真实呈现未验（造失败需侵入式改代码）；一条真实规则跑到 slot 翻转产生 `layer:'schedule'` trigger 的端到端未跑；`superagent` 自己的 vitest 有 100 个既有失败（基线相同、失败文件相同，与本轮无关，见 verification §7）。
-  备注：阈值用 3 而非参考实现 OpenBot 的 10——同进程 `Effects` 已在用 3，两个「连续几次算坏」不同会让面板读数自相矛盾（对参考报告 R2 的收敛：抄语义不抄数字）。
-  日志：docs/logs/2026-11-assistant-loop/v0.3.0-loop-failures/
-
-- [ ] **DV-OPS-022 AutoDream 维护失败落盘 + 面板汇总状态** `sev-P2`
-  状态: waiting-user（代码+测试完成；**要重启才生效，本轮未重启**）｜ owner: lead ｜ 开始: 2026-11-21 04:3x ｜ 完成: 2026-11-21 04:5x ｜ Scope: plugins/dsh-evolution/src/{dream.mjs,client.js}、plugins/dsh-evolution/tests/dream.test.mjs、TODOLIST.md、docs/logs/2026-11-assistant-loop/v0.3.0-loop-failures/
-  目标：`maintain()` 异常原只 `ctx.logger.warn`（`dream.mjs` 旧 513 行）**不落盘**，所以「11-18 后连续两轮 blocked」只能手动翻 `manifest.json` 才发现。面板虽已有 `DreamRun.lastError`（`client.js:755-763`）但无汇总，要逐条比对 4 个时间戳才看出「很久没成功」。
-  更正（本轮核实）：上一条说「失败完全不可见」**说过头了**——面板其实在显示 `lastError` 与 `lastCheck.reason='startup_failed'`。真正的问题收窄为：`maintain()` 的异常不落盘 + 无汇总计数。
-  已做：①新增 `checked()`：一次 tick 依次 `maintain() → startup() → clearFailure()`，任一步抛错即 `recordFailure(error)` 再 rethrow；②`recordFailure` 写 `state.lastMaintenanceError={at,message,consecutive}`（与 Schedule 同形状）；③`clearFailure` 成功后清除；④`startup()` 从 return 对象的匿名方法提成**具名函数**（`checked` 需调用它），行为不变；⑤`startDreamSchedule` 的 tick 改调 `dream.checked()`；⑥面板「启动检查」卡在 `lastMaintenanceError` 存在时多一行 `role="alert"`，连续≥3 次再加一句灰字提示，**健康时不占任何空间**（符合 `superagent/docs/000-philosophy.md`「A panel that shows only what needs a person」）。
-  验证：`node --test plugins/dsh-evolution/tests/` **33/33**；新增「失败落盘+连续计数+成功复位」用例；改写 `startDreamSchedule` 用例（mock 从 `{startup,maintain}` 改为 `{checked}`，**断言的行为没变**）；`node --check` 两个文件通过。
-  调试中修掉两个真问题：①`checked()` 引用匿名 `startup` 报 `ReferenceError` → 提为具名函数；②用 `launch` 注入失败会因 `reused` 复用 failed 请求而不重复抛错（这是**正确语义**：失败不重试）→ 改用每次都执行的 `scan` 作为失败源。
-  下一步：主人重启后按 `acceptance.md` B2–B6 验（重点 B5 健康时不占空间、B4 修好能自己消失）。
-  未验证：面板红字的实际观感（深色皮肤/窄窗未验）；连续 3 次以上真实累积（一次 tick 15 分钟，累积 3 次要 45 分钟以上）。
-  已知小债：`DREAM_FAILURES_BEFORE_ERROR` 定义为 3，但 `client.js` 里写的是字面量 ≥3（客户端 bundle 不便 import 服务端模块），两边无测试绑定，将来改一处会漂移。
-  日志：docs/logs/2026-11-assistant-loop/v0.3.0-loop-failures/
-
-- [ ] **DV-DOC-020 个人助手闭环参考地图：CopilotKit 组织 + 组织外六环专精件（等拍 R1–R9）** `sev-P2`
-  目标：主人 2026-11-21 00:18「看一下 https://github.com/CopilotKit 这个组织目录里面有哪些可以作为 diva 个人助手的参考？以及，除了这个组织之外，还有哪些项目能够提供个人助手方向的闭环参考。」
-  状态：waiting-user（报告已交付；**纯文档，未改代码**）｜ owner: lead ｜ 开始: 2026-11-21 00:1x ｜ 完成: 2026-11-21 01:2x ｜ Scope: docs/research/assistant-loop-reference-map.md（新建）、docs/logs/2026-11-assistant-loop/v0.2.0-reference-map/、TODOLIST.md
-  结论：①**CopilotKit 106 个公开仓里真正能用的 5 个**：A 档 OpenBot（八原语骨架 + 三套失败语义）/ openfuse（本地 SQL 租约任务机）/ OpenDuet（主动性 UX），B 档 channels-sdk（渠道一次渲染多端 + 一次性审批按钮，官方支持零 Intelligence 自建）/ CopilotKit 主仓（生成式 UI 概念）；OpenDots 与 OpenIntelligentUI 只是 UX 蓝本，其余约 40 个 archived 示例、3 个 fork、若干工具（aimock/pathfinder）不入序列。②**它的真价值是「失败语义的写法」不是代码**，6 条与语言无关可照抄：频率下限做成代码常量（`routines/schedule.ts:3-4` 注释原话「A model can be talked into anything; the floor cannot.」）、错过窗口只推进 stamp 不补跑（`docs/routines.md:132-145`）、「这次投递重试」与「这条例行还值不值得跑」两个计数器（`routines/runner.ts:9-21`）、以创建者本人权限运行（`docs/routines.md:184-190`）、审批「允许」不外溢到别的动作类（`docs/approvals.md:35-37`、`approvals/policy.ts:52-70`）、结果不明绝不重放（`shared/approval-outcomes.ts:52-57`）。③**抄形状可以、抄运行时不行**：四个应用仓全 MIT 但硬依赖闭源 Intelligence，OpenBot 无 Intelligence/无 license token → **拒绝启动**（`docs/configuration.md:59-68`）；且 **OpenBot 的 `server/` 已从 `main` 移除**，实测 `main/server/src/routines/sweep.ts`=404、`v1.0.3/...`=200，读实现必须钉 tag。可独立复用的只有三块（openfuse 租约机 / channels-sdk IR 渲染 / OpenBot 纯策略函数）。④**组织外按环补件 23 仓**（22 入表 + livekit 并列参考）：记忆的时间有效性与作废 → Graphiti 双时间字段（`graphiti_core/edges.py:236-256`，已核原文）+ basic-memory 的 authored valid-time；主动性的任务表与执行 trace → AstrBot（`core/db/po.py:272-302`）+ Home Assistant（`components/trace/models.py:87-112`）；感知 → ActivityWatch 的带 duration 事件流 + screenpipe 的「AX tree 优先、OCR 兜底」+ HA 的 IMAP IDLE/日历事件；接管 → browser-use 附着已登录 Chrome + openinterpreter 的「沙箱 × 审批」两个正交旋钮；审批 → Kortix 的 TTL + 一次性放行窗口、windmill 的「挂起释放 worker」、LangGraph 的 interrupt 幂等约束、MCP elicitation 的参数级 resolver；渠道 → LangBot 的微信四形态 + letta 的 `dmPolicy` 三态 + mautrix 的 double puppet；陪伴 → airi 的「模型类型与驱动解耦」+ SillyTavern 的 sticky/cooldown/delay。⑤**闭环真正的洞是「感知」与「回来报告」，不是记忆**：六环里记忆/判断/动手/审批已具备（部分比参考方更厚），缺的是零感知采集、例行执行无 trace（失败靠人手写 TODOLIST）、Today 内容产生方未接（DV-UI-014 K5）。⑥**顺序建议：先补报告面再补感知面**——报告面不碰隐私、不引新进程、落插件层；感知面涉屏幕录制与平台权限，应独立立项；反了会得到「偷看很多但说不清做过什么」的助手。
-  许可红线（**只借机制、代码不得进仓**）：screenpipe（Screenpipe Commercial License）、Kortix CompanyOS（Elastic 2.0）、windmill（Apache+AGPL+企业专有混合）、n8n（Sustainable Use）、pathfinder（Elastic 2.0，已核 `LICENSE` 原文）。
-  下一步：主人拍报告 §4 的 R1–R9（每条三选项 + 推荐 + 影响面，可只回「按推荐来」）：R1 八原语取哪几对（推荐只借 Works-Learns-Answers，Computer 单独立项）｜R2 例行失败语义抄哪套（推荐 OpenBot 全套）｜R3 例行要不要留 trace（推荐要，照 HA）｜R4 审批要不要加 risk 标注 + TTL（推荐都加，拆两步先 risk 后 TTL）｜R5 记忆要不要加时间有效期（推荐加三字段不换存储）｜R6 感知层是否立项（推荐先只做不带屏幕的：日历/邮件/文件变更）｜R7 要不要抄一次性 action id（推荐形态抄、实现自写）｜R8 微信按几形态接（推荐先只做企微）｜R9 要不要引 aimock 做工具链测试（推荐引）。**另需回答：§0.6/§3 的「先报告面、后感知面」顺序是否认同**，它决定下一条是「例行 trace」还是「感知层立项」。
-  验收：报告 §0 六条结论可独立读懂；§1.1 对 106 仓分五档且 D/E 档给理由；§1.3 六维每条都给了「最值得抄的一条 + 证据路径」；§1.4 许可与托管依赖表把「能不能离线」答清；§2 七节每节先结论后表格、每条带路径；§3 六环现状每条本仓断言带行号；§4 九条决策三选项带推荐；§5 六条未验证显式且不混进结论；§6 列全部访问 URL。
-  未验证：**没有启动任何一方**（OpenBot/openfuse/OpenDots/OpenDuet/AstrBot/Kortix/windmill/HA/screenpipe 全未安装未运行未跑测试，机制结论全来自 README/docs/源码原文，不来自行为观察）；OpenBot `v1.0.3` 之后的服务端策略变化未知（`main` 已移除）；star/最后 push 是 2026-11-21 凌晨一次 API 快照，中途额度耗尽（remaining=0）后未重取，仅 pathfinder 的 license 单独核了原文；本仓 `plugins/` 有 15 个未提交指针，行号可能漂移；`.workspace/` 本机不存在（`.gitignore:4-5` 同时忽略 `.workspace/` 与 `reference/`），无本地克隆可复核；微信四形态、channels-sdk 一次性 action id、LangGraph「恢复会从节点头重跑」三条未在我们自己的审批链路上验证。
-  日志：docs/logs/2026-11-assistant-loop/v0.2.0-reference-map/
-
-- [ ] **DV-DAILY-020 日常左栏输入条聚焦：只剩一层框，且不再是红框** `sev-P3`
-  状态：done（服务端已热加载，**无需重启**；浏览器刷新即可）｜ owner: lead ｜ 开始: 2026-11-18 15:2x ｜ 完成: 2026-11-18 16:2x ｜ Scope: plugins/dsh-daily/client.js、tests/daily-client.test.mjs、docs/logs/2026-11-daily/v0.13.0-composer-focus/、TODOLIST.md
-  目标：主人 2026-11-18 15:24「日常 → diva 主聊天页面的输入框，样式有点问题，输入框有一个红色框标，外围还有一个。首先红色本身不符合这个主题，其次框有两个边框也不能这么设计。」（随后更正：问题在**日常板块左栏**那条输入条，且**点击之后**才出现。）
-  根因：两条聚焦规则叠加。`.dl :focus-visible`（0,2,0）压过 `.dl-input{outline:none}`（0,1,0），焦点一进 textarea 就给它自己画 `outline:2px solid var(--dl-accent)`；外层 `.dl-composer-pill:focus-within` 同时上珊瑚红边框 + 3px 红光晕 → 内外两个红框。珊瑚红在这页是发送键/危险色，聚焦用它是语义错位。
-  已做：胶囊那层聚焦改为墨色发丝线（`--dl-ink-2`，对纸面 5.31:1）+ 3px 中性淡光并合回 `--dl-shadow-sm`；新增 `.dl-composer-pill .dl-input:focus-visible{outline:none}` 关掉内层；**不动** `.dl :focus-visible`，按钮/页签的键盘焦点保留。
-  验证：daily-client 59 项 55 过 0 失败 4 跳过（新增用例「输入条聚焦只画一层，且颜色不是珊瑚红」，改回旧值实测会红）；daily-today + daily-client 80/76/0/4；`npm test` 1602 项 1593 过 0 失败 9 跳过，exit 0；真 Chrome 3 倍裁切 + 像素量算：改前 20.0css 与 31.0css 各一条 `228,96,62` 实线（中间夹 10px 白缝），改后只剩 20.0css 一条 `110,107,102`，31css 那条消失；空闲态边框仍是 `231,229,224` 未变。
-  未验证：窄窗 <1080px；其他 skin（daily 自带 `--dl-*` 固定浅色调色板，理论不随 skin 变，未逐 skin 截图）；Tab 键盘进入的观感（两条规则与点击路径相同）。
-  下一步：无。等主人看过效果后决定是否提交（本轮未提交）。
-  日志：docs/logs/2026-11-daily/v0.13.0-composer-focus/
-
-- [ ] **DV-DAILY-019 今日卡：智能体相关新闻 12 张（2026-11-18）** `sev-P2`
-  状态：done（数据已写入；**无需重启**，右栏 Today 点「刷新」即可）｜ owner：today-agents-news ｜ 开始：2026-11-18 09:08 ｜ 完成：2026-11-18 09:40 ｜ Scope：.artifacts/dsh-home/today/2026-11-18.json、docs/logs/2026-11-daily/v0.12.0-today-agents-news/、TODOLIST.md
-  目标：主人 2026-11-18 09:08「今天（2026-11-18）的今日卡要写智能体相关的新闻，自己去搜罗，做成卡片。」
-  进度：联网检索后筛 12 条，按 v0.10.0 nodes 契约写成 12 张图文卡（badge 20 / keyvalue 6 / list 8 / callout 12 / stat 4 / grid 1 / steps 1 / chart 1 / table 1）。**插件代码零改动**：`plugins/dsh-daily/index.js`、`client.js`、`tests/daily-*.test.mjs` 一个字没动，因此没跑全量 `npm test`（改动只落在 `.gitignore` 排除的 `.artifacts/` 数据文件上）。
-  验证：宿主真实 handler → `200 / cards=12 / history=0`；逐卡结构最大 8 节点、2 层、130 字（上限 40 / 6 / 2000）；日期扫描 0 命中；客户端真实清洗 12/12 保留、零节点被丢；真 Chrome 隔离实例 3083（独立 DSH_HOME，profile `today-verify`，3082 全程未动）Before 空态 / After 12 卡对照 + 右栏特写 + 中段 + 末段，`overflowX=false`、console error 0；验证后 3083 已停、端口已释放。
-  未验证：3082 真面板观感（只在隔离实例截图）；窄窗 <1080px；历史多天混排（today/ 目前只有这一天）。
-  下一步：无（已交付）。若要日常化，需把「定时搜罗新闻 → 写 today 文件」接成触发链——现有 `patches/superagent-worker-today.patch` 只教 worker 写卡格式，不含检索触发。
-  日志：docs/logs/2026-11-daily/v0.12.0-today-agents-news/
-
-- [ ] **DV-OPS-012 补齐上游 diva/main 未合并内容（修复上次同步）** `sev-P1`
-  状态：done（合并已提交 `5cf370d`；08:49 重启后 18 个组件 missing 0，三家新插件已注册）｜ owner：lead ｜ 开始：2026-11-18 07:34 ｜ 完成：2026-11-18 08:0x ｜ Scope：根仓库、plugins/{voice,laputa,mempalace,capability-hub,dsh-continual-harness,dsh-evolution,dsh-vivy-studio}、stage-app、plugins/{dsh-see-now,dsh-superagent-reset,dsh-ui-scope}、AGENTS.md、TODOLIST.md、docs/logs/2026-11-upstream-merge/v0.1.0-diva-main/
-  目标：主人 2026-11-18 07:31「事实上，这些东西上游全部都有。再核对一下，那些东西还没有合并进来的，全部合并，不能再漏东西了。之前同步那件事情好像不是你做的，但是你帮修一下。」
-  根因：本地 `main` 与上游 `diva/main` 都越过了共同基点 `a431930` 各自往前走了——本地 6 个提交（DSH rc.3、SurfCore fork、genui、开发循环），上游 13 个（dsh-daily / dsh-see-now / dsh-superagent-reset / dsh-ui-scope 插件、user-plugins 层、世界网关与记忆空间接线、Autodream 拆除）。部署只跟了本地那条线，所以上游独有的东西整体缺席，看起来就是「上游明明有，本地没有」。
-  已做：合并上游 13 个提交（`9c272c3` 已并入）；解决 13 处冲突——`dev.mjs` 保留本地 preflight/pid 记录并接入上游代理环境与 Windows esbuild 预载；`third-party.mjs` 用上游 `satisfiesRange` 并补上空格分隔的 AND（`dsh-oil-ui` 声明 `>=0.2.1-rc.2 <0.3.0-0`，上游求值器会直接抛错）；`pins.json` 三家齐全（dsh-context / dsh-oil-ui / genui）；`dsh-vivy-studio` 把本地 `panelEntry` 修复重放到上游提交（本地 `08ae511` 与上游 `2157f84` 同树，属重复实现）；TODOLIST 中与上游撞号的本土条目改号（DV-OPS-003/004/005/006 → 008/009/010/011、DV-UI-004 → 023）。DSH / Superagent / SurfCore 指针仍停在本地更新的提交，未回退。
-  子模块：capability-hub、dsh-continual-harness、dsh-evolution、dsh-laputa、dsh-mempalace、voice、stage-app 升到上游指针；本地未提交的 voice（synthesizeAudio / tone 后端）、laputa、continual-harness、stage-app 改动经 stash→ff→pop 保住了。三个新子模块已 `--init` 检出到 pin。
-  实测：根全量 `npm test` 1601 项 / 1592 通过 / 0 失败 / 9 跳过，exit 0；capability-hub 49/49；dsh-evolution 32/32；memory+mempalace+laputa 442/442；third-party-setup 16/16；live2d 65/65（2 条按缺资产跳过）。26 个 gitlink 与 `.gitmodules` 一致，指针与工作区逐个核对一致。
-  技能副本：`skills/card-guide`（上游新增）此前从未安装，`diva-dream` 的副本也落后于仓库；三个项目技能已按 `installProjectSkill` 重新装到 `$DSH_HOME/skills`，现在与仓库一致（重启后由 `setup:components` 继续维护）。
-  顺手修：`tests/third-party.test.mjs` 导入已被替换的 `satisfiesDshRange`，其独有覆盖（依赖解析）并入 `third-party-setup.test.mjs` 后删除该重复文件；`live2d` 两条示例模型用例改为缺资产时 skip（Hiyori 依 Live2D 条款不分发，上游自己那份 pin 上同样失败）；`AGENTS.md` submodule 计数 25 → 26（漏了 dsh-oil-ui）。
-  下一步：无（重启已完成并复核）。Autodream 自动堆积请求已随 `f0d4e36` 消失——重启后 manifest 未新增条目。
-  未验证：重启后的真面板观感与三个新插件入口；上游 `dsh-daily` 等子模块内的构建产物未在本机重跑。
-  日志：docs/logs/2026-11-upstream-merge/v0.1.0-diva-main/
-
-- [ ] **DV-VOICE-004 世界网关定位为「能力服务」：ASR + TTS 统一供给，语音版块标清来源** `sev-P1`
-  状态: doing ｜ owner: lead ｜ 开始: 2026-11-18 07:05 ｜ Scope: plugins/capability-hub/src、plugins/asr/src、plugins/voice/src/client.js、scripts/setup-capability-hub.mjs、tests/*、docs/logs/2026-11-world-gateway/v0.2.0-capability-service-asr/、TODOLIST.md
-  目标：主人 2026-11-18 07:04「网关明确将其定位为某种服务——为外部组件提供……输入框的输入按钮特性应该由语音输入统一管理，后面数字人的语音合成、语音识别都应该在这边进行统一管理……语音版块很多还是没有清晰的标识，要明确可选究竟用的是本地语音包还是世界网关的包。现在我们在收世界网关接入能力，所以 asr tts 都需要真实能在语音版块接入。」——三件事：①能力服务化（asr/tts 都从 `capabilityHub` 取，消费者不各自直连上游）；②语音版块把「来源」写在明面上（本地包 / 世界网关）；③网关真能跑 ASR，并在语音版块的识别里可选。
-  已定事实（本轮实测）：base64 音频必须用 **data URL** 形状（`data:audio/wav;base64,…`）才被接受，裸 base64 串返回 500；兼容模式 `/audio/transcriptions` 是 404；ASR 走 `/api/v1/services/aigc/multimodal-generation/generation` + `parameters.format/sample_rate`。实测 4.4s 中文 wav → 200，转写与原文一致，耗时约 21s（含一次传输重试）。ASR 面板规范音频是 16kHz/16bit/单声道，故 `sample_rate: '16000'`。
-  下一步：hub 侧 asr 适配器 + `transcribe` + `/asr` 路由 → asr 插件 `gateway` 引擎（走进程内）→ 语音版块来源标识 → 测试与四件套。
-- [ ] **DV-DOC-017 世界网关：MOSS（模思）预接线 —— `moss` 接入点 + MOSS-Live 实时语音插槽** `sev-P2`
-  状态: waiting-user（代码、测试、文档完成；**要重启 3082 一次**才能看到六张卡）｜ owner: lead ｜ 开始: 2026-11-18 03:05 ｜ 完成: 2026-11-18 03:2x ｜ Scope: plugins/capability-hub/src/{capabilities.mjs,registry.mjs,candidates.mjs,catalog.mjs,client.js}、plugins/capability-hub/tests/{registry,candidates,catalog,client-render}.test.mjs、plugins/capability-hub/README.md、plugins/capability-hub/scripts/explore-endpoints.mjs、docs/research/moss-world-gateway-wiring.md、docs/logs/2026-11-world-gateway/v0.1.5-moss-prefab/、TODOLIST.md
-  目标：主人 2026-11-18 03:03「将 platform.moss.cn 的模型页与 MOSS-Live 参考接入，先做预制接线保证能力，后面再进行实际应用开发」——只接线（接入点、基址、模型候选、实时语音插槽），不做适配器与真实调用。
-  进度：`moss` 为第五个接入点（API 主机 `https://api.mosi.cn`，`platform.moss.cn` 是文档站，`api.moss.cn` 404；凭据名 `MOSS_API_KEY`）；四条能力候选 asr/tts/omni + 新增第六能力 `realtime`（`wss://api.mosi.cn/v1/realtime`、`moss-live-1.0`）；注册表按能力区分 `wss://`/`https://`，换接入点带出该家基址与首个候选，缺这类模型时保存被拒；面板删旧占位卡、加模思与实时语音真插槽；不接 embedding（模思没有向量）与 decision（Nex 属于 chat）。
-  验证：capability-hub 37 pass / 0 fail（candidates 6、catalog 6、client-render 5、http-catalog 4、http-tts 7、registry 9）；`npm test` 1480/1469/1/10，唯一失败是已知的 `memory-actmem` 04:00 前时间窗问题（单跑同样失败，与本轮无关）；`explore-endpoints.mjs` 无 key 实测模思 403 `missing bearer api key`，随机路径 404。
-  下一步：主人 `npm run stop && npm start` → 硬刷新 → 按 `docs/logs/2026-11-world-gateway/v0.1.5-moss-prefab/acceptance.md` 走七步；有 `MOSS_API_KEY` 后填凭据并跑 `explore-endpoints.mjs --check`。
-  未验证：模思候选 id 未用真 key 对账；没有模思适配器（tts 选 moss 报 501）、没有 MOSS-Live WS 客户端（浏览器不能带 Authorization 头，要服务端代理，每用户并发 1 条）；3082 真面板观感。
-  日志：docs/logs/2026-11-world-gateway/v0.1.5-moss-prefab/
-
-- [ ] **DV-VOICE-003 世界网关语音包（`voice-dashscope`）并设为默认线路** `sev-P2`
-  状态: waiting-user（三处面板级 bug 已修、隔离实例四个面板动作全过；**只差你再重启一次让新代码生效**）｜ owner: lead ｜ 开始: 2026-11-18 00:5x ｜ 完成: 2026-11-18 03:3x ｜ Scope: plugins/voice/src/{service.mjs,index.mjs,voice-packs.js,voice-tts.js,voice-diagnostics.js,client.js}、plugins/voice/README.md、plugins/capability-hub/src/{index.mjs,http.mjs,speak.mjs,adapters/dashscope-tts.mjs}、plugins/capability-hub/tests/{http-tts,speak}.test.mjs、scripts/setup-capability-hub.mjs、tests/{capability-hub-setup,voice-plugin,voice-gateway-inprocess}.test.mjs、package.json、TODOLIST.md、docs/logs/2026-11-world-gateway/v0.1.4-voice-dashscope/
-  目标：主人 2026-11-18 00:5x「可以开始做一个世界网关语音包了，原理是，从世界网关获取数据，然后根据情况来进行云端语音合成」；音色选 `Cherry`，线路设为默认。
-  进度：语音插件 2 线 → 3 线（`local`/`cloud`/`dashscope`），线路表收敛成 `ROUTE_PACKS` 常量；新增无进程的 `voice-dashscope` 包（`port: null`、`external: true`，只有接线后才出现在列表里；启动=探网关 `/health`，停止=空操作，卸载被拒绝并给替代做法）；网关侧新增唯一 invoke 路由 `POST /dsh-capability-hub/api/tts`（文本进 wav 出，`X-Duration-Ms`）与百炼适配器；`npm run setup:capability-hub` 幂等接线；已设默认线路 `dashscope` + 音色 `Cherry`。
-  顺手修三个真 bug：①`synthesizeToFile` 硬编码 `/v1/speak/file`（网关是 `/tts`，会 404）；②百炼流式 wav 头长度是占位值（44739241ms → 实际时长，新增 `repairWavHeader`）；③**语音插件服务端调网关必然 401**（服务端请求没有浏览器会话，架构上走不通，不是配置问题）——改为网关 `ctx.provide('capabilityHub', { speak })` + 语音插件 `ctx.inject` 订阅，两个入口共用 `speak.mjs`，拿不到服务才退回 HTTP。
-  验证：取 `HEAD` 基线确认既有 10 个失败（Windows 符号链接/云配置恢复事务），改完新增 0 个；最终 **263 项 261 通过 0 失败**（voice-plugin 156/154、voice-core 6、voice-policy 6、voice-settings-client 21、voice-send-pipeline 15、voice-registration 6、capability-hub-setup 5、voice-gateway-inprocess 4、capability-hub 七个套件全通过，新增 `http-tts` 7/7 与 `speak` 7/7）。全量 `npm test` 1484 项 1473 通过 1 失败（唯一失败在 `tests/memory-actmem.test.mjs`，该文件与被测模块本轮均未改、单独跑同样失败，既有问题未修）。隔离实例 3099（同一 profile 与 `DSH_HOME`，只改端口，3082 全程未动，pid 9884 起始 20:27）实测：四个错误分支正确（空文本 400、插槽关 409、无凭据 502、假 key 走到阿里云 401），真 key 下网关 `POST /tts` 200 / 153644 字节 / 3200ms（wav 有效、RMS −22.4dB 非静音），语音插件试听 200 / 88364 字节，缓存命中 18ms，时长随文本变化（2 字 400ms、84 字 18800ms，sha 不同，排除复用旧音频）。
-  第二轮（主人重启后反馈「跑不起来」）：查出三处独立的错——①探活 fetch 网关 `/health`（路由不存在，且服务端请求过不了会话校验 → 永远 401），面板因此永远显示「已安装 · 已停止」，而「测试合成」按钮正是在 `!pack.running` 时禁用的；②`manifests()` 先合并 `{id,url}` 补丁再判断要不要加网关包，补丁把 id 占住，`external: true` 与名称音色永远进不来，包被当成「本地包但端口空」；③「测试合成」自己又 fetch 了一次。修法：网关多暴露 `status()` 服务，探活与测试合成全走进程内；`manifests()` 改成先放完整定义再让补丁覆盖。隔离实例 3099 实测四个面板动作全过：列包 `running: true`、测试合成 200 / 115244 字节 / 2.4s、试听 200 / `audio/wav` / 119084 字节、启动停止 200；定向套件 270 项 268 通过 0 失败。
-  下一步：**再重启一次**（05:07 那个进程跑的是修复前的代码）→ 语音页选「世界网关（千问）」→ 点「测试合成」应出时长，点「试听」应出声。
-  未验证：3082 真面板第三条线路的观感（只在渲染测试里过）；重启后真面板里按钮到出声。接口层与真 key 合成均已实测。
-  日志：docs/logs/2026-11-world-gateway/v0.1.4-voice-dashscope/
-
-- [ ] **DV-DOC-009 世界网关 × 千问接入点：ASR / TTS / 向量 实测** `sev-P2`
-  状态: waiting-user（三项实测通过；等 D1/D2/D3 三个决定）｜ owner: lead ｜ 开始: 2026-11-17 20:46 ｜ 完成: 2026-11-17 22:1x ｜ Scope: scripts/probe-world-gateway.mjs、docs/research/world-gateway-qwen-maas-smoke.md、docs/logs/2026-11-world-gateway/v0.1.3-qwen-maas-smoke/、TODOLIST.md
-  目标：主人「世界网关中接入千问系列模型，主要测 ASR / TTS / 向量 能力」。**只做实测**：没改 `plugins/capability-hub`、没写 `registry.json`、没改 profile、没重启宿主。
-  结论：三项都能跑通，但没有一项走「OpenAI 兼容」那条最顺的路。向量 `POST /compatible-mode/v1/embeddings` 200，`dimensions` 1024 / 512 都真实生效；TTS 走 `aigc/multimodal-generation`（`qwen3-tts-flash`）与 `audio/tts/SpeechSynthesizer`（`qwen-audio-3.1-tts-flash`）都直接回 wav（24kHz/单声道/16bit），`/compatible-mode/v1/audio/speech` 404；ASR 走原生路径 + 公开 URL 输入，三个模型都 200，`qwen-audio-3.0-asr-flash` 识别正确、另两个首词错（只有一个 2 秒样本，不足以下结论）；兼容模式 `audio/transcriptions` 404。
-  两个坑：①**本机代理会掐断带音频 base64 的大请求体**（同样大小的非音频体也一样断，所以不是服务端拒收）——ASR 因此改走公开 URL 形状；②百炼直回的 wav 头长度是流式占位值（声明 2147483547 字节、实际 211200），不修头播放器会以为是 12 小时音频。
-  下一步：等主人定 **D1**（ASR 用现成的 `qwen-audio-3.0-asr-flash`，还是去控制台开通 `qwen-audio-3.1-asr-flash`）、**D2**（向量对照测做不做：20 条中文 query，本地 MiniLM vs `qwen3.7-text-embedding-flash@512`，做了才知道要不要动 mempalace 的 384 维硬校验）、**D3**（要不要给 capability-hub 写 asr/tts/embedding 三合一适配器——其中 TTS 那半已由 DV-VOICE-003 落地）。
-  未验证：本地音频走 base64 的 ASR 形状（被代理挡住）；omni 吃 `input_audio`（网络断，无结论）；兼容 chat 的 `modalities:['text','audio']` 参数位置；真实录音上的字错率；TTS 换音色的主观听感。
-  日志：docs/logs/2026-11-world-gateway/v0.1.3-qwen-maas-smoke/
-
-- [x] **DV-SETUP-001 用户自定义插件源码级安装目录（user-plugins）** `sev-P2`
-  状态: done（第三档安装档 + 首个真实插件 dsh-oil-ui 已装好并生效）｜ owner: lead ｜ 开始: 2026-11-16 23:1x ｜ 完成: 2026-11-17 00:2x ｜ Scope: user-plugins/、scripts/lib/user-plugins.mjs、scripts/setup-user-plugins.mjs、scripts/setup.mjs、package.json、.gitignore、AGENTS.md、tests/user-plugins.test.mjs、TODOLIST.md、docs/logs/2026-11-setup/v0.1.0-user-plugins/
-  目标：主人 2026-11-16 23:0x「为 diva 添加用户自定义插件源码级安装目录；有一个插件想遵守源码级安装规则但不上主分支；规则写进说明书，脚本里写，AGENTS.md 一句话声明」。落地：`user-plugins/<name>/` 作为第三档源码级安装（前两档 `plugins/` 与 `third-party/`），新脚本复刻 third-party 的「发现 → 可选构建 → `dsh plugin add link:` → 复核」但砍掉 pin/submodule/兼容声明，补 prune 清理失效 link，接进 `npm run setup`；规则正文进 `user-plugins/README.md`，AGENTS.md §1 一句话指路；`.gitignore` 只跟踪 README。
-  验证：`node tests/user-plugins.test.mjs` **13/13**；真实空档位 `--check` **exit 0**；`tests/third-party-setup.test.mjs` **14/14**；`npm test` **1463/1453/0/10，exit 0**（基线 1450/1440/0/10，+13 项，0 失败）。
-  真实安装（2026-11-17 00:1x）：`dsh-oil-ui` clone 到 `user-plugins/dsh-oil-ui`（含已提交的 `lib/` 与 `skills/`），装好生产依赖；用 DSH 官方在线安装通道 `plugin_manager install_bundle link:<目录>` 注册，**没有停宿主**——profile `bundles` 末位出现 `dsh-oil-ui`，`setup:user-plugins -- --check` **exit 0「全部就绪」**，`oil_ui_skill_status` 返回 `skillReady: true`、内置 Lite Skill v0.33.4（45 文件）、有 0.33.4→0.33.5 更新提示。
-  未验证：带 `scripts.build` 的插件真构建、`--remove`/prune 的真实 `dsh plugin remove` 路径、宿主重启后的加载（本次是在线加载，没重启）。
-  日志：docs/logs/2026-11-setup/v0.1.0-user-plugins/
-
-- [ ] **DV-RUN-001 DeepSeek 登录 403 与 dev 运行退出排查** `sev-P1`
-  状态: waiting-user（诊断已交付；待崩溃前日志定位首次关闭原因）｜ owner: codex-20261116-runtime ｜ 开始: 2026-11-16 ｜ Scope: TODOLIST.md、docs/logs/2026-11-runtime/v0.1.0-login-dev-diagnosis/（只读排查，未改产品）
-  目标：区分账号登录 403、inspector 关闭后发布、dev-web tsc 退出的根因与因果关系。
-  验证：直连/代理 current 均 CloudFront 403；本机 grant 读 summary 为 HTTP 200/code 0/bizCode 0；真实 inspector source 关闭后状态事件复现同栈 exit 1；客户端 tsc 单次增量构建 exit 0。
-  下一步：补堆栈前约 30 行日志，确定 inspector 首次关闭触发源及 tsc 是否独立故障；建议先禁用实验性 inspector 止损，备选根仓生命周期补丁。本轮未改配置、未重启、未执行真实推理。
-  日志: docs/logs/2026-11-runtime/v0.1.0-login-dev-diagnosis/
-
-- [ ] **DV-UI-021 genui 收口到 superagent：普通会话不再有 dsh-ui 能力** `sev-P2`
-  目标：主人 2026-11-16 06:0x「这个工具可以限定范围为仅 superagent 和其 worker 可用吗？还有 html 我觉得也最好限定一下」→ 选 A。事实：genui 是 profile 级 bundle，段/工具/技能对每条会话都可见（本会话实测），而 superagent master 因为 `complete: true` 整段替换收不到教学、两个工具也被 allow 白名单与 WORK_TOOLS 挡掉——现状正好相反。本轮：① 新本地插件 `plugins/dsh-ui-scope`，在 `agent/created` 上对非 superagent agent 遮蔽 `genui:fence` 段（空文本）、`deny` render_ui/validate_dsh_ui、注册同名 `genui` 残桩技能（模型与用户两头都不可调用）；② `patches/superagent-genui.patch` 把一段「画界面」教学拼进 `composePrompt`，并把两个工具加进 master 的 allow 列表与 WORK_TOOLS；③ html 自由 UI 保持 `FREE_HTML_UI=false`，边界写死为「只属于 master 的左栏」。白名单：`^(orchestrator|worker)-` 及其 parentSession 链上的子 agent。
-  状态：waiting-user（代码、补丁、构建、测试、profile 接线都完成；**等重启一次**验收）｜ owner：lead ｜ 开始：2026-11-16 06:1x ｜ 完成：2026-11-16 06:4x ｜ Scope：plugins/dsh-ui-scope/、scripts/lib/component-setup.mjs、patches/superagent-genui.patch、patches/superagent-patches.json、tests/ui-scope.test.mjs、tests/source-runtime.test.mjs、TODOLIST.md、docs/logs/2026-11-daily/v0.9.0-ui-scope/
-  进度：① `plugins/dsh-ui-scope` 三处闸门（空段遮蔽 `genui:fence` / `deny` 两个工具 + `tools/change` 补晚注册 / 同名 `genui` 残桩技能），白名单 `^(orchestrator|worker)-` 及 parentSession 链 8 层；② `patches/superagent-genui.patch`（第 14 条）把 `uiPrompt` 插在 handoff/环境/policy 之前、两个工具进 `WORK_TOOLS` 与 master allow 列表；③ profile 手工接线（宿主在跑，`setup:components` 要求先停），`node_modules/dsh-ui-scope` 是 junction，lock 未更新。
-  验证：`node tests/ui-scope.test.mjs` **9/9**；`npm test` **1450 项 / 1440 通过 / 0 失败 / 10 跳过**；`node scripts/build-bundle.mjs` exit 0，`superagent/lib/index.js` 里 `画界面（本安装独有的额外能力）` 与 `WORK_TOOLS` 尾部两个工具名都在；`git -C superagent status --short` 空。
-  下一步：主人 `npm run stop` → `npm start` 后按 `docs/logs/2026-11-daily/v0.9.0-ui-scope/acceptance.md`：普通会话问「画一张卡试试」应拿不到；日常面板里让她画卡应能出；面板提示词预览 master/worker 两侧都该有 `## 画界面（本安装独有的额外能力）`。
-  未验证：重启后的运行期（普通会话是否真看不到工具/技能、master 与 worker 是否真拿到）。
-  日志：docs/logs/2026-11-daily/v0.9.0-ui-scope/
-  阻塞：无（等重启验收，非阻塞）
-
-- [ ] **DV-UI-020 收工写今日卡规则进 Superagent worker 提示词（需重启生效）** `sev-P2`
-  目标：worker 收工时把这一单让主人看得见的变化写进 `$DSH_HOME/today/<YYYY-MM-DD>.json`（`{"cards":[{"title","body"}]}`，一天一张、读后追加不覆盖、同一件事一天一条、只写真实发生），规则只进 worker 段；master、普通 DSH 会话、DSH 子 agent 都看不到。
-  状态：done（补丁+重建完成；**需重启宿主一次**才进运行期）｜ owner：worker-prompt ｜ 开始：2026-11-16 04:55 ｜ 完成：2026-11-16 05:00 ｜ Scope：patches/superagent-worker-today.patch、patches/superagent-patches.json、tests/source-runtime.test.mjs、TODOLIST.md、docs/logs/2026-11-daily/v0.8.0-worker-today-rule/
-  进度：机制已确认——`superagent/prompts/*.md` 运行时读盘（`skill-files.ts:29-32` → `paths.ts:7-19`），`lib/` 不打包 prompts，而 `withTemporaryPatch` 构建后还原补丁，所以补丁改 prompt 文件不持久；落点改 `src/app/context.ts`，把 `todayCards` 拼进 `workerPrompt`（只喂 `runtime/worker`）。产物 `superagent/lib/index.js` 可搜到四句全文；worker/master 用真实 revision 1 各跑一遍 `promptParts`/`composePrompt` 取证。
-  验证：`git -C superagent apply --check` exit 0；`git -C superagent status --short` 空；`node scripts/build-bundle.mjs` exit 0；`node --test tests/source-runtime.test.mjs tests/windows-deployment.test.mjs` 32/32；`npm test` 第二遍 **1441/1431/0/10、exit 0**（第一遍有 1 条 memory 时序 flake，单独重跑通过）。
-  下一步：主人执行 `npm run stop` → `npm start` 后：① Superagent 面板提示词预览里 worker 尾部有这四句、master 0 命中；② 等一单真实 worker 收工，看 `$DSH_HOME/today/<当天>.json` 与右栏 Today。
-  未验证：重启后的运行期（本轮没有停/重启 3082）。
-  覆盖边界：DSH 子 agent（spawn_teammate）不是 ticket worker——`sessions.ts:232-237` 只给 master 与 ticket worker 挂提示词段，其余走 `limitSubagent`（`:303-312` 只加工具限制），收不到这条；此前写在 AGENTS.md 时它们反而能收到。
-  日志：docs/logs/2026-11-daily/v0.8.0-worker-today-rule/
-  阻塞：无（等重启验收，非阻塞）
-  追加（2026-11-16 23:10，today-writer）：今日卡已写入 `.artifacts/dsh-home/today/2026-11-16.json`（4 张卡；JSON.parse 通过、`node --test tests/daily-today.test.mjs` 15/15）；这次是 Lead 指派的 worker 手写，不是 ticket worker 自动触发，触发链路仍未验；面板 Today 页需要 token，本轮没拿到，未截图。
-  追加（2026-11-16 23:38，briefing-cards）：按主人 23:3x 贴的今日简报十一节逐字版（`.artifacts/today-sample/2026-11-16-briefing.md`）转写 11 张卡追加进同日 `2026-11-16.json`（累计 15 张，未覆盖原有 4 张；十一节一节一卡，没有合并或省略）；保留「线索级 / 待核实 / 仅知悉 / 以官方当天排期为准」，卡内不写日期、数字照抄不补外部信息；JSON.parse 通过、`node --test tests/daily-today.test.mjs` 15/15；未动 2026-11-15 两文件、未重启宿主、未提交 git。
-  追加（2026-11-17 00:3x，today-v2）：worker 今日卡规则正文升级到 v2（`cards[].nodes`、常用节点 badge/text/chart/table/list/callout/keyvalue/steps/timeline、`nodes` ≤40 节点 / 嵌套 ≤6 层 / 单串 ≤2000 / 一天 ≤50 张、保留「线索级 / 待核实 / 仅知悉 / 以官方当天排期为准」并数字照抄不把线索写成结论、不编图片地址）。只改 `patches/superagent-worker-today.patch` 的 `todayCards` 文本，机制 / 补丁清单 / 测试未动；重建后 `superagent/lib/index.js` 第 3259 行起六句，真实 prompt revision 1 取证 worker 有、orchestrator 无；**需再重启一次**（`npm run stop && npm start`）才进运行期。证据：docs/logs/2026-11-daily/v0.8.1-worker-today-v2/。
-
-- [ ] **DV-UI-019 右栏 Today 改 genui spec 渲染（按天分区 + 标题内容卡），旧 html 链路保留** `sev-P2`
-  目标：主人 2026-11-15 23:1x「我觉得右侧的 today 等也可以用这个 genui，先两条链路保留一下吧。」——Today 改读 worker 写的结构化卡 `$DSH_HOME/today/<YYYY-MM-DD>.json`（`{"cards":[{"title","body"}]}`，卡里不写日期），按天分区：今天一块（分区头「11 月 15 日」这种写法），今天没卡说「今天还没有要注意的事情哦！」，历史倒序往下排、没有卡的日期整块不显示；每张卡只有「事件标题 + 内容」两行，宿主统一渲染。复用左栏那份 vendored 渲染器（`divider` 做分区头、`card` 做两行），不写第二套。`/dsh-daily/api/today` 改成一次下发 `cards` + `html` + `history`，校验沿用现有做法；旧 html 链路（`FREE_HTML_UI` / today iframe）一行没删，改一个常量切换。任务页与悄悄话页没动。
-  状态：done（客户端硬刷新生效；**宿主 route 改了形状，需重启一次**）｜ owner：today-genui ｜ 开始：2026-11-15 23:14 ｜ 完成：2026-11-15 23:26 ｜ Scope：plugins/dsh-daily/index.js、plugins/dsh-daily/client.js、tests/daily-today.test.mjs、tests/daily-client.test.mjs
-  进度：宿主 `index.js` 新增 `parseCards`/`readCards`/`readSmall`/`listHistory`；`/today` 200 返回 `{ok,date,cards,html,history}`（没有内容从 404 改成 200 + 空数组；`html` 字段保住旧链路；`history` 只含比今天早且真有卡的日子、倒序封顶 14 天，坏 JSON 与超大文件跳过）。客户端 `todaySpec`/`daySection`/`dayHeading` 把数据映射成已有 genui 词汇，`cardsOf`/`historyOf` 再收一道；`DailyPage` 不再因开关关闭跳过请求（两条链路共用一次请求）。新增 CSS 两条、只用 `var(--dl-*)`。
-  验证：`node --test tests/daily-today.test.mjs` **15/15**；`node --test tests/daily-client.test.mjs` **52 项 / 48 通过 / 0 失败 / 4 跳过**；`npm test` **1441/1431/0/10，exit 0**（基线 1427/1417/0/10，+14 项）；临时翻 `FREE_HTML_UI=true` 回归 **52/50/0/2**（三条 html 用例全部通过，已翻回 false）。真宿主隔离实例（`.artifacts/dsh-daily-verify-home`，3083，独立 DSH_HOME，3082 全程没碰，跑完已停）+ 真 Chrome 三态截图：`today-genui-01-cards.png`（今天 2 卡 + 历史 2 天，分区头 11 月 15/14/13 日）、`02-history.png`（今天空 + 历史照常）、`03-empty.png`（只有那句空态）；iframe 0、console error 0、无横向溢出；带 cookie 直取路由 200，`cards`/`html`/`history` 同在一份响应里。
-  未验证：3082 真面板里的观感（宿主 route 改了形状，要重启一次才生效，本轮不自己停服务）；窄窗 <1080px 的换行；旧 html 链路在真宿主里的截图（只跑了单测）。
-  下一步：主人重启一次宿主（`npm run stop && npm start`）后硬刷新，右栏标题条应显示「今天的界面 · 结构化卡片」；**写页规则已接、触发未接**——2026-11-16 起规则进 Superagent worker 提示词（DV-UI-020，重启后生效），worker 收工会写这个 JSON；master 仍读不到卡上内容，定时触发仍卡在 DV-UI-014。
-  日志：docs/logs/2026-11-daily/v0.7.2-today-genui/
-  备注：回滚 = 覆盖 `.artifacts/dsh-daily-backup/20261115-before-today-genui/` 的四个文件 + 重启宿主 + 面板硬刷新；两条链路切换只改 `client.js:1365` 的 `FREE_HTML_UI`；`plugins/dsh-daily/` 未被根仓库跟踪。
-  阻塞：无
-
-- [ ] **DV-UI-018 日常左栏把 `dsh-ui` 围栏渲成 genui spec 卡** `sev-P2`
-  目标：主人 2026-11-15 深夜说「在普通 session 里面生效，但是日常中不生效」——同一份 genui spec 在宿主会话里成卡，在「日常」页左栏却是原文。本轮只补左栏这条路：assistant 气泡里的 ```dsh-ui 围栏 → spec 卡，卡片外的正文照常显示；坏 JSON / 没闭合 / 一个能画的节点都没有时退回原文，不许吞字；右栏三页、html 沙箱通道、折叠、新建聊天都不动。
-  状态：done（纯浏览器半边，硬刷新即生效）｜ owner：daily-genui ｜ 开始：2026-11-15 22:50 ｜ 完成：2026-11-15 23:15 ｜ Scope：plugins/dsh-daily/client.js、plugins/dsh-daily/VENDORED-genui.md、tests/daily-client.test.mjs、docs/logs/2026-11-daily/v0.7.1-daily-ui-fence/
-  进度：路由选「复用 dsh-daily 已有的 vendored 渲染器」，不跨包引 genui——genui 浏览器半边靠 DOM 观察者只认宿主聊天通道（`.genui-dom-fence`），看不见这棵手搭的 React 树；它唯一的嵌入出口 `./embed` 指向未编译的 TS（要打包器 + React 18），而 dsh-daily 没有构建步骤。复用则零新增依赖、零构建、右栏三页与左栏一套渲染器、回归测试复用。为左栏补了 table / chart（bars·line·donut，只画 `data` 单序列）/ steps / timeline / code / json / link 七个节点，`GENUI_LIMITS` 加表格列行、图点、代码长度四档限额，`renderSpec` 在有 title 时多渲染根标题，`bubble()` 先切 dsh-ui 段（→ `.dl-spec`）再切 html 段。
-  验证：`node --test tests/daily-client.test.mjs` **46 项 / 42 通过 / 0 失败 / 4 跳过**（v0.7.0 基线 39/35/0/4，+7 条新用例）；`npm test` **1427/1417/0/10，exit 0**（基线 1420/1410/0/10）；临时翻 `FREE_HTML_UI=true` 回归 **44/0/2**（html 围栏通道没被踩坏，已翻回 false）；真 Chrome 隔离实例（3083：真宿主 + 真模型 + 真 dsh-daily bundle，另建 DSH_HOME，3082 全程没碰）**日常左栏**渲出 `.dl-spec` 4 个、bars 9 条（写作 6 / 调试 3 / 复盘 2）、表格 写完 3 / 完成 1、根标题「今天三件事」、assistant 正文里 ``` 计数 0；同一批消息切到普通会话视图 `.genui-dom-fence` 4 个（一个 742×211），两张截图并排可对；页面无 console error、无 pageerror。
-  未验证：3082 真面板里的硬刷新实测（没碰主人正在用的宿主，也没拿面板 token）；genui 上游将来新增的节点不会自动跟（同步步骤写在 `plugins/dsh-daily/VENDORED-genui.md`）；左栏卡片里的按钮/开关没有动作（`[genui-action]` 回路只在宿主聊天通道，设计边界）。
-  下一步：在面板里 Ctrl+F5 看一眼左栏；如果之后要表单、tabs、图表联动这类交互节点，再谈要不要让 genui 暴露一个公开的「在任意 React 树里渲 spec」入口，而不是继续在 vendored 渲染器上补。
-  日志：docs/logs/2026-11-daily/v0.7.1-daily-ui-fence/
-  备注：回滚 = 覆盖 `.artifacts/dsh-daily-backup/20261115-before-spec-fence/` 的 `client.js` 与 `daily-client.test.mjs` + 面板硬刷新；`FREE_HTML_UI` 仍是 false，html 围栏照旧当文字；不需要重启宿主（只多了客户端代码，没动开关）。
-  阻塞：无
-
-- [ ] **DV-UI-015 左栏支持「自由 UI」：她写的 `html` 围栏渲成沙箱 iframe** `sev-P2`
-  目标：用户 2026-11-15 15:4x 定稿——走 OpenClaw / hanako 那条路，允许 agent **自由创建界面**，不限于白名单 spec。落点选左栏气泡：正文里的 ` ```html ` 围栏渲染成 `sandbox="allow-scripts"` 的 iframe（**无** `allow-same-origin`），srcdoc 内再压一层 CSP（`connect-src 'none'`、图只认 data:/blob:、禁表单）。右栏仍是 spec，两条路并存、互不影响。
-  状态：doing（渲染器与安全边界完成、纯浏览器半边，硬刷新即生效）｜ owner：本会话 ｜ 开始：2026-11-15 15:46 ｜ Scope：plugins/dsh-daily/client.js、tests/daily-client.test.mjs、TODOLIST.md、docs/logs/2026-11-daily/v0.4.0-free-ui/
-  进度：`splitUiFences()` 切段（未闭合围栏当文字，不吞正文）、`uiDocument()` 拼沙箱文档、`uiFrame()` 建框、`.dl-msg--ui .dl-bubble{flex:1 1 auto}` 放宽气泡；高度由框内 `body` 盒子回报（80–620 夹紧，`event.source` 认帧，不认别的消息）。没闭合 / 没有围栏的回复一个 iframe 都不长。
-  验证：`tests/daily-client.test.mjs` 29/29（含围栏切分、sandbox 属性、srcdoc 断网、普通气泡不长框）；真 Chrome 探针 `.artifacts/dsh-daily-check/frame-probe.mjs` = **SANDBOX OK**：脚本跑得起来、碰父页面被挡、父 `localStorage` 被挡、`document.cookie` 抛 SecurityError、`fetch` 被 CSP 断、高度回报 131px；像素 `ui-frame.png`（气泡 784 / 框 756，无页面错误）。
-  下一步：① 硬刷新后在左栏直说「用 html 围栏做个面板」验一次真手感；② 要让她**主动**写还缺一条模型侧规则（master 提示词里没有这条）——两条候选：在聊天里告诉她一次（ActMem 会记住，零代码）或给 master 加一段 scoped 说明（要动 superagent 补丁，等重启）。
-  验收：发一句带 `html` 围栏的回复 → 气泡里出现一个框、框里是她写的界面；框内脚本能跑、联网被挡；不带围栏的回复不长框。
-  备注：genui **没装**（用户选了先试这条路）。
-  追加（2026-11-15 22:3x，由 genui-install 记）：主人当晚决定改走 genui，这条自由 html 通道已用 `FREE_HTML_UI = false` 停用（代码、沙箱边界与测试都保留，恢复=改回 `true` + 重启面板）；本条转 waiting-user，等 genui 那条路定型后再决定去留。`plugins/dsh-daily/` 未被根仓库跟踪，回滚=删掉 `splitUiFences`/`uiDocument`/`uiFrame` 与那三条 CSS。
-  未验证：真宿主 3082 里的手感（本轮没重启）；`npm test` 1399/1393/0/6 已过，全在 verification.md
-  追加（2026-11-15 16:1x，用户定稿两条通道）：**master 写 `html` 围栏是为了表达（左栏），today 围栏由 worker 写（右栏）**——master 或定时事件派工 → worker 干完把内容写成今天的界面。本轮只做「文件 → 右栏」这一小段：
-  　· 文件约定：`$DSH_HOME/today/<YYYY-MM-DD>.html`（worker 直接写文件，不经过任何数据库）。
-  　· 宿主半边 `index.js` 从空 `apply()` 变成 `GET /dsh-daily/api/today?date=…`（校验照 `dsh-superagent-reset`：本机 host、非 GET 同源、`connection.requestRejection`；日期正则 + `basename` 挡穿越；单页上限 512 KB；没有文件返回 404 且不记日志）。
-  　· 右栏 Today：有页面 → `sandbox="allow-scripts"` 的 iframe（与左栏共用 `sandboxFrame`/`uiDocument`/高度回报），标题条写「worker 写的」；没有 → 回落示例卡，标题条写「还没有人写，下面是示例」，旁边一个「刷新」按钮（手动流程下不必整页刷新）。
-  　· 验证：`tests/daily-today.test.mjs` 7/7（200 / 404 / 400 穿越 / 超大文件 / 403 / 503）；`tests/daily-client.test.mjs` 32/32（有页面→iframe 且示例卡退场、404→回落、fetch 抛错→不炸）；真 Chrome `today-worker.png`（frame 572×249、示例卡 0、标签「今天的界面 · worker 写的」、无页面错误）；`npm test` 1409/1403/0/6。
-  　· **这条要重启才生效**（host 半边新增路由）；左栏那条仍是硬刷新即可。
-  　· 未做（下一步，别当已完成）：① worker 提示词里没有「收尾把今天页面写到这个文件」这条规则——现在只能手动放文件验；② 派工触发（master / 定时）没接，定时那条还卡在 master 没有 `schedule_*` 工具（DV-UI-014）；③ master 不知道今天卡上写了什么，聊天时可能跟卡上内容对不上。
-  　· 证据 `docs/logs/2026-11-daily/v0.5.0-today-channel/`。
-  　· 追加（2026-11-15 16:3x，抄 openhanako 的「卡片品味」）：主人问 hanako 的动态 UI 卡片是怎么做的——查清它**不是生成结构，是让 agent 直接写 HTML**，效果靠两样东西：① 宿主从主题里抠 CSS 变量注入 iframe `:root`；② 一份 20 KB 设计指南当工具/技能加载。我们只补了这两样，没照搬它的 HTTP 路由（它必须走 http 是因为它渲染进程有 `script-src 'self'`；我们没有 CSP，srcdoc + 自设 CSP 已实测等价）。
-  　· 实现：`client.js` 新增 `UI_TOKENS`（11 个 `--dl-*`）与 `uiThemeVars()`（从 `.dl` 的 computed style 采、带 `<>{}` 的值丢弃、失败返回空），`uiDocument(code, vars)` 注入 `:root`，基础排版（h1–h3/table/pre/blockquote/hr）改用 `var(--dl-*,兜底)`；拿不到变量时不写空 `:root`。`sandboxFrame` 在 `load` 后 ping 一次，框内加 `message` 监听重报高度（补首报竞态）。新增 `skills/card-guide/SKILL.md`（5.8 KB，按 DIVA 纸墨改写禁令：保留品牌渐变、字重 400/600/650、字号 ≥11px），加进 `scripts/lib/skills.mjs` 的 `PROJECT_SKILLS`。
-  　· 验证：`tests/daily-client.test.mjs` **35/35**（+3 条：变量注入与顺序、无变量不留空 `:root`、采集清洗与 `<`/`>` 丢弃）；真 Chrome `ui-frame.png` 卡片吃上 `--dl-paper-2`/`--dl-ink-3`/`--dl-rule-soft`/`--dl-grad`；`card-guide` 装进 `$DSH_HOME/skills/` 后**当场出现在可用技能列表**（无需重启）；`npm test` **1412/1406/0/6**。
-  　· 未做：① 卡片按钮没有回路（`postMessage` 发得出、宿主没接收端，指南里明写别承诺点了就执行）；② 换肤后卡片跟不跟着变没验；③ master 提示词里没有「想画界面先 load card-guide」，所以她**不会主动画**，只能被要求画。
-  　· 追加（17:3x，按钮回路，主人拍 T2a）：先查清 hanako **没有这个回路**（`InteractiveCard` 只认 `hana.card-resize`，`InteractiveCard.tsx:105`；CSP `connect-src 'none'` 连 `fetch` 都断），它的按钮只能在框内自己动。三档（T1 框内自嗨 / T2 回话 / **T3 直接派单**）摆开，主人选 T2a＝**点一下只把话填进输入框，不自动发**。实现：`uiPickText`（去空白、CRLF 归一、截 500 字）、`deliverUiPick`、`setUiPickSink`，`watchUiHeight` 的单一 message 监听里加 `uiFrameOf(event.source)` 闸——**只认我们自己挂的框**，别的一律不理；输入框已有字时另起一行不覆盖，光标落到末尾。**没做派单**：右栏 Today 是 worker 写的，卡片若能直接派活，worker 写的 HTML 就能间接生成工单，派活必须走她正常接单路径。
-  　· 验证（按钮）：`tests/daily-client.test.mjs` **38/38**（+3：点了不进 `harness.sends`、已有输入另起一行、空话/非字符串/超长清洗、无接收端安静丢弃）。指南第 ③ 模板同步改为「`dlUiPick` 的值必须是主人会说的话」。
-  　· 证据 `docs/logs/2026-11-daily/v0.6.0-card-polish/`。
-  阻塞：无
-
-- [ ] **DV-UI-009 「日常」左栏接 superagent 主会话（微信式）+ 右栏三页改 genui `dsh-ui` spec 渲染** `sev-P1`
-  目标：左栏只渲「她的话 / 你的话」两种气泡，接 superagent 的主编排会话（用户 2026-11-14 23:0x 定稿：就是要接 master）；右栏按主人的分块 = **Today / 任务 / 悄悄话**（2026-11-15 15:5x 定稿：记忆页不用留、能力页也不用），全部由 genui `dsh-ui` spec 渲染；悄悄话是**占位页**，等《心流》自主能力系统与《野兔》情绪系统上线再接。genui 只 vendor 子集进本插件，不全局安装。
-  状态：doing（实现与自测完成，运行期待重启）｜ owner：本会话 ｜ 开始：2026-11-14 22:06 ｜ Scope：plugins/dsh-daily/、tests/daily-*.test.mjs、docs/logs/2026-11-daily/v0.2.0-chat-and-cards/、TODOLIST.md
-  进度：中途试过「独立建一条日常会话」，用户否掉——按 `superagent/src/app/sessions.ts:235-237`，只有 `masterId` 那条会被挂上 superagent 的提示词与工具，别的会话只走 `limitSubagent`，接不上派活。现已改回认 `orchestrator-<hash>` 主会话（`runtime.ts:104`、`:210`）。右栏已 vendor genui 19 种节点（来源 `.workspace/genui` @ `3357603`，MIT，见 `plugins/dsh-daily/VENDORED-genui.md`），四页手写 DOM 全部删除。
-  验证：`tests/daily-client.test.mjs` 26/26；`.artifacts/dsh-daily-check/render3.mjs` ALL PASS；`.artifacts/dsh-daily-check/shot-page.mjs` 真 Chrome 截图 `gcards 9 / groots 5 / legacyPanels 0 / 无页面错误`；`npm test` 1385 项 / 1379 通过 / 0 失败 / 6 跳过（上一轮那条 `memory-actmem` 时间窗失败本次因运行时段在 4:00 后未出现，仍未修）。
-  追加（2026-11-15 11:3x，用户定稿）：「新建聊天」**只折叠显示**——左栏仍绑同一条 master 会话，点头部按钮把之前的气泡收进「展开更早的 N 条」，可展开/收起，不发消息、不建会话、不改历史；分界按会话 id 存 `localStorage`（`dsh-daily/fold/<sessionId>`），刷新后仍收着。证据 `docs/logs/2026-11-daily/v0.2.1-folded-chat/`、真 Chrome 三态 `fold-{0-before,1-new-chat,2-expanded}.png`；纯浏览器半边，刷新即生效、不用重启。
-  追加（2026-11-15 12:4x）：分界会过期——master 会话被搬走重建后 seq 从头数，本地那条旧分界指向不存在的消息，会把新的一段一起吞掉。现在 `lastSeq < 分界` 即作废并从 `localStorage` 抹掉（`client.js` 的 `stale`/`boundary`）；测试 27/27。证据 `docs/logs/2026-11-daily/v0.2.2-stale-fold/`。
-  追加（2026-11-15 15:5x）：**右栏四页改回主人的三块**——`Today / 任务 / 悄悄话`，记忆页与能力页删除（四页本是照搬 OpenToday 原型），悄悄话只做占位（一张卡说清以后放什么、等什么才做，无任何控件）。`client.js` 1815 → 1640 行；`MEMORY`/`SKILLS` 与两个 View 全删。验证：`tests/daily-client.test.mjs` 26/26、`render3.mjs` ALL PASS、真 Chrome 三张截图无页面错误、`npm test` 1396/1390/0/6。证据 `docs/logs/2026-11-daily/v0.3.0-three-pages/`。**纯浏览器半边，硬刷新即生效，不用重启。**
-  下一步：等用户 `npm run stop` + `node .artifacts/dsh-home/reset-master-session.mjs` + `npm start`（用户 12:4x 选定「删整条 master 会话」），再按 `docs/logs/2026-11-daily/v0.2.0-chat-and-cards/acceptance.md` 验收（三页页签、筛选、窄窗、焦点环），最后加 `docs/logs/2026-11-daily/v0.3.0-three-pages/acceptance.md` 那五组勾选。
-  验收：左栏无推理块/工具行/命令回显；两张示例卡带「示例」角标且坏节点只丢自己；三页从 spec 出；悄悄话页只有一张占位卡、没有任何开关与筛选。
-  清理清单（只搬不删，可回滚）：`reset-master-session.mjs` 搬走 master 会话目录 + `storages/session_projcache/sessions/orchestrator-4d18….json` + `storages/dsh-context/overview-cache.v1.json` → `backups/20261115-master-session/`；`orchestrator.sqlite`（工单/设置/提示词）、ActMem、人格、skills 都不动。`cleanup-autodream.mjs` 那份清单里的 dream 会话与 refine 工作区本轮未动。
-  备注：`plugins/dsh-daily/` 在根仓库里未被跟踪，回滚靠 `.artifacts/dsh-daily-backup/20261115-before-genui/` 的三份原始文件（覆盖到 genui 之前）；只撤「新建聊天」按 `docs/logs/2026-11-daily/v0.2.1-folded-chat/acceptance.md` 末尾的六处删。
-  未验证：运行期收发闭环与真页面手感（等用户重启后看）
-  阻塞：无
-
-- [ ] **DV-UI-010 把 DIVA 人格接回主会话（去掉 master 的 complete + 发布人格 r1 + 启用 laputa）** `sev-P1`
-  目标：「日常」左栏那条 master 会话的系统提示词里真的有 `laputa:persona`，说话用人格口吻；路由与派活不退化。
-  状态：doing（实现与静态验证完成，运行期待重启）｜ owner：本会话 ｜ 开始：2026-11-15 00:05 ｜ Scope：patches/superagent-persona.patch、patches/superagent-patches.json、tests/source-runtime.test.mjs、docs/logs/2026-11-persona/v0.1.0-master-prompt/、TODOLIST.md
-  进度：根因两层——① `superagent/src/app/sessions.ts:244-249` 给 master 的 policy 段标了 `complete: true`，装配时 `sections: [completeSection]`（`deepseek-harness/packages/core/system-prompt/src/index.ts:653-685`），人格段整段被丢；② laputa 在本机其实是 disabled（bundle 默认 `enabled:false`、profile 无覆盖），人格六件套全 0 字节。已打补丁去掉 `complete` 并用 `withTemporaryPatch` 重建 `superagent/lib`；已用面板开关启用 laputa；已发布人格 revision 1（1355 字）。
-  验证：`git -C superagent apply --check ../patches/superagent-persona.patch` exit 0；构建后 `superagent/lib/index.js` 里 `complete: true` 0 命中；`git -C superagent status --short` 为空；`tests/source-runtime.test.mjs` 29/29（清单断言十一条→十二条）；laputa `status` 为 `enabled=true initialized=true revision=1 chars=1355`，六份正文与 `revisions/r000001/` 逐字节一致。
-  下一步：等用户 `npm run stop` + `node .artifacts/dsh-home/cleanup-autodream.mjs` + `npm start`，按 `docs/logs/2026-11-persona/v0.1.0-master-prompt/acceptance.md` 验收；路由若退化则撤补丁重建。
-  验收：日常里问「你是谁」用人格口吻回答且不再出现 `dream_…` 汇报；明确请求仍进工单；`npm test` 全绿。
-  备注：人格正文是起步稿（只依据 README 9-19/23 与 architecture 的所有权 invariant），用户可在「设置 → 人格」改文本并发布新 revision，不涉及代码。laputa 的启用是可逆的（面板开关或 profile 那行改回 false）。
-  未验证：重启后人格是否真的进 master 提示词；去掉 `complete` 后 master 多吃到的系统段会不会影响路由
-  阻塞：无
-
-- [ ] **DV-UI-013 「初始化 Superagent 会话」做成设置项（插件 dsh-superagent-reset）** `sev-P2`
-  目标：用户 2026-11-15 12:5x 定稿——不再手动跑脚本，把「删整条 master 会话」做成一行动作：设置 → 通用 → 一行「初始化 Superagent 会话」；二次确认后只写排队标记，真正搬移由 `npm start` 在 host 起来之前做。
-  状态：doing（实现与静态验证完成，待注册与重启验收）｜ owner：本会话 ｜ 开始：2026-11-15 13:05 ｜ Scope：plugins/dsh-superagent-reset/、scripts/vivy-dsh.mjs、scripts/lib/component-setup.mjs、tests/superagent-reset.test.mjs、TODOLIST.md、docs/logs/2026-11-superagent-reset/v0.1.0-settings-row/
-  进度：三件——① host 半边 `index.js` 挂 `/dsh-superagent-reset/api`（status/queue/cancel，校验抄 `dsh-laputa/src/http.ts:211-250` 的 `allowedHost`/`sameOrigin`/`connection.requestRejection`，写操作还要 `content-type: application/json` + 请求体 `confirm: true`）；② client 半边注册 `settings.general.item`（id `superagent-reset`、order 80），两段式确认、排队后变「已排队 · 取消」，并回显上次结果；③ `lib/reset.mjs` 管排队标记、目标盘点（master 会话 + 投影缓存 + 洞察缓存）、rename 进 `backups/reset-<时间戳>/`。启动器在 `pruneLogs()` 之后、spawn 之前消费标记（`scripts/vivy-dsh.mjs`）；`componentPackages()` 已加本插件，注册靠 `npm run setup:components`。
-  验证：`node --test tests/superagent-reset.test.mjs` 11/11；`npm test` 1397 项 / 1391 通过 / 0 失败 / 6 跳过；`client.js`/`index.js`/`vivy-dsh.mjs` 均 `node --check` 通过。
-  下一步：等用户 `npm run stop` + `npm run setup:components` + `npm start`，硬刷新后在「设置 → 通用」确认这一行；按 `docs/logs/2026-11-superagent-reset/v0.1.0-settings-row/acceptance.md` 验收。
-  验收：行标题与说明在；点「初始化」出现二次确认；确认后显示「已排队 · 取消」；启动时控制台打印 `Superagent reset: moved N item(s) to backups/reset-…`；日常页变空且发一句不被折叠行吞掉。
-  备注：搬移一个字节都不删，全在 `backups/reset-<时间戳>/`；`orchestrator.sqlite`、ActMem 记忆卡、人格、skills 不进这套。`plugins/dsh-superagent-reset/` 与 `plugins/dsh-daily/` 一样未被根仓库跟踪。
-  未验证：真 host 里的注册与渲染（本轮没停过服务）、`settings.general.item` 那一行在设置页的实际排版、`connection.requestRejection` 在自建 prefix 路由上是否照旧可用
-  阻塞：无（等重启验收，非阻塞）
-
-- [ ] **DV-EV-019 AutoDream 改成独立会话类型：代码与构建已完成，等一次重启验收** `sev-P1`
-  目标：时间到 → 准备语义 → 启动 autodream 精炼会话 → 提交人工审批；全程不经 Superagent 准入/工单。
-  状态：doing（实现完成；运行期验收待重启）｜ owner：本会话 ｜ 开始：2026-11-13 01:55 ｜ 完成：2026-11-13 03:50
-  下一步：用户执行 `npm run restart` + 硬刷新，按 `docs/logs/2026-11-autodream-native/v0.1.0/acceptance.md` 走 A1–F1。
-
-- [ ] **DV-UI-007 「日常」页面插件（dsh-daily）：加载错误已修复并重启，待刷新验收** `sev-P2`
-  目标：左栏「插件」上方一个独立入口「日常」；主面板照搬参考原型的两栏工作台（左对话栏 + 右 Today/任务/记忆/能力 四页），文案一条不改，只把皮换成 DIVA 核心元素，不接数据。
-  状态：waiting-user（module 导出修复 done；12/12 测试通过；已挂 127.0.0.1:7890 代理并重启，runtime ready）｜ owner：codex-daily-module-20261114 ｜ 开始：2026-11-14 ｜ Scope：plugins/dsh-daily/client.js、tests/daily-client.test.mjs、TODOLIST.md、docs/logs/2026-11-daily/v0.1.2-module-export/
-  下一步：硬刷新 http://127.0.0.1:3082；先按 v0.1.2-module-export/acceptance.md 确认加载，再按 v0.1.1-copy/acceptance.md 验收页面。2026-11-14 已按用户要求保存代理并在沙箱外成功重启，status 无服务错误、proxy.needs_restart=false。
-  验收：入口在「插件」之上且不被折进 VIVY心核；两栏不溢出、各自滚动；四页文案与原型一致（400+ 行逐行比对已过）；勾选/切页/任务筛选/开关可用。
-  Scope：plugins/dsh-daily/、tests/daily-client.test.mjs、plugins/dsh-vivy-studio/sidebar-core.js、plugins/dsh-vivy-studio/README.md、scripts/lib/component-setup.mjs、TODOLIST.md、docs/logs/2026-11-daily/
-  日志：docs/logs/2026-11-daily/v0.1.2-module-export/（加载修复）；v0.1.1-copy/（页面照搬）
-  未验证：真 GUI 像素（缺面板 token；离线 Chrome 四页截图已出）；重启后「日常」是否真的落在分组之外（逻辑上已改白名单，运行期未印证）；1080 以下窄窗折行
-  备注（2026-11-14 22:06）：本条只保「两栏框架 + 右栏任务/记忆/能力三页 + 入口接线」；左栏真对话与右栏卡片转 DV-UI-009，原型里那段假对话与 Today 简报随之退场。
-  阻塞：无（已重启，等刷新验收）
-
-- [ ] **DV-DOC-001 IM 接入与统一网关：方案已出，待拍板** `sev-P2`
-  目标：用户就 D1–D5 做出选择后，按选定路线实施（A / B1 / B2 / C）。
-  状态：waiting-user（**2026-12-08 进展：dsh-im 的源码级实装已完成，见 NOW 里同名条目**）｜ owner：4741b8045c5b ｜ 开始：2026-11-10 08:31
-  下一步：用户已给出需求「对话 + 主动探索，且以官方支持为前提」→ 先确认 §11.5 的战略转向（QQ 走官方机器人而非 SnowLuma 个人号），再回答 D1–D5。
-  验收：`docs/research/im-gateway-unification.md` §6 五条决策都有结论，且用户明确选定路线。
-  Scope：docs/research/im-gateway-unification.md（本文档轮次纯文档）；实装见 `third-party/dsh-im`（DV-DOC-001 @ NOW）
-  日志：docs/logs/2026-11-im-gateway/v0.0.1-im-gateway-survey/（调研）；docs/logs/2026-12-im/dsh-im-source-install/（实装）
-  未验证：见 DV-DOC-002；另有 dsh-im 装进 profile 后的真实装配与面板、真实 QQ 闭环
-  阻塞：无（等用户决策，非阻塞）
-
-  2026-12-08 更正两处已过时的判断：① 「dsh-im 未安装」「dsh-im 源码行为未读」**已不成立**——fork 已按 `v5.12.0` 检出到 `third-party/dsh-im` 并读完（13 渠道 + office；host 入口 `inject=['connection','credentials','typertGateway']`；`lib/index.js` 10.4 MB（esbuild 打包产物），源码构建字节一致）。② 「dsh-im 声明兼容 `0.2.1-rc.2`」已过时——v5.12.0 声明的是精确列表 `0.2.0-rc.2 / 0.2.1-rc.2 / 0.2.2-rc.5 / 0.2.3-alpha.3`，**覆盖本机 rc.5**；但这份声明原先会让本仓的检查器直接抛错，已修（见实装日志）。③ 「与 rc.5 `app.asar` 补丁的兼容性」仍未验证，且本轮**没有**触发它——源码级安装走的是 profile `link:`，不经过 `app.asar`。
-
-- [ ] **DV-DOC-002 补齐各平台「主动消息」官方规则核实** `sev-P3`
-  目标：把 §11.3 表里标「未核实」的格子全部换成官方文档原文。
-  状态：todo ｜ owner：未认领 ｜ 开始：—
-  下一步：逐条核对 ①飞书应用机器人主动私聊是否有隐性限额 ②Discord/Slack/WhatsApp/Matrix 官方条文 ③QQ 官方机器人「允许主动发送」开关默认值 ④QQ 机器人类目/资质门槛。
-  验收：§11.3 与 §11.6 中不再有「未核实」标记，且每条附官方 URL。
-  Scope：docs/research/im-gateway-unification.md
-  日志：docs/logs/2026-11-im-gateway/v0.0.1-im-gateway-survey/
-  未验证：本条自身即未完成
-  阻塞：无（飞书/企业微信官方文档为 SPA，`web_fetch` 抓不到正文，需人工在浏览器中查看后回报）
-
-- [ ] **DV-DOC-007 千问 Token Plan 接入：选型已出，等 key** `sev-P2`
-  目标：把已有 Token Plan 接进 DSH（P0′），再决定决策模型/ASR 的接入顺序。
-  状态：waiting-user ｜ owner：本会话 ｜ 开始：2026-11-11 06:05
-  下一步：用户提供 `sk-sp-` key（或告知已存于 `.credentials.yaml` 的哪个 ref）→ 按 `cordis.patch.yml` 增 `qianwen-token-plan` provider，重启后验文本/带图/内置 web_search 三条。
-  验收：模型选择器出现 `qwen3.8-flash` 等条目；三条验证各有一次成功响应；`docs/research/qwen-platform-model-integration.md` §10 结论成立。
-  Scope：`.artifacts/dsh-home/profiles/superagent-local/cordis.patch.yml`（本轮**尚未改动**）
-  日志：docs/logs/2026-11-qwen-platform/v0.0.1-model-selection/
-  未验证：Token Plan 端点真实可用性、内置 web_search 质量与 Credits 消耗、决策模型 systemone 在本机可调
-  阻塞：无（等 key，非阻塞）
-
-<!--
-条目模板（复制这一段，字段名不要改）：
-
-- [ ] **DV-SC-012 一句话标题** `sev-P2`
-  目标：可验证的一句话。
-  状态：todo ｜ owner：未认领 ｜ 开始：—
-  下一步：动词开头 + 具体文件或命令。
-  验收：跑什么 / 看什么。
-  Scope：plugins/surfcore/src/memory-card.js
-  日志：docs/logs/2026-11-memory-decay/v0.7.24-decay-window/
-  未验证：—
-  阻塞：无
--->
-
-- [ ] **DV-UI-008 「日常」左栏图标换成咖啡杯** `sev-P3`
-  目标：左栏那一行（`sidebar.panellist` / `daily`）的图标从日出换成咖啡标志，注册元数据与几何不动。
-  状态：done（代码已改，待用户刷新看像素）｜ owner：本会话 ｜ 开始：2026-11-14 16:47 ｜ 完成：2026-11-14 17:18
-  下一步：用户硬刷新 `http://127.0.0.1:3082`，按 v0.1.3-coffee-icon/acceptance.md 看 16px / 18px 两种宽度；不满意就按 summary.md 里留的原路径换回日出。
-  验收：图标读成咖啡杯、粗细与相邻图标一致、行高与文字位置不变。
-  Scope：plugins/dsh-daily/client.js、plugins/dsh-daily/README.md、TODOLIST.md、docs/logs/2026-11-daily/v0.1.3-coffee-icon/
-  日志：docs/logs/2026-11-daily/v0.1.3-coffee-icon/
-  未验证：活 GUI 像素（面板地址要 `?token=`，本会话拿不到）；深色主题对比度；带 runner 的 `node --test` 在本沙箱 EPERM（起子进程要命名管道），已改为直接执行测试文件
-  阻塞：无
-
-- [ ] **DV-UI-001 日常页 v0.1 评审：框架成立，待抽卡槽 + 接真数据** `sev-P2`
-  目标：把「日常」从静态样本推进到「数据驱动 + 卡片可复用」。
-  状态：waiting-user ｜ owner：本会话 ｜ 开始：2026-11-14 16:46 ｜ 评审完成：2026-11-14 16:55
-  现状：`plugins/dsh-daily` v0.1.0 已按正规路径接线（profile `link:` + `dsh.profile.bundles` + `node_modules` 软链 + `component-setup.mjs` 登记）；`client.js` 927 行手写 ModuleLoader bundle、无构建；两个注册点 `sidebar.panellist`（id `daily`, order -5, label thunk）与 `main`（key `daily`）；四页 Today/任务/记忆/能力；样式 `.dl` 作用域 + 自有 `--dl-*` 变量。
-  结论：框架成立——官方 slot 契约、入口与面板 key 同名、`label` 走 thunk 合法（`resolveSlotLabel` 支持）、`.dl` 作用域不污染、侧栏图标走 currentColor。决定它能走多远的是五点：①卡槽未抽出（邮件卡/待确认卡/步骤条/进度条/周条是写死 JSX）；②状态只在 `useState`，切页即丢；③不被折进「VIVY心核」靠改 `dsh-vivy-studio/sidebar-core.js` 白名单，属跨插件隐式约定；④`.dl` 变量不在 `--dsw-*` token 体系，深色主题不跟随；⑤文案硬编码（产品名固定中文合理，页内 400+ 行文案将来要翻译）。
-  下一步：用户拍板是否做 P0（把 5 块卡抽成 `{kind, props}` + 统一 `renderCard`，视觉零差异、只换数据源），再 P1（接 `todo_write` 列表或审批/待确认，只读）。
-  验收：P0 后四页视觉零差异且 `node --test tests/daily-client.test.mjs` 全绿；P1 后至少一张卡内容来自真实会话数据。
-  Scope：plugins/dsh-daily/、docs/
-  日志：—（本轮只评审，无交付）
-  未验证：GUI 是否已加载 16:17 最后一版 `client.js`（截图是 13:45 的）；`node --test tests/daily-client.test.mjs` 本轮未跑（沙箱拒绝外部进程命名管道）；根 `npm test` 里 `voice-registration` 的 2 条 Windows `ERR_UNSUPPORTED_ESM_URL_SCHEME` 与本页无关但会让全量红
-  阻塞：等用户拍板是否做 P0
-
-### L0 启动器 / 脚本 / 测试 / 补丁
-
-- [ ] **DV-OPS-010 增加跨平台 Justfile 开发入口** `sev-P2`
-  目标：提供 PowerShell、Linux、macOS 可解析的 Justfile，使用统一的 `just dev` 入口。
-  状态：done ｜ owner：本会话 ｜ 开始：2026-11-18 03:08 ｜ 完成：2026-11-18 ｜ Scope：Justfile、TODOLIST.md、docs/logs/2026-11-justfile/v0.0.1-cross-platform/
-  下一步：dev runner 已接入项目 profile；真实服务验收见 DV-OPS-006。
-  验收：Justfile 语法可解析；PowerShell shell 仅覆盖 Windows，POSIX 系统使用 just 默认 shell；入口可运行性限制有明示。
-  日志：docs/logs/2026-11-justfile/v0.0.1-cross-platform/
-  实测：`just --list`、`just --show default`、`just --show dev`、`just --dry-run default` 和 `git diff --check` 通过。
-  未验证：Windows runner 尚未实际执行 PowerShell 配方；真实 build/watch/server 留给用户手动启动验收。
-  阻塞：无（代码与配方已接通，运行验收列在 DV-OPS-006）。
-
-- [ ] **DV-OPS-007 `just dev` 一条龙：启动前自检 + 停服即停** `sev-P2`
-  目标：`just dev` 在面板仍运行、或 profile 落后于仓库 `componentPackages()` 时明确拒绝启动；`npm run stop` 对 `just dev` 拉起的进程同样有效；另给显式 `just sync` 做停服→注册→启动。
-  状态：done（待你实机走一次 `just sync`）｜ owner：本会话 ｜ 开始：2026-11-18 06:40 ｜ 完成：2026-11-18 07:0x
-  下一步：`just sync` 实机验收；若 `stop` 仍停不掉再查信号/子进程。
-  验收：面板运行中 `just dev` 报「already running (PID …)」并退出；profile 缺包时报包名与 `npm run setup:components`；`--no-serve` 不受这两道闸影响；`just sync` 能停服、注册、起服务。
-  Scope：scripts/dev.mjs、scripts/lib/vivy.mjs、Justfile、tests/dev-runner.test.mjs
-  日志：docs/logs/2026-11-justfile/v0.0.2-dev-preflight/
-  实测：`just --list`、`just --dry-run sync` 通过；`node scripts/dev.mjs` 在面板运行时被拦（PID 60424）；`--no-serve` 正常进 watcher；`componentPackages()` 15 个包全齐；dev-runner 7/7、source-runtime 29/29、vivy-sidebar-core 9/9、vivy-skin-css 10/10。
-  根因：`scripts/lib/vivy.mjs` 的 `processes()` 只认 `.artifacts/control/service.pid`，而 `scripts/dev.mjs` 前台 spawn 后从不写它 —— `npm run stop` 因此误报「已停」，`setup:components` 却被自己的 `state()` 闸拦住，用户看到的是「重启了但配置没变」。
-  未验证：`just sync` 全链路实机；Windows 下 `Get-NetTCPConnection` 兜底分支。
-  阻塞：无
-
-- [ ] **DV-OPS-011 实现 DSH 开发循环脚本** `sev-P2`
-  目标：实现 `scripts/dev.mjs`，供 Justfile 的帮助和 `dev *args` 配方调用，执行 build、watch 与前台服务循环。
-  状态：waiting-user ｜ owner：本会话 ｜ 开始：2026-11-18 04:51 ｜ 完成实现：2026-11-18 ｜ Scope：scripts/dev.mjs、scripts/lib/dev-loop.mjs、tests/dev-runner.test.mjs、TODOLIST.md、docs/logs/2026-11-justfile/v0.0.1-cross-platform/
-  下一步：用户手动重跑 `just dev`，验收真实 build/watch/server 与 Ctrl-C 收尾；若有启动错误再按日志修复。
-  验收：`just` 默认帮助可运行；`just dev` 可启动构建/监听/前台服务并转发参数；Ctrl-C 能收尾。
-  Scope：scripts/dev.mjs、Justfile、tests/
-  日志：docs/logs/2026-11-justfile/v0.0.1-cross-platform/
-  实测：macOS 上 `just dev -- --no-serve --skip-build` 的 watcher 就绪，收到 SIGINT 后退出码为 130，进程组内的存活进程在约 0.5 秒内全部退出。
-  未验证：完整构建、前台服务启动及带服务的 Ctrl+C；Windows PowerShell runner 未实机验证。
-  阻塞：等待用户手动启动验收；项目 profile 已无启动配置解析错误，`--dump-config` 通过。
-
-- [x] **DV-OPS-009 同步 DSH / Superagent，并切换 SurfCore 到 vivy-dsh fork** `sev-P2`
-  目标：DSH 固定到上游 release、Superagent 指针与 `origin/main` 一致；SurfCore 以 vivy-dsh v0.8.9 为基线，保留本地改动且可复现。
-  状态：done ｜ owner：本会话 ｜ 开始：2026-11-17 16:50 ｜ 完成：2026-11-18 ｜ Scope：deepseek-harness、superagent、plugins/surfcore、third-party/、scripts/lib/surfcore-*、scripts/lib/third-party.mjs、scripts/setup.mjs、tests/、TODOLIST.md、docs/logs/2026-11-upstream-components/v0.0.1-source-sync/
-  下一步：本机启动验收完成；SurfCore 发布清单差异单列 DV-SC-014，Windows audit 用例需 Windows runner。
-  验收：干净检出可复现 SurfCore fork 提交；全量 setup 与匹配范围测试通过；DSH rc.3 下不兼容插件和 third-party check 有验证结论；运行时启动验收完成。
-  日志：docs/logs/2026-11-upstream-components/v0.0.1-source-sync/
-  fork 进度：本地 WIP 已推送到 `vivy-dsh/surfcore` 的 `feat/surfcore-fork-wip-20261117`，commit=`7dc388860bd0952f8647638c15e1bc10e03bdd41`；远端 ref 已核对一致，未改 fork `main`、未发 release。根 pins 与 gitlink 已更新到该 commit，`patchVersion=8`。
-  本轮进展：`dsh-oil-ui` 已按第三方插件规范迁至 `third-party/dsh-oil-ui`，pin `v0.4.13`；profile 链接至该 submodule。第三方检查器现检查 runtime dependencies，主 `npm run setup` 自动完成第三方安装、构建与注册；修复 oil-ui 缺 `yaml` 导致的导入错误。
-  实测：`npm run stop && npm run setup` 成功（DSH gates 8/8、Superagent build、SurfCore 安装与 13 个 SnowLuma SDK 文件补丁、components + third-party setup）；Continual Harness 689/689、Laputa 281/281；根 `npm test` 1427 项 / 1425 pass / 0 fail / 2 skip；third-party `--check` 退出 0。启动后核心健康项 ready、`errors` 为空；SurfCore audit 150/153，余项见 DV-SC-014 和交付日志。
-  未验证：真实 QQ / B站账号消息闭环和 GUI 点击；SurfCore 的 Windows 专用 audit 用例。
-  阻塞：无（本机启动目标完成；fork 发布清单另列待办）。
-
-- [ ] **DV-OPS-008 同步 diva 上游 20 个提交，capability-hub 待拉取** `sev-P1`
-  目标：本地 `main` 快进到 `diva/main`（a431930），子模块指针与上游一致，全量测试与基线对齐。
-  状态：waiting-user ｜ owner：本会话 ｜ 开始：2026-11-13 04:01 ｜ Scope：根仓库、plugins/_shared、7 个升级子模块、2 个新子模块
-  下一步：①用有 `vivy-dsh/word-gateway` 权限的凭据补拉 `plugins/capability-hub`（当前 401，目录为空）；②决定是否把本地 surfcore `bridge.js` 的入站语音改动提交，以消掉 pin 漂移。
-  验收：`git submodule status` 无 `-` 前缀；`npm test` 失败集只剩已知项。
-  完成情况：根仓库 `main` 已 ff 到 a431930，`plugins/_shared` 本地 `rawResponse`/`callComponentRaw` WIP 经 stash→快进→pop 保住；memory / laputa / continual-harness / evolution / vivy-studio / vivy-tone 已升到上游指针；`third-party/dsh-context` 已按 pin 检出到 `v0.83.1`；备份分支 `backup/pre-sync-20261113`。
-  实测：净化环境（去掉 `SURFCORE_*`、`NODE_OPTIONS`、`DSH_HOME`、指向工作区的 `TMPDIR`）后根全量 1417 项 / 1408 通过 / 7 失败：5 项是 surfcore `bridge.js` pin 漂移（pin 已指向提交字节，工作区仍有未提交改动，非本次同步引入；换回旧 pin 即转绿）、1 项是上游 memory `33c9d03` 在注释里新写 `MemPalace` 触发的 `ownership-boundaries` 断言、1 项 evolution lazy-store 既有失败。插件自测：laputa 281/281、evolution 20/20、vivy-tone+studio 96/96、continual-harness 689 项仅 `project.spec` 的 `TMPDIR` 相关 1 项（净化后 6/6）。
-  未验证：DSH 未重启，插件升级与 pin 变更尚未在运行实例中生效。
-  阻塞：`word-gateway` 私有仓无凭据（401），非本轮可解。
-
-- [x] **DV-OPS-006 全量测试修到全绿（Windows）** `sev-P1`
-  目标：`npm test` 全绿，并把「环境限制造成的假失败」和「代码/测试可移植性缺陷」分开记录。
-  状态：done（`npm test` 1371 项 / 1365 通过 / 0 失败 / 6 跳过，exit 0，51s）｜ owner：本会话 ｜ 开始：2026-11-14 ｜ 完成：2026-11-14 20:25
-  下一步：无（要提交就按 release.md 建议切 5 笔：4 个根仓实现 + 1 个子模块 + 1 组测试）。
-  验收：`npm test` 退出码 0，`pass 1365 / fail 0`；6 条跳过全部是「本机缺模型/ffmpeg/符号链接权限」。
-  Scope：scripts/surfcore-loader.mjs、scripts/lib/component-setup.mjs、scripts/lib/component-migration.mjs、scripts/lib/surfcore.mjs、scripts/check-asr-mount.mjs、plugins/voice/src/voice-pack-import.js、tests/*.test.mjs（20 个）
-  日志：docs/logs/2026-11-test-suite-windows/v0.1.0-full-suite-green/
-  未验证：Linux / macOS 未复跑；`evolution-records` 的 `0700/0600` 两条在 Windows 上按平台跳过（ACL 未验）；`plugins/voice` 子模块指针变更未提交；其它 submodule 的脏指针不是本轮产物
-  阻塞：无
-
-- [ ] **DV-OPS-005 上游贡献：Superagent Windows 补丁整理成 PR（卡推送凭据）** `sev-P3`
-  目标：把 `patches/superagent-windows.patch` 提成上游 `deepseek-ai/dsh-superagent-prototype` 的 PR；其余本地改动逐条评估，判「不做」的留证。
-  状态：waiting-user（分支 / 提交 / PR 文案已备好，缺 GitHub 凭据）｜ owner：本会话 ｜ 开始：2026-11-14 00:40 ｜ 完成：2026-11-14 01:05
-  已做：①`.artifacts/upstream/superagent-windows` 干净克隆自上游 `main@8c32a9d`，分支 `fix/windows-support`，提交 `9e56763`（作者沿用本仓既有身份 `mastwet`）；②`absolute()` 原来不认 UNC，改为 `/^(?:\/|[A-Za-z]:[\\/]|\\\\[^\\])/`，并补 `describe('windows')` 两条单测（回退 `src/` 三个文件即红，已验证）；③钉住的 `superagent/` 上把 11 个补丁全打后 `tsc --noEmit` 退出 0，工作区恢复干净；④构建期补丁更新为 7,048 字节 / 3 文件（**只收 `src/`**：根仓 `tests/windows-deployment.test.mjs` 把补丁打进只含 `superagent/src` 的夹具，带测试文件会让 3 条用例全红），`node --test tests/windows-deployment.test.mjs` 3/3 通过。
-  结论（候选裁决）：只有这一条值得上游。`plugins/dsh-see-now` 的面板是产品取舍（我们 `HEAD` 与上游 `main` 同为 `1d98dd5`，差异全在未提交的面板），应先开 issue 问；`scripts/lib/surfcore-*.mjs` 是本项目集成层（组件 IPC、记忆委托、面板外壳），不是上游 bug；`third-party/dsh-context` 干净。
-  下一步：用户按 `docs/logs/2026-11-upstream-contrib/v0.1.0-superagent-windows/acceptance.md` 推送并开 PR（A 手工 push / B `gh auth login` + `gh pr create`）。
-  验收：上游出现指向 `main` 的 PR 且只含 4 个文件；或用户明确放弃贡献，则本条改 done 并保留补丁。
-  Scope：patches/superagent-windows.patch、.artifacts/upstream/superagent-windows（缓存，不入库）、docs/logs/2026-11-upstream-contrib/v0.1.0-superagent-windows/
-  日志：docs/logs/2026-11-upstream-contrib/v0.1.0-superagent-windows/
-  未验证：上游 CI 的 Linux / macOS 矩阵、真实 `gh` / `lark-cli` 在 Windows 上被解析后的启动
-  阻塞：本机无 git 推送凭据（`git push --dry-run` → `could not read Username`），`gh` 未登录（`hosts.yml` 只有用户 `mastwet`、无 token）
-
-- [x] **DV-OPS-004 Windows esbuild 大文本临时文件删除失败** `sev-P2`
-  目标：`just dev` 的 Web 构建不再因 esbuild 删除临时文件被拒绝而退出。
-  状态：done ｜ owner：codex-esbuild-pipe-20261113 ｜ 开始：2026-11-13 ｜ Scope：scripts/dev.mjs、scripts/lib/esbuild-pipe.cjs、tests/esbuild-pipe.test.mjs、docs/logs/2026-11-just-dev/v0.2.0-esbuild-pipe/
-  下一步：用户重新执行 `just dev`；全量测试 120 失败跟 DV-TEST-001，未做基线归因。
-  日志：docs/logs/2026-11-just-dev/v0.2.0-esbuild-pipe/
-  验收：真实构建 7/7 通过、Vite watch 重建成功、服务 HTTP 401、专用回归 1/1 通过。
-  未验证：系统阻止 native 删除的更底层原因、浏览器热更新、真实终端 Ctrl+C。
-
-- [x] **DV-OPS-003 Justfile 一键启动 DSH 开发服务器** `sev-P2`
-  目标：`just` 输出使用教程，`just dev` 启动项目内 DSH web 构建监听及前台服务。
-  状态：done（默认教程实测通过；完整热更新未验证） ｜ owner：codex-just-dev-20261113 ｜ 开始：2026-11-13 ｜ Scope：Justfile、scripts/dev.mjs、README.md、docs/logs/2026-11-just-dev/v0.1.0/
-  下一步：使用 `just dev`；Vite 临时文件权限错误及全量测试失败/挂起跟 DV-TEST-001。
-  日志：docs/logs/2026-11-just-dev/v0.1.0/
-  未验证：完整首次构建、浏览器热更新、真实终端 Ctrl+C；详见 verification.md。
-
-- [ ] **DV-UP-001 SurfCore 上游现状：stable v0.8.9 / dev 整架构重写，待拍 D1–D4** `sev-P2`
-  目标：就「是否从 v0.8.6 升到稳定 v0.8.9」与「dev 线是否跟」拿到结论，避免凭印象挑版本。
-  状态：waiting-user（报告已交付，等 D1–D4）｜ owner：本会话 ｜ 开始：2026-11-13 02:50 ｜ 完成：2026-11-13 03:15
-  事实：上游 `main`=v0.8.9（0ce8580，2026-11-06）、`dev`=v0.8.9-dev.6（af0ded7，2026-11-12，整包重写、后端未接线）；我们钉 59ec3066=v0.8.6；v0.8.6→v0.8.9 为 351 文件/+33240−1160；9 个锚点文件实测 **3 条渲染链断裂**（`src/bridge.js`、`lib/index.js`、`lib/scheduler.js`），其余 6 个原样可用。
-  排序：`docs/research/surfcore-upstream-status.md` §10.5 —— P0 6 条（环境适配/直接坏）、P1 11 条（行为正确性）、P2 7 组（与 ActMem/plugins-memory/vivy-tone 正面冲突，不吃）、P3 dev 线；每条标了落点与成本（断裂面 / 模块级）。硬结论：P0 六条里 4 条在 `bridge.js`，所以「吃 P0」等价于「重锚 bridge.js」。
-  下一步：等 D1（A 维持 v0.8.6 推荐 / B 升 v0.8.9 / D 单点移植）、D2（是否接受「重锚+语义复核」一整轮）、D3（dev 线只观察推荐 / 订阅 / 弃）、D4（是否先清 DV-TEST-001 再升）；见 `docs/research/surfcore-upstream-status.md` §8。
-  验收：§8 四条都有结论；若选 B，`npm run setup:surfcore` 无 `SURFCORE_PATCH_DRIFT`、`node --test tests/surfcore-*.test.mjs` 全绿、`plugins/surfcore` 的 `test:audit` 与基线可对比。
-  Scope：docs/research/surfcore-upstream-status.md、docs/logs/2026-11-surfcore-upstream/v0.1.0-upstream-survey/、TODOLIST.md（**纯文档，未改代码，未动子模块指针**）
-  日志：docs/logs/2026-11-surfcore-upstream/v0.1.0-upstream-survey/
-  未验证：`renderHostBootSource`/`renderHostWorkdirSource` 两层锚点（未导出，探针只覆盖 `renderHostSource`）；`setup:surfcore` 与 `test:audit` 未跑（只读纪律）；dev 包在本机 rc.5 上能否加载（未试，上游自述后端未接线）
-  阻塞：无（等用户决策，非阻塞）
-
-- [x] **DV-OPS-002 整理工作区并上传已有成果** `sev-P2`
-  目标：按主题提交已有改动，先上传自有插件，再上传主仓库与可获取的子模块指针。
-  状态：done ｜ owner：codex-workspace-upload-20261113 ｜ 开始：2026-11-13 ｜ Scope：根仓库、自有脏插件、plugins/capability-hub（排除上游三仓）
-  下一步：整理上传已完成；后续测试修复按 DV-TEST-001 单独认领。
-  验收：远端分支包含提交；主仓库无遗漏的交付文件；保留项有记录。
-  日志：docs/logs/2026-11-workspace-upload/v0.1.0/
-  未验证：根全量 151 fail、Harness 2 fail、SurfCore audit 未完成；浏览器和完整 setup 未重跑，详见日志。
-  阻塞：无
-
-- [x] **DV-OPS-001 临时根移出工作区 + 技能纳入 setup 安装** `sev-P2`
-  目标：修复「`pwsh` 所有命令被沙箱拒绝」；让 `npm run setup` 可重复安装 `more-faster-better-economical`。
-  状态：done（临时根**重启后生效**）｜ owner：本会话 ｜ 开始：2026-11-11 05:52
-  下一步：重启 DSH 后跑一条 `pwsh` 验证；停面板后跑 `npm run setup` 验证两个 skill 都被装到 `$DSH_HOME/skills`。
-  验收：`scripts/lib/source.mjs` 的 `TMP/TEMP/TMPDIR` 落在工作区外；`npm test` 中 source-runtime / dream-skill 相关用例通过；技能目录出现两个 skill。
-  Scope：scripts/lib/source.mjs、scripts/lib/skills.mjs、scripts/lib/dream-skill.mjs、scripts/setup-components.mjs、tests/source-runtime.test.mjs、tests/dream-skill-install.test.mjs、skills/more-faster-better-economical/SKILL.md、AGENTS.md
-  日志：docs/logs/2026-11-launcher-env/v0.0.1-temp-and-skills/
-  未验证：全量 `npm run setup`（面板运行中，setup-components 主动拒绝）；重启前 `pwsh` 仍会被旧进程的 TMP 拒绝。
-  阻塞：无
-
-### L0 插件（surfcore / memory / voice / asr / actmem-recap / mempalace / laputa / evolution / live2d / 皮肤）
-
-- [x] **DV-SC-013 QQ 独立记忆保持按会话隔离** `sev-P1`
-  目标：SurfCore 迁移到独立 memory 插件后，QQ 群记忆只进入对应群，私聊记忆不串到其他群/私聊。
-  状态：done ｜ owner：本会话 ｜ 开始：2026-11-18 01:52 ｜ 完成：2026-11-18 ｜ Scope：plugins/memory/src/card-engine.mjs、plugins/memory/src/service.mjs、plugins/memory/src/internal.mjs、plugins/memory/src/card-prompt.mjs、scripts/lib/surfcore-component-client.mjs、scripts/lib/surfcore-bridge-hooks.mjs、scripts/lib/surfcore-runtime-transform.mjs、tests/
-  下一步：自动化隔离验收已通过；有 QQ 凭据后再跑真实群聊/私聊闭环。
-  验收：两个群和两个私聊之间没有交叉注入；同会话记录可回忆；缺会话 map 时 fail closed；服务离线时不退回全局私人记忆。
-  Scope：scripts/lib/surfcore-runtime-transform.mjs、scripts/lib/surfcore-bridge-hooks.mjs、scripts/lib/surfcore-component-client.mjs、plugins/memory/src/service.mjs、plugins/memory/src/card-engine.mjs
-  日志：docs/logs/2026-11-upstream-components/v0.0.1-source-sync/
-  实测：自动化覆盖群隔离、共享圈、主人私聊规则、agent/session 映射、缺 map fail closed、purpose memory 和离线不回退；根 `npm test` 1425 pass / 0 fail。
-  未验证：真实 QQ 账号闭环；自动化已覆盖隔离规则与 IPC 边界。
-  阻塞：无。
-
-- [ ] **DV-SC-014 SurfCore fork release manifest 与 HEAD 对齐** `sev-P2`
-  目标：让 SurfCore fork 的 `release/install-manifest.json` 与当前提交跟踪文件和 blob 哈希一致。
-  状态：todo ｜ owner：未认领 ｜ 开始：—
-  下一步：在 `vivy-dsh/surfcore` 工作分支刷新 release manifest，提交 metadata follow-up，再验证 audit。
-  验收：`node scripts/release-manifest.mjs --verify-ref HEAD` 输出 `问题 0 个`；release-manifest audit 通过。
-  Scope：plugins/surfcore/release/install-manifest.json、SurfCore fork branch、root gitlink（若提交变更）
-  日志：docs/logs/2026-11-upstream-components/v0.0.1-source-sync/
-  未验证：当前 fork HEAD 的检查报告 27 个问题（清单 753 项 / 跟踪文件 758 项）。
-  阻塞：无；不影响本机源码启动，发布 fork 更新前需处理。
-
-- [ ] **DV-UI-006 「我看到了」面板复审：把「0 张」判据补进调试页** `sev-P2`
-  目标：调试页能用一句话回答「帧在涨，为什么没出图」，并削掉面板轮询上的无谓请求。
-  状态：done（**待重启验收**）｜ owner：本会话 ｜ 开始：2026-11-14 00:25 ｜ 完成：2026-11-14 01:10
-  已做：①`snVerdict()` 五分支结论（没在采集 / 一帧没抓到 / 抓了 N 帧但没留帧=画面没变化 / 留了帧还没封箱 / 已出 N 张），调试页新增 10 项计数（留下的帧、判据切/标/底、重复跳过、分数均值与最高、档位分布、首帧至今、叫醒空手、预留图、溢出）；②动作后不再补两趟 GET；③`document.hidden` 时跳过轮询；④`readLifecycle()` 改按 `limit` 尾部读；⑤`sheets` 取值统一、卡片 tone 补样式、toast 4 秒清、标签补 ARIA、隐私页「停止一切采集」改名「停止采集与陪看」。
-  下一步：`npm run stop && npm start` + 硬刷新，按 `docs/logs/2026-11-see-now/v0.3.2-panel-review/acceptance.md` 走 1–7 步，重点看第 2 步那句结论与第 4 步「张」是否从 0 变 1。
-  验收：静止画面给出「画面没变化」的解释而不是光秃秃的 0 张；变化画面上「留下的帧」>0 且「张」≥1；停止后 toast 约 4 秒自行消失。
-  Scope：plugins/dsh-see-now/client.js、plugins/dsh-see-now/src/lifecycle-store.mjs、plugins/dsh-see-now/test/{client-wiring,lifecycle-store}.test.mjs、patches/see-now-vivy-core.patch、docs/logs/2026-11-see-now/v0.3.2-panel-review/
-  日志：docs/logs/2026-11-see-now/v0.3.2-panel-review/
-  未验证：端内观感（运行中的宿主仍是旧 bundle）、真实变化画面下 `0 张` 的归因、轮询削峰的前后实测、根仓既有 Windows 失败（DV-TEST-001）
-  阻塞：无（需用户重启宿主）
-
-- [ ] **DV-UP-002 SurfCore 向量记忆管线移植进 MemPalace（P0-1..P0-3 + 云向量引擎，done 待验收）** `sev-P2`
-  目标：按用户 2026-11-13 定调，只移植「管线」不搬「引擎」——分空间索引、四段打分召回注入、敏感闸门、fail-closed 校验；云端 embedding 走 `capability-hub` 的 `embedding` 插槽。
-  状态：done（**待重启验收**；云端 live 待 key） ｜ owner：p0-spaces-cloud-20261113 ｜ 开始：2026-11-13 03:50 ｜ 完成：2026-11-13 04:25
-  本轮交付：多向量空间（`embedding_spaces`/`memory_spaces` + 每空间一张 `vec0`）、旧库原地收养并写迁移备份、宽度不符不写向量、云端适配器（批量/超时/一次重试/5 分钟熔断/`dimensions` 降级）、四信号召回注入 + 敏感闸门、`/spaces` 与 `/embedding/*` 四个接口、面板「向量空间」卡与探测按钮、`scripts/spaces-check.mjs` 与 `scripts/embedding-probe.mjs`。设计与运维见 `docs/mempalace-multi-space-embedding.md`。
-  已核：8 个测试文件 84 通过 / 1 跳过（Windows 符号链接 EPERM）/ 0 失败；线上库已实际迁移（7/7 行入 `memory_spaces`，备份 `memories-2026-11-12T20-07-35-838Z.db` 已落盘）；真实库副本 dry-run 切到 512 维云空间后旧数据完整。
-  下一步：`npm run stop && npm start` → 硬刷新 → 按 `docs/logs/2026-11-surfcore-upstream/v0.4.0-p0-spaces-recall-cloud/acceptance.md` 走 A/B/D（C 等 key）。
-  验收：384 与 512 两空间同库共存 ✓；配错空间显式报错且不写库 ✓；含旧事的问法能召回 ≤4 条且敏感记录不出现 ✓（离线用例）；测试无新增失败 ✓；云端 probe 一次实打实 ✗（等 key）。
-  Scope：plugins/dsh-mempalace/**、tests/mempalace*.test.mjs、scripts/spaces-check.mjs、scripts/embedding-probe.mjs、docs/**
-  日志：docs/logs/2026-11-surfcore-upstream/v0.4.0-p0-spaces-recall-cloud/
-  未验证：云模型是否接受 `dimensions` 与真实维度（等 key）；`qwen3.7-text-embedding` 维度；面板像素（沙箱无浏览器）；`sensitive` 存量行未回填；千行级重建耗时。
-- [ ] **DV-UP-003 云端向量 live 验收（等 key）** `sev-P2`
-  目标：用户提供 key 后跑一次真实 embedding，确认维度/延迟/端点与面板自检闭环。
-  状态：waiting-user ｜ owner：p0-spaces-cloud-20261113 ｜ 开始：2026-11-13 03:50 ｜ Scope：plugins/dsh-mempalace/src/store/cloud_embedding.mjs、scripts/embedding-probe.mjs
-  下一步：世界网关「向量化」插槽启用并填真实 baseURL + `DASHSCOPE_API_KEY` → 面板「设置 → 模型与网络 → 探测向量接口」，或 `node scripts/embedding-probe.mjs --dim 512 --json` → 把实测维度写回 DV-UP-002 的 verification.md 第 13 行，并把 `cloudEmbeddingDim` 对齐后点「重建缺失向量」。
-  阻塞：无（等用户提供 key）
-
-- [ ] **DV-UI-004 SurfCore 面板铺满 + 四段固定骨架** `sev-P2`
-  目标：SurfCore 面板整块铺满面板区（不再套居中卡片），内部固定「头部 / 标签栏 / 内容 / 底部操作」四段；只有内容区滚动，页脚不再浮在内容上，面板外不再有第二条滚动条。
-  状态：doing（生成器已改、bundle 已重建；新页面已量到铺满 + 单滚动区）｜ owner：本会话 ｜ 开始：2026-11-13 05:20 ｜ 完成：2026-11-13 05:42
-  下一步：用户在真实窗口硬刷新复核观感；要再调宽度/留白只动 `panelShellCss` 一处。
-  验收：`.surfcore-panel` 的 `scrollHeight === clientHeight`；`.qbw-app` 宽度等于面板宽度且无外边框；`.qbw-foot` 计算值 `position:static`；1440 宽下面板 1160×900，1024 宽 744×768。
-  Scope：scripts/lib/surfcore-panel.mjs、docs/architecture.md、docs/logs/2026-11-surfcore-panel/v0.0.1-full-bleed-shell/
-  日志：docs/logs/2026-11-surfcore-panel/v0.0.1-full-bleed-shell/
-  未验证：深色主题与大字号观感；非 split（设置页 section）模式不走这条外壳
-  阻塞：无
-
-- [ ] **DV-UI-003 设置「人格与语气」内加可编辑的语气块** `sev-P2`
-  目标：更多 → 设置里的人格页改名「人格与语气」，页内加一个可看可改的「语气」块；保存写回 Superagent 提示词，重启不丢，留空即去掉语气小节。
-  状态：done（**待重启验收**）｜ owner：本会话 ｜ 开始：2026-11-12 01:30 ｜ 完成：2026-11-12 02:35
-  下一步：`npm run stop && npm start` → 硬刷新 → 按 `docs/logs/2026-11-persona-tone/v0.1.0-tone-editor/acceptance.md` 走 A–F。
-  验收：设置导航显示「人格与语气」；页内出现「语气」卡片；保存后 Superagent 的 Prompts 全文与历史版本变化；重启后语气保持；恢复默认、留空与 409 冲突提示可用。
-  Scope：plugins/dsh-vivy-tone/**、plugins/dsh-laputa/src/client.js、plugins/dsh-laputa/README.md、docs/architecture.md、tests/vivy-tone.test.mjs、tests/vivy-tone-client.test.mjs、tests/laputa-panel.test.mjs
-  日志：docs/logs/2026-11-persona-tone/v0.1.0-tone-editor/
-  未验证：端内交互（运行中实例仍是旧代码，本会话由它托管）；真实 Superagent 写入（单测用假 fetch）；浏览器像素（沙箱不能跑 Playwright）
-  阻塞：无
-
-- [ ] **DV-UI-023 上游 panelEntry 包装导致侧边栏分组整块消失** `sev-P1`
-  目标：DSH 升到 `0.2.2-rc.3` 后，`VIVY心核` / `VIVY工具` 分组头重新出现，行识别不再绑死在「裸 button 行」这一种结构上。
-  状态：done（**待重启验收**）｜ owner：本会话 ｜ 开始：2026-11-18 05:05 ｜ 完成：2026-11-18 05:40
-  下一步：`npm run stop && npm start` → 硬刷新 → 按 `docs/logs/2026-11-sidebar-groups/v0.0.3-panel-entry-drift/acceptance.md` 走 1–6。
-  验收：两个分组头回来且与面板行同高同缩进；成员缩进一级；独立折叠与跨刷新记忆不变；窄栏两头隐藏、成员保留；取消固定最后一个工具面板时空组自撤。
-  Scope：plugins/dsh-vivy-studio/sidebar-core.js、theme.css、verify-skin.mjs、README.md、tests/vivy-sidebar-core.test.mjs、tests/vivy-skin-css.test.mjs
-  日志：docs/logs/2026-11-sidebar-groups/v0.0.3-panel-entry-drift/
-  实测：插件测试 9/9 与 10/10；jsdom 用真实脚本复现故障（旧脚本对新结构选到 0 行）并与修改后对照；14 项行为回归（两头定位、独立折叠、持久化、observer 不自激、空组自撤）；Chrome 真实布局几何 headHeight=rowHeight=32、headInset=residentInset=12、memberInset=22、headRight=rowRight。
-  未验证：端内真实像素（运行实例缓存旧脚本，本会话由它托管，未重启）；`verify-skin.mjs` 全量未跑（Playwright chromium 未安装，`channel: chrome` 被沙箱拒在 Crashpad/ProcessSingleton socket）；全量 `npm test` 需 spawn 子进程，被沙箱拒绝。
-  阻塞：无
-
-- [ ] **DV-UI-002 `VIVY工具` 分组标记换成扳手** `sev-P3`
-  目标：侧边栏 `VIVY工具` 头左侧的图标由三条滑轨换成一个开口扳手，尺寸 / 间距 / 收起行为不变。
-  状态：done（**待重启验收**）｜ owner：本会话 ｜ 开始：2026-11-12 01:26 ｜ 完成：2026-11-12 01:5x
-  下一步：`npm run stop && npm start` → 硬刷新 → 按 `docs/logs/2026-11-sidebar-groups/v0.0.2-tools-wrench/acceptance.md` 走 1–3 步。
-  验收：`VIVY工具` 头左侧是开口扳手（斜柄 + 右上开口），线宽与心形 / chevron 一致；`VIVY心核` 仍是心形；分组开合与窄栏行为不变。
-  Scope：plugins/dsh-vivy-studio/sidebar-core.js、plugins/dsh-vivy-studio/README.md
-  日志：docs/logs/2026-11-sidebar-groups/v0.0.2-tools-wrench/
-  未验证：运行中实例仍缓存旧 `sidebar-core.js`（本会话由该实例托管，重启会终止当前回合）；端内像素未看；`verify-skin.mjs` 活体检查未跑（浏览器在本沙箱 spawn EPERM）
-  阻塞：无
-
-- [ ] **DV-UI-001 上下文洞察移入新分区 VIVY工具** `sev-P2`
-  目标：侧边栏从单组变成两组——`VIVY心核` 保留产品面板，新增 `VIVY工具` 收纳工具面板，`上下文洞察` 从 `心核` 移入 `工具`；两组各自折叠、各自记忆。
-  状态：done（**待重启验收**）｜ owner：本会话 ｜ 开始：2026-11-11 08:27 ｜ 完成：2026-11-11 08:44
-  下一步：`npm run stop && npm start` → 硬刷新 → 按 `docs/logs/2026-11-sidebar-groups/v0.0.1-vivy-tools/acceptance.md` 走端内 1–7 步。
-  验收：侧边栏出现两个分区标题（`心核` 上、`工具` 下，夹在 `自动化任务` 与 `更多` 之间）；`上下文洞察` 只在 `工具` 下；收起一个不影响另一个；两组的开合状态跨刷新各自保留。
-  Scope：plugins/dsh-vivy-studio/sidebar-core.js、theme.css、README.md、verify-skin.mjs、tests/vivy-sidebar-core.test.mjs、tests/vivy-skin-css.test.mjs
-  日志：docs/logs/2026-11-sidebar-groups/v0.0.1-vivy-tools/
-  未验证：运行中实例仍是旧脚本（本会话由该实例托管），端内两个分区未看到；`verify-skin.mjs` 101 项未跑（Playwright 在本沙箱 spawn EPERM）；全量 `npm test` 未跑（`node --test` 子进程被沙箱拒绝）
-  阻塞：无
-
-- [ ] **DV-MEM-001 记忆卡投递改到 runtime context** `sev-P2`
-  目标：ActMem 记忆卡从 system section（`actmem:card`，order 3）迁到 runtime context，普通会话、worker、router 主 Session 都能收到；工具型子 agent 仍排除；默认仍关闭。
-  状态：done（待重启验收）｜ owner：7cd4042aa6b7 ｜ 开始：2026-11-10 16:10 ｜ Scope：plugins/memory/src/card-prompt.mjs、plugins/memory/src/service.mjs、plugins/memory/README.md、tests/memory-card-prompt.test.mjs
-  下一步：重启后按 `docs/logs/2026-11-memory-card-context/v0.1.0-runtime-context/acceptance.md` 验普通会话 / router / subagent / 关开关四个面。
-  验收：普通会话与 router 的 runtime-context 快照含 `【记忆卡`；subagent 没有；开关关闭后下一步快照无卡；system prompt 里不再有 `actmem:card` section。
-  日志：docs/logs/2026-11-memory-card-context/v0.1.0-runtime-context/
-  未验证：运行中实例仍是旧代码（本会话由该实例托管，重启会终止当前回合）；四步活体验收待重启。
-  阻塞：无
-
-- [ ] **DV-MEM-002 MemPalace 入档条件改为「已退色 / 被淘汰」** `sev-P2`
-  目标：ActMem → MemPalace 不再镜像全量归档，只有退到 `fuzzy`/`trace` 或被遗忘/压缩/容量挤掉的记忆才写入退役账本并投递；全量归档仍保留每一条。
-  状态：done（待重启验收）｜ owner：7cd4042aa6b7 ｜ 开始：2026-11-10 16:40 ｜ Scope：plugins/memory/src/card-engine.mjs、plugins/memory/src/archive-out.mjs、plugins/memory/src/service.mjs、plugins/memory/README.md、tests/memory-retired-archive.test.mjs、tests/memory-archive-outbox.test.mjs
-  下一步：重启后按 `docs/logs/2026-11-memory-retired-archive/v0.1.0-retired-condition/acceptance.md` 验「清晰不入档 / 退色入档 / 只入一次 / 淘汰入档」。
-  验收：新加且清晰的记忆不进 `memory-card-retired.jsonl` 且宫殿搜不到；退色或被淘汰后入档一次，`retiredReason` ∈ faded|forgotten|compacted|evicted。
-  日志：docs/logs/2026-11-memory-retired-archive/v0.1.0-retired-condition/
-  未验证：运行中实例仍是旧代码（本会话由该实例托管）；活体验收待重启；旧的 7 条历史投递仍是旧条件写入，未清理。
-  阻塞：无
-
-### L0 第三方插件（third-party/，源码级 + 版本锚定）
-
-- [ ] **DV-3P-001 第三方插件源码目录 + 首个插件 dsh-context** `sev-P2`
-  目标：在根仓库建立 `third-party/` 作为第三方社区插件的源码级目录（submodule，逐个锚定到兼容 `0.2.1-rc.5` 的 tag），本轮只接 `bowenliang123/dsh-context`。
-  状态：done（**已注册，待重启验收**）｜ owner：本会话 ｜ 开始：2026-11-11 07:30 ｜ 完成：2026-11-11 07:42 ｜ 注册：2026-11-11 08:02
-  下一步：`npm run stop && npm start` → 硬刷新 `http://127.0.0.1:3082` → 看「设置」是否出现 Context 分区、`/context` 是否可用，按 `docs/logs/2026-11-third-party/v0.0.1-dsh-context/acceptance.md` 走 1–7 步。
-  验收：`third-party/dsh-context` 指向 tag `v0.83.1` 且 `lib/index.js` + `lib/client.js` 存在；`node --test tests/third-party-setup.test.mjs` 通过；`--check` 退出 0；重启后「设置」出现 Context 面板且 `/context` 命令可用。
-  Scope：third-party/dsh-context（新 submodule）、third-party/pins.json（新）、scripts/lib/third-party.mjs（新）、scripts/setup-third-party.mjs（新）、tests/third-party-setup.test.mjs（新）、package.json、.gitmodules
-  日志：docs/logs/2026-11-third-party/v0.0.1-dsh-context/
-  未验证：重启后的端内面板与 `/context`；`dsh.client.inject` 六个客户端依赖在运行时是否齐全；注册时 pnpm 把 `dsh-capability-hub` 副本挪进 `node_modules/.ignored/`（原链接仍在，见 DV-DOC-008）；全量 `npm test` 1122 pass / 289 fail 属既有失败，未逐条与基线对照
-  阻塞：无
-
-### L0 上游跟随（DSH / Superagent 升级与补丁）
-
-- [ ] **DV-EV-016 Dream 候选 staging 授权错配（漏传 requestId / baseline 走 GET）** `sev-P1`
-  目标：同一 Ticket 拥有多个 Dream Input 时，skill/persona 候选 staging 与 baseline 都绑定本轮请求，不再解析到旧请求或旧路由。
-  状态：doing（代码与测试已改，**未跑测试**，待 build + 重启）｜ owner：本会话 ｜ 开始：2026-11-11 06:14
-  下一步：`pnpm -C plugins/dsh-continual-harness build` → `npm test` → `npm run stop && npm start` → 手动 refine 一次，plan 应返回 `planned`、execute 返回 `completed`（候选 `pending_review`）。
-  验收：refine 的 plan 不再报 `Exact skill entry absent from frozen Dream plan`；baseline 返回 persona revision/draftDigest 与技能列表，而不是 `Unknown Laputa owner operation`；`node --test tests/dream-evolution.test.mjs`、`tests/dream-tool.test.mjs` 与 laputa `vitest run` 通过。
-  Scope：plugins/dsh-evolution/src/{dream.mjs,dream-tool.mjs}、plugins/dsh-continual-harness/src/{skill-owner.ts,skill-owner-runtime.ts}、plugins/dsh-laputa/{internal.mjs,tests/internal.spec.ts}、plugins/dsh-evolution/tests/{dream.test.mjs,dream-tool.test.mjs}、docs/dream-executor.md
-  日志：docs/logs/2026-11-dream-staging/v0.1.0-owner-request-binding/
-  未验证：pwsh 仍被工作区 TMP 拒绝（DV-OPS-001 待重启），本轮一条测试都没跑；失败的那次 run（ticket `c0674ee…`）仍为 blocked，未清理。
-  阻塞：无（重启由用户执行；本会话由运行中实例托管）
-
-- [ ] **DV-EV-015 Dream 执行器模式：无 shell、只提交候选** `sev-P1`
-  目标：AutoDream/refine 的 worker 只能用 `dream_refine` 读冻结材料并提交计划，工具集里没有任何能写工作区或执行命令的工具。
-  状态：doing（待重启验收）｜ owner：75422f6e1b54 ｜ 开始：2026-11-10 10:57 ｜ Scope：patches/superagent-dream.patch、plugins/dsh-evolution/src/{dream-tool.mjs,index.mjs,dream.mjs}、skills/diva-dream/SKILL.md
-  下一步：`npm run stop && npm start` 后手动触发一次 refine，确认 Dream 会话只剩 `skill`/`dream_refine`，按 `docs/logs/2026-11-dream-executor/v0.1.0-dream-mode/acceptance.md` 验收。
-  验收：Dream 会话发起 `pwsh`/`write` 被工具列表拒绝；`dream_refine claim/evidence/plan/execute` 全链路跑通；非 Dream 会话调用该工具被拒。
-  日志：docs/logs/2026-11-dream-executor/v0.1.0-dream-mode/
-  未验证：运行中实例仍是旧 Executor（补丁只在新进程生效）；`dream_refine` 在真实 worker 会话中的可见性、以及 `evidence` 分页对 4.4 MB 材料的内存/上下文表现，均需重启后实测。
-  阻塞：无（需要停面板重启，而本会话由运行中的实例托管）
-
-- [x] **DV-EV-017 审批链路审计：批准与发布不同步，审批产出未进入进化记录** `sev-P1`
-  目标：技能与人格两侧，「批准」与「发布」收敛成一个可核对的结果；审批产出要么真正写进 Evolution 记录，要么明确降级。
-  状态：done ｜ owner：本会话 ｜ 开始：2026-11-11 15:18 ｜ 完成：2026-11-11 16:15
-  已做：①技能侧新增 `decideAndPublish()`：锁内先提交发布（CAS + 不可变版本 + owner-state 原子替换），成功后才写决定回执；发布失败不落决定，候选留在待审；回执丢失时从 publication 反推，重放不重复发布。`/pending` 增返 `decided`、渲染后的 `bundle/baselineBundle`、ticket/subject/证据引用；新增 `POST /rollback`（生成回滚候选，仍需批准）。②人格侧批准后按「草稿仍等于提案基线」把候选内容同步回草稿（有人工编辑则保留并返回 `draftSynced:false`），`publish()` 拒绝发布等于旧版本的草稿（`persona_draft_stale`）。③审批页增加逐行 diff、附件全文、来源工单/证据、「已处置」与重试、回滚按钮；删除无效的「全局变更需人工确认」开关；记录页空态注明无运行时生产者。④Evolution 记录库本轮**不接线**（`owner-candidates.ts` 注释为未接线），理由见日志。
-  下一步：无（A–D、F、G 已活体通过，明细见日志 `verification.md`「活体验收」）。
-  验收：模拟 baseline 冲突后该候选仍在待审且可在「已处置」看到；人格批准后不再出现「有未发布修改」；旧草稿发布被拒；回滚入口可用；设置页不再有全局确认开关。
-  Scope：plugins/dsh-continual-harness/src/{skill-owner.ts,panel.ts}、plugins/dsh-laputa/src/{candidates.ts,revision.ts,http.ts,domain.ts,client.js}、plugins/dsh-evolution/src/{config.mjs,client.js}、三仓 README 与 docs/{autodream.md,skill-owner.md}
-  日志：docs/logs/2026-11-approval-fix/v0.4.0/
-  实测：harness `skill-owner+panel` 23 pass；laputa `candidates+revision+http` 77 pass；`tests/evolution-dream-client.test.mjs` 9 pass；`tests/evolution.test.mjs` 等 38/39（1 项为 DV-EV-016 遗留的 `dream-tool` 挂载失败）；probe 证明失败发布后 `staleStillPending:true`、`publicationCount:1`。
-  活体验收（16:03 重启后，`.artifacts/audit/acceptance-live.ps1`）：拒绝无发布；批准=1 条发布；v1 后暂存的两个候选基线均为 v1，其中 `stale-b` 返回 422「Skill baseline conflict」且仍在待批、未写决定；`/rollback` 只生成候选，批准后回到旧内容 v3；`/pending` 返回 `{pending,decided,live}`；重放 `/decide` 不重复发布；夹具已清理进 `.trash-acceptance-*`。
-  未验证：浏览器点击流未执行（渲染由 9 项客户端测试覆盖）；人格 E 步因活体人格未初始化记 N/A；4 MiB 截断分支仅代码审阅；harness 全量套件 7 项既有失败（logfile 0600、plugin.spec DSH_HOME 断言）与本次无关。
-  阻塞：无
-
-### L0 文档与架构
-
-- [ ] **DV-DOC-008 世界网关：分区空白已定位并修复，补真实模型清单** `sev-P1`
-  目标：DSH 设置页「世界网关」分区 + 五个能力插槽（asr / tts / decision / embedding / omni）+ 实时语音纯 UI 占位；只接线不接能力。**不管 chat/vision，不做能力验证**。
-  状态：done（**已修复，待重启看端内**）｜ owner：本会话 ｜ 开始：2026-11-11 08:40 ｜ 完成：2026-11-11 09:05
-  根因（已复现）：`client.js` 把凭据名作为 React 保留 prop `ref` 传给 `CredentialRow`，React 18 抛 `Function components cannot have string refs`，被 `SlotErrorBoundary` 吞成 `<div data-slot-error="settings.section"/>` → 分区整块空白。
-  已做：①`ref`→`authRef`（4 处）；②新增 `src/catalog.mjs` + `GET /api/catalog`，decision/omni 取宿主 `llm` 真实模型，asr/tts/embedding 如实返回原因；③模型字段加"从 N 个候选填入"取词器；④新增 14 项测试（含 jsdom 真实客户端渲染回归）。
-  下一步：`npm run restart` → 硬刷新 → 按 `docs/logs/2026-11-world-gateway/v0.1.1-render-fix/acceptance.md` 走 7 步，重点看第 1 步（有 5 张卡、无 `[data-slot-error]`）与第 7 步（`/api/catalog` 返回 `ok:true`）。
-  验收：分区渲染出 5 张卡且页面无 `[data-slot-error]`；`/api/catalog` 返回真实候选；保存/凭据/resolve/重启持久化四项端到端通过。
-  Scope：plugins/capability-hub/（src/client.js、src/catalog.mjs 新、src/http.mjs、src/index.mjs、tests/）；docs/logs/2026-11-world-gateway/v0.1.1-render-fix/
-  日志：docs/logs/2026-11-world-gateway/v0.1.1-render-fix/
-  实测：`node --test "plugins/capability-hub/tests/*.test.mjs"` → 21 pass / 0 fail；活体 HTTP 9 项全过（启用/resolve/落盘/凭据写清/无明文密钥/关闭/非法 kind 400/invoke 404/恢复基线）
-  未验证：`/api/catalog` 活体响应（新路由要重启才挂上，接线由测试覆盖）；浏览器点击流（需用户走 7 步）；候选下拉是否有内容取决于 profile 里有没有同名 provider
-  阻塞：无
-
-- [x] **DV-DOC-009 世界网关：默认预制候选 + 端点核对脚本** `sev-P3`
-  目标：让 asr / tts / embedding 也有真实候选（DSH 没有这些注册表），默认值只定义一处，并留一个可重复跑的端点核对脚本。
-  状态：done ｜ owner：本会话 ｜ 开始：2026-11-11 14:38 ｜ 完成：2026-11-11 15:05
-  已做：①新增 `src/candidates.mjs`（PRESET / DEFAULT_MODEL / LIST_BASE / 展示名）；②五个能力的默认模型改从 `DEFAULT_MODEL` 取，顺带把无效的 `qwen-omni` 改成 `qwen-omni-turbo`；③`catalog.mjs` 先铺预制、再追加宿主 provider、按 id 去重并标 `source`；④新增 `scripts/explore-endpoints.mjs`（`--json` / `--check`）；⑤测试 26 条全过。
-  下一步：重启后按 `docs/logs/2026-11-world-gateway/v0.1.2-preset-candidates/acceptance.md` 走 6 步；配上任一 key 后跑一次 `node plugins/capability-hub/scripts/explore-endpoints.mjs --check` 校正候选表。
-  验收：`/api/catalog` 的 `models.asr.dashscope` 非空；面板下拉有内容；换接入点候选随之变化；手填仍可保存。
-  Scope：plugins/capability-hub/{src/candidates.mjs,scripts/explore-endpoints.mjs,src/capabilities.mjs,src/catalog.mjs,tests/}、README、docs/research/capability-hub-slots.md §10
-  日志：docs/logs/2026-11-world-gateway/v0.1.2-preset-candidates/
-  实测：5 个测试文件 26 pass / 0 fail；探索脚本在本机（无 key）跑通，如实报 3×401 + Token Plan 无接口
-  未验证：预制 id 未用真 key 核对（本机 `.credentials.yaml` 只有 `OPENDESIGN_API_KEY`）；浏览器下拉未实测；百炼兼容模式列表是否含原生 asr/tts 模型未知
-  阻塞：无（需重启才能在端内看到）
-
-- [ ] **DV-DOC-003 MemPalace × Obsidian 开源生态调查** `sev-P3`
-  目标：查清「把 MemPalace 原生接进 Obsidian」的 GitHub 项目是哪一个/哪一类，并给出我们的接入路线。
-  状态：done（报告已交付，待选路线）｜ owner：98d23d997447 ｜ 开始：2026-11-10 23:53
-  下一步：用户在 A 插件直连 / B markdown 导出 / C vault 真源 中拍板；选 A 则先开「只读 token 通道」实施条目。
-  验收：`docs/research/mempalace-obsidian-integration.md` §2.3 能对上记忆中的项目；§7.2 三条路线有明确选择。
-  Scope：docs/research/mempalace-obsidian-integration.md（**纯文档，未改代码**）
-  日志：docs/logs/2026-11-mempalace-obsidian/v0.0.1-survey/
-  未验证：Obsidian `requestUrl`/CORS、Graph View 注入、上游 `mempalace serve`、两个项目的许可证
-  阻塞：无（等用户决策，非阻塞）
-
-- [x] **DV-DOC-004 mnemos 源码级深挖（v0.0.2）** `sev-P3`
-  目标：把候选 `mnemos-dev/mnemos` 从「读 README」升级为「读源码」，判断值不值得借鉴。
-  状态：done ｜ owner：98d23d997447 ｜ 开始：2026-11-11 00:08
-  下一步：无（结论已交付）；若用户要「移植成本」而非「值不值得抄」，另开条目。
-  验收：`docs/research/mnemos-deep-dive.md` §0 五条结论 + §8 硬伤表 + §9 借鉴清单可读。
-  Scope：docs/research/mnemos-deep-dive.md（新建，**纯文档**）；mempalace-obsidian-integration.md §5（两处修正）
-  日志：docs/logs/2026-11-mempalace-obsidian/v0.0.2-deep-dive/
-  未验证：作者自述 556 pass（未跑 pytest）、Windows hook 真机行为、索引陈旧体感
-  阻塞：无
-  备注：修正上一轮两处说法——①v1.0 已删 watcher，索引靠手动 `reindex`；②R@5 0.90 是旧范式数据，新范式基准仍 `⏸`。
-
-- [ ] **DV-DOC-005 Obsidian 笔记 ↔ MemPalace 双向可行性** `sev-P2`
-  目标：评估「笔记建索引进 mempalace + agent 读写笔记 + 特殊 wing 隔离」三件事能不能做、卡在哪、代价多少。
-  状态：waiting-user（方案已定稿 §11–§12，待拍五件事或直接开 M0）｜ owner：98d23d997447 ｜ 开始：2026-11-11 00:22
-  下一步：默认「枢纽投影 + 300s 定时扫描 + 本地多语嵌入（预留 EmbeddingProvider 接缝）+ 先只读」被接受即可开 M0（notes 表 + 扫描 + 三个工具，2.5–3 人日）。
-  验收：`docs/research/obsidian-mempalace-feasibility.md` §2 卡点有证据、§11 三步检索链路与自动索引链路可执行、§12 嵌入方案取舍有依据。
-  Scope：docs/research/obsidian-mempalace-feasibility.md（新建，**纯文档**）
-  日志：docs/logs/2026-11-obsidian-mempalace/v0.0.1-feasibility/
-  未验证：中文多语嵌入与外部 API 嵌入的检索质量、FTS5 trigram 体积/延迟、Obsidian 外部写入冲突提示、面板页签成本
-  阻塞：无（等用户决策，非阻塞）
-  备注：决策已记录——**C 禁用**（笔记是 mempalace 专属能力）；存储用 A（独立 notes 域），可见性用 D-lite（只投影枢纽笔记）；检索走「搜记忆 → 命中带 path/heading/行号 → obsidian_read 读原文」三步；自动索引走「启动对账 + 300s 定时增量 + 写入即更新」，不做 fs.watch；嵌入先本地多语（L1），外部 API（L2/L3）留接缝不默认启用。
-
-- [ ] **DV-DOC-006 外置全模态 provider 可行性（百炼 / 硅基流动）** `sev-P2`
-  目标：回答「接外置 provider 做 ASR/TTS/媒体理解/JEV 能不能做、接在哪、代价多少」，并给出顺序。
-  状态：waiting-user（报告已交付，待 D1–D5 决策）｜ owner：未认领 ｜ 开始：2026-11-11 05:40
-  下一步：用户回答报告 §8 的 D1–D5；默认 A（配置级 chat 路由，0.5d）→ B（ASR 云端引擎，1–2d）→ D → C → E。
-  验收：`docs/research/omni-modal-external-providers.md` §0 五条结论有证据、§3 每条路径有落点与工作量、§7 未验证项可补。
-  Scope：docs/research/omni-modal-external-providers.md（新建，**纯文档**）
-  日志：docs/logs/2026-11-omni-providers/v0.0.1-feasibility/
-  未验证：qwen3-asr-flash 的 OpenAI 兼容路径、omni 音视频单价、硅基流动语音价格与 systemone 质量、TTS 返回格式
-  阻塞：无（等用户决策，非阻塞）
-
-
-<!-- 以下条目来自 diva/main：与本地 main 合并时补入，描述的是已落地或等待重启的工作 -->
-
-- [ ] **DV-CON-003 技能与连接器：技能页接真实管理 + MCP 全量移植参考插件 + 系统级技能开关** `sev-P1`
-  目标：主人 2026-11-27 10:47「技能与连接器版块，技能方面需要具备有真实管理的能力……把插件的代码移植到我们现有的技能与连接器版块」；11:11 追加「MCP 现在目前还是占位符。请替代为真实，如果没有接则不显示。SKILL 要加一个显示系统级 skill 的按钮」；11:45「MCP没见？但是选择栏必须要有啊」；11:5x「MCP你也不能这么写。你还是全量移植别人插件里面的实现吧，别瞎猜瞎做了」→ owner 在选项里选「原样搬运它的 MCP 引擎」。定为：技能 = 读宿主 `ctx.get('skills').snapshot()`，启停写回 `SKILL.md` 的 `disable-model-invocation` / `user-invocable`（宿主 watcher 生效），编辑/新建/删除/复制只动 `$DSH_HOME/skills`（删除进回收站可回滚）；MCP = 把 `dsh-plugin-tool-management@0.23.0` 的 MCP 引擎（MIT）逐字节搬进 `plugins/dsh-connectors/mcp/engine/`，补宿主接线与本仓页面，服务器条目直接写 `cordis.patch.yml`；技能页默认只列我的技能，按钮展开只读系统级技能。
-  状态: waiting-user（代码与测试全绿，**等 owner 重启宿主**；重启会打断当前会话，我不自己动）｜ owner: lead ｜ 开始: 2026-11-27 10:52 ｜ Scope: plugins/dsh-connectors/{skills.js,mcp.js,http-util.js,index.js,client.js,README.md,package.json}、plugins/dsh-connectors/mcp/**（engine + host.js + LICENSE）、tests/{connectors-skills,connectors-mcp,connectors-client}.test.mjs、TODOLIST.md、docs/logs/2026-11-connectors/v0.4.0-skills-live-management/
-  进度：技能侧宿主 API（list/read/write/toggle/create/delete→回收站/copy）+ `GET|PUT|POST /dsh-connectors/api/skills` 已接，客户端技能页改为真数据（两个开关、编辑、两步删除、只读项「复制为我的技能」、新建弹窗）；「显示系统级技能（n）」按钮默认收起非 `$DSH_HOME/skills` 的技能。MCP 侧**推翻前稿的手写只读归组**：`mcp/engine/**` 与上游 v0.23.0 逐字节相同，`mcp/host.js` 补 `ensurePaths/readPatch/writePatch/readJsonFile(Strict)/writeJsonFile/withWriteLock(AsyncLocalStorage 可重入)/message/wait/tools` + 补丁备份 + 启动对账；`mcp.js` 改为单路由 `POST {op,args}` → `mcpm-*`；`index.js` 加 `tools.guard` 执行拦截与 agent 作用域可见性；客户端 MCP 页重写为移植版（页头统计、搜索/层级筛选、分组折叠行、状态点、新增/编辑/详情/重启/删除/导入/导出/整理补丁/全部启用、详情逐工具开关、「上次运行时」标记、停用表损坏横幅 + 重置）。**MCP 标签常驻**（主人 11:45 明确要求）。
-  验证：`connectors-skills` 11/11、`connectors-mcp` 6/6、`connectors-client` 5/5（`node --check` 七个文件通过）；引擎用例覆盖「增→列→启停→逐工具→删」真补丁往返、全新安装不是停用表损坏、备份命名能被重启收尾正则认出、被打断的重启能按备份恢复、`tools.guard` 真拒停用工具；旁路 `google-*`/`gmail-*`/`vivy-sidebar-core`/`component-boundaries`/`contracts`/`ownership-boundaries` 全过。未验证：重启后真机路由与页面行为、真实 MCP 服务器、`tools.restrict` 在真宿主里的可见性效果（见 acceptance.md）。
-  下一步：宿主已重启（`$DSH_HOME/connectors/mcp/` 已由新 `host.js` 建出，405 消失、MCP 页出真内容）→ 按 `acceptance.md` B 组走一遍「新增 → 写补丁 + 备份 → 启停 → 详情逐工具开关 → 删掉」，A 组走技能开关/编辑/新建/两步删除/复制，C 组看概览（状态胶囊完整、六格等高、按钮对齐、数字与徽标一致），D 组看 PENS 占位页（CENTER 未连接、套件 3 个 / 能力 5 项、无开关无底栏）。**13:1x 撤掉技能页底部栏；13:2x 整理概览页；13:4x 按 owner 口述把 PENS 改成占位版**（`PENS-CENTER` 连接状态 + 套件 bundle / 能力 ability 两块，能力派生 `PENS_ITEMS` 喂概览计数；不连 CENTER、不写任何东西），F5 即见。**坑（13:05 实测，下次重启还会遇到）**：启动器 `status` 曾显示 `pids: []` / `manually_stopped: true`，`npm run stop` 抓不到在跑的进程、`npm start` 会撞端口 —— 兜底是先 `Get-NetTCPConnection -LocalPort 3082 | Select-Object OwningProcess` 拿 pid、`Stop-Process -Id <pid> -Force` 再 `npm start`；这个 pid 丢失问题本身还没修，属启动器缺陷。
-  日志：docs/logs/2026-11-connectors/v0.4.0-skills-live-management/
-
-- [ ] **DV-ASSIST-016 任务安排加「删除」（与「取消」并存）** `sev-P1`
-  目标：主人 2026-11-27 10:5x「删除必须要有。而且你的测试数据也要去掉。不能留测试数据。所以可以做成取消和删除两个按钮。」——现状：`cancelled` 行按冻结矩阵不渲染任何动作，取消掉的记录永远躺在列表里，只能改数据文件清。
-  状态：waiting-user（代码与测试全绿，**等 owner 重启宿主**；重启会打断当前会话，我不自己动）｜ owner: lead ｜ 开始: 2026-11-27 10:50 ｜ Scope: plugins/dsh-assistant/{index.js,scheduler/scheduler.js,README.md}、plugins/dsh-daily/client.js、tests/{assistant-contract,assistant-scheduler,daily-client}.test.mjs、TODOLIST.md、docs/logs/2026-11-daily/v0.13.1-schedule-remove/
-  进度：宿主 `scheduler.remove({id, expectedVersion?})` 已加——先卸底层 DSH 任务再摘记录；已经不在回 `{ok:true, deleted:false}`（幂等），版本不符回 `version_conflict` 且一条不动，**底层卸不掉就不删记录**（否则留一条谁也管不到的定时任务）。路由 `POST /dsh-assistant/api/schedules {action:'remove'}` 已接；降级门面同步加 `remove`。客户端矩阵：`scheduled`/`paused` 带删除，**`cancelled`/`succeeded`/`missed`/`unknown` 只剩删除**（原先返回 `[]` 就是「点不到」的根因）；详情键两步确认（第一次只变红底「确认删除」+ 一句「只是不想再跑，点『取消』」，第二次才发），删成后关详情回列表，回包 `deleted:false` 照实写「已经不在了」。
-  验证：`daily-client` **195 / 195 / 0 / 0**（191→195）、`assistant-contract` 30/30（+4）、`assistant-scheduler` 16/16（+2）、全仓 **1891 / 1885 / 0 / 6 跳过**、`scope-css --check` 385 条 / 55639 字节零 diff、`preview --check` 3 页一致。变异自查两边各自跑：宿主三条（忽略 disarm 失败 / 去掉 CAS / 不摘记录）各红 2 条；客户端一条（拿掉矩阵的删除支）**红 6 条**；都还原并核 sha（`9cbe5bf987724afb` / `21e3edaa23b5ae6f`）。
-  数据：**两条测试 schedule 已从库里摘掉**（`sch_ba7c8653da6b` E7 验收示例、`sch_3b856fdd4677` 本轮改期测试），备份 `.artifacts/sdd/daily-full-switch/schedules-backup-2026-11-27T02-44-48-190Z.json`；`GET /dsh-assistant/api/schedules` 现回 `items: []`，任务页空态已截图 `review/live/37-task-empty.png`。
-  下一步：**owner 重启宿主**（`npm run stop` / `npm start`，会打断当前会话）→ 刷新页面 → 真机点一遍「取消 → 删除」并填 `acceptance.md` 6 行 → 归档。
-  未验证：重启后新路由与页面按钮的真机行为（4 项，见 `acceptance.md`）；`memory` 适配器档没真跑过；深色下 `btn--danger` 观感没看过。
-  日志：docs/logs/2026-11-daily/v0.13.1-schedule-remove/
-
-- [ ] **DV-CON-002 邮件筛选加回来 + 人工入口（自然语言 → 单轮 LLM → 自动填 `source:gmail`）** `sev-P1`
-  目标：主人 2026-11-25 20:3x「之前我们把邮件等事件过滤器关了，看看能不能把这个过滤器加回来，并且加个可以人工配置的入口…」；定为两处：个人助手页写自然语言偏好、点更新 → 单轮 LLM 生成条件并写到 Superagent 来源配置；Superagent 字段即推荐结果，可手改。偏好默认句「评估对用户高价值的，忽略任何营销和社交媒体通知。」
-  状态: waiting-user（代码、测试、日志完成；**要重启 3082 一次**，重启会中断当前会话）｜ owner: lead ｜ 开始: 2026-11-25 20:50 ｜ 完成: 2026-11-25 21:4x ｜ Scope: plugins/dsh-connectors/{gmail-source,mail-filter,index,google-mail-tools,client,README}、plugins/dsh-daily/client.js、tests/{gmail-watch,gmail-filter-plan,daily-client}.test.mjs、TODOLIST.md、docs/logs/2026-11-connectors/v0.3.0-gmail-filter/
-  进度：Gmail 配置 v2（`subjectAny`/`fromAny`/`excludeSubjectAny`/`excludeFromAny` 四个列表 + `filterPreference`/`filterUpdatedAt`/`filterReason`/`filterWarnings`，旧 `subjectContains`/`fromAddress` 读时折叠）；`matchAll` 语义改为「不按包含条件筛选，但排除条件始终生效」；`scope()` 三态；来源卡多出四个 rows 与偏好文本域。新增 `mail-filter.js`（prompt/清洗/合并/单轮生成/门面）与 `GET|POST /dsh-connectors/api/google/mail-filter`（`orchestrator.settings` CAS + `llm.stream` + 默认模型；缺服务 503、冲突 409、笼统偏好 422 且不写）。个人助手页新增「邮件筛选」卡（预填偏好、更新筛选、改回不过滤、显示模式/条件/理由/警告/错误原文）。
-  验证：`gmail-watch` 10/10、`gmail-filter-plan` 18/18、`daily-client` 117（113 通过 / 4 既有跳过）、`google-mail-tools` 3/3、`google-connection` 3/3、`google-assistant` 4/4、`connectors-client` 3/3、`daily-{job,preference,sources,today,briefing-worker}` 19/9/8/29/13 全过、`component-boundaries`/`contracts`/`ownership-boundaries` 全过；变异检查（删排除分支 → 2 红；关掉笼统偏好拦截 → 1 红）均被杀。全量 `npm test` 因沙箱 spawn EPERM 跑不了，`source-runtime`/`user-insight` 两处环境阻塞，未据此宣称全绿（详见 verification.md §4）。
-  下一步：主人 `npm run stop && npm start`，Ctrl+F5 → 打开「个人助手 → 邮件筛选」点一次「更新筛选」（用默认偏好句），按 acceptance.md 十项验；确认后在来源卡里核对四个条件字段与准入行「所有新邮件（排除 N 条）」。
-  未验证：真实模型生成结果、真实新邮件被排/被放行的端到端、重启后路由与落盘（全部依赖重启）。
-  日志：docs/logs/2026-11-connectors/v0.3.0-gmail-filter/
-
-- [x] **DV-ASSIST-SEARCH-015 后台简报复用已登录 DeepSeek 账号搜索**
-  状态: done（真实搜索24条、推荐6/6带依据、邮件5条、警告0） ｜ owner: codex-background-search ｜ 开始: 2026-11-25 ｜ Scope: plugins/dsh-daily/{background-search,index,briefing-worker}.js、scripts/lib/source.mjs、tests/daily-background-search.test.mjs、TODOLIST.md
-  目标：后台无会话上下文时仍显式使用已登录账号，复用 DSH 原有提供器及实时设置、端点校验，真简报验证。
-  日志：docs/logs/2026-11-assistant-loop/v0.8.0-background-search-account/
-
-- [ ] **DV-DEV-START-003 首次启动等前端就绪后再开浏览器**
-  状态: waiting-user（启动顺序修复并重启验证；待首次页面无刷新验收） ｜ owner: codex-dev-startup ｜ Scope: scripts/dev.mjs、tests/dev-startup.test.mjs、docs/logs/2026-11-runtime/v0.4.0-first-load-ready/
-  目标：修复首轮前端编译中浏览器已打开，页面空白需刷新的启动竞态。已验证首轮构建后才打开浏览器、HTML 与 4 个首屏资源成功。启动测试 3/3；全量 1744 通过、5 项 source-runtime 换行断言失败、10 跳过。下一步：首次页面视觉验收；DeepSeek 账号 HTTP 202 非 JSON / 403 独立错误待调查。
-  日志：docs/logs/2026-11-runtime/v0.4.0-first-load-ready/
-
-- [ ] **DV-AI-001 `understand_user` 返回值不是无损 JSON（url/location 被写成 undefined），已修** `sev-P1`
-  目标：主人 2026-11-25 05:1x「派worker查，修改这个问题。」——主会话每次调用 `understand_user`（无参数）都报 `tool "understand_user" returned invalid output: value is not lossless JSON`。定位：`plugins/dsh-daily/user-insight.js` 的 `status()` 把两种条目形状（Gmail 有 `url` 无 `location`、桌面/工作区有 `location` 无 `url`）统一重建成固定六键，于是缺失字段变成 `undefined`；宿主 `snapshotJsonValue()` 拒绝 `undefined`（`JSON.stringify` 却会静默丢掉，所以面板一直正常）。修法：在构造处只写实际存在的字符串字段，缺的键不出现；不写通用 deep-clean 兜底。
-  状态：done（**要重启一次宿主才生效**）｜ owner：today-genui ｜ 开始：2026-11-25 05:14 ｜ 完成：2026-11-25 05:3x ｜ Scope：plugins/dsh-daily/user-insight.js、plugins/dsh-daily/index.js、tests/user-insight.test.mjs、tests/user-insight-tool.test.mjs、TODOLIST.md、docs/logs/2026-11-insight/v0.1.0-lossless-tool-payload/
-  进度：`status()` 的条目光构造改成「六个键里只放字符串字段」；`index.js` 工具 `run` 的组合句加 `?.items ?? []`（`status()` 为 null 时不再抛 TypeError）。HTTP 路由同用 `status()`，以前 JSON 里也没有这两个键，前端行为不变。
-  验证：`node --test tests/user-insight.test.mjs tests/user-insight-tool.test.mjs` **6/6**（新增协议级用例：按宿主无损规则校验工具载荷 + 旧形状必失败对照）；daily/insight 五个文件 **36/36**；`npm test` **1577/1567/0/10，exit 0**（上一轮同树 1566/1556/0/10，本轮 +11 里 +1 为本次新增）；变异检查：回退修复 → 2 条必红，恢复 → 6/6 绿；主人真实 `user-insight.json` 的 4 条观察：旧映射 `lossless=false`（坏键 `location`），修复后 `true`。
-  未验证：重启后真宿主里的工具调用（本轮没重启 3082）；宿主校验器本体未 import，用的是照抄 `deepseek-harness/packages/util/values/src/index.ts` 的等价规则。
-  下一步：主人 `npm run stop && npm start` 后，在主会话调用 `understand_user` 应直接返回观察列表；面板「个人助手」观察条目显示应与以前一致。
-  日志：docs/logs/2026-11-insight/v0.1.0-lossless-tool-payload/
-  备注：两个插件文件与两个测试文件都未被根仓库跟踪，回滚用 `.artifacts/insight-lossless-revert.mjs`（副本在 `.artifacts/insight-lossless-backup/`）；回滚只还原代码，观察数据不用动。
-  阻塞：无
-
-- [x] **DV-PROXY-016 本机代理端口更新** ｜ done ｜ owner: codex-proxy ｜ http://127.0.0.1:7890 → http://127.0.0.1:7892，hongmoCore监听、代理访问HTTP204通过；下次启动生效。日志 docs/logs/2026-11-runtime/v0.5.0-proxy-7892/
-
-- [x] **DV-DEV-PORT-002 just dev 自动替换旧实例** ｜ done ｜ Windows 进程归属识别、停止旧开发树、端口释放等待已实现；两次真实启动替换通过，新实例 HTTP 401 可响应。日志 docs/logs/2026-11-runtime/v0.3.0-dev-auto-replace/` 的两条完整条目
-  下一步：`npm run stop && npm start` → 语音页「总览」应显示「网关已就绪」→ 试听应出声 → 「识别」选「世界网关（千问）」→ 麦克风说话出文字。
-  日志：docs/logs/2026-11-world-gateway/v0.2.0-capability-service-asr/（能力服务）、v0.2.1-gateway-default/（默认值 A 策略）
-
-- [ ] **DV-ASSIST-001 个人助手闭环接线：VIVY工具 配置面 + 每日作业（一期实现 + 样式回改，等刷新验收）** `sev-P1`
-  状态: waiting-user（一期实施完成；17:40 主人报「个人助手页面没有样式」已修，只改客户端，Ctrl+F5 即可）｜ owner: 本会话 ｜ 开始: 2026-11-23 16:41（实施 17:0x–17:3x，回改 17:4x–18:0x）｜ Scope: plugins/dsh-daily/{index,client,job,sources}.js、plugins/dsh-vivy-studio/sidebar-core.js、tests/daily-{job,sources,today,client}.test.mjs、tests/vivy-sidebar-core.test.mjs、docs/logs/2026-11-assistant-loop/v0.3.0-wiring-and-config/、TODOLIST.md
-  目标：主人 2026-11-23 16:41「个人助手闭环好像是不是有一些没有完善的地方？接上的话，具体有哪些工作？……配置得齐全，例如个人助手板块的配置应该在 vivy 工具中做一个专门的版块……先不写代码，先调研，综合看看。」→ 17:0x「按推荐来」批准 v2 §8 的 D1–D12。
-  进度（一期落地，零模型）：①`job.js` 作业层——配置规范化/原子写/状态/时区/到点/产物白名单/保留期清理/`appReady` 定时器；②`sources.js` 六路只读源——TODOLIST NOW、工单 HTTP、提案最新版、schedule 24h 窗口、会话 todo、会话 goal（默认关），每路「读不到」独立进 warnings；③宿主 `/today` 多带 `brief`，新增 `GET/PUT /config`、`GET /status`、`POST /run`（digest 回 501），依赖仍 `['webServer','connection']`、路由仍 1 条；④`client.js` 新增「个人助手」面板（六段、draft+dirty、保存失败列 problems）与 Today 顶部两区（三态：没跑过/跑了没东西/跑挂了），注册 `main key=assistant` + 左栏 `id=assistant order=17`；⑤`sidebar-core.js:54` TOOL 白名单加 `个人助手|assistant`，否则会被折进 VIVY心核。
-  验证：`node --check` 五个文件过（client 首次少括号已修）；daily-job 17/17、daily-sources 8/8、daily-today 36/36、daily-client 69（65 过 / 0 挂 / 4 跳过）、vivy-sidebar-core 8/8；daily 五文件批次 130 项 126 过 0 挂 4 跳过。回改另有静态渲染 + 真浏览器截图（1440/1100/760，无横向溢出、对比度告警 14→0），证据 `docs/logs/2026-11-assistant-loop/v0.3.0-wiring-and-config/evidence/assistant-panel.png`。`npm test` 全量**没跑成**（沙箱禁 spawn 子进程），基线 1472/1462/0/10 未复核；component-setup/source-runtime 的 19 项失败是 EPERM spawn 与既有 fixture 问题，单独复跑同样失败，与本轮无关。
-  下一步：主人 Ctrl+F5（只改客户端，不必重启）→ 左栏 VIVY工具 点「个人助手」应看到带卡片的分段面板，数字框与兴趣主题可编辑、保存后状态刷新；再按 B1–B10 验收。过了改 done；仍裸样式就重启一次排除宿主缓存，并把现象写回来。
-  未验证：真宿主刷新后的观感（线上 3082 对无凭据自动化请求回 401，截图走的是静态渲染）；真机 1280/680 窄窗；首刷真实条数（推断只有 TODOLIST 3 条）；worker 自动产出链路仍空。
-  日志：docs/logs/2026-11-assistant-loop/v0.3.0-wiring-and-config/；后续每日推荐编辑见 DV-ASSIST-004。
-  阻塞：无（等主人重启，非阻塞）
-
-- [x] **DV-DEV-PORT-001 开发启动重复占端口诊断** ｜ done ｜ scripts/dev.mjs 构建前探测服务端口；重复启动立即提示。复现 EADDRINUSE，既有实例 HTTP 401 可响应。空闲端口完整启动未复验。日志 docs/logs/2026-11-runtime/v0.2.0-dev-port-check/
-
-- [ ] **DV-ASSIST-011 个人助手完整闭环总 Epic** `sev-P1` ｜ 状态: blocked（E7 真机 16/18：搜索已修，剩输入串旧工单、trace 缺 ticket，禁止关闭）｜ owner: codex-e7-real｜ 开始: 2026-11-25 05:43 ｜ 完成度: E1–E6 全交付、E7 隔离真宿主三场景取证 ｜ Scope: plugins/dsh-assistant/、plugins/dsh-daily/、plugins/dsh-evolution/、tests/assistant-*.test.mjs、docs/personal-assistant-contract.md、docs/superpowers/plans/2026-11-25-assistant-epic.md、docs/logs/2026-11-assist/、TODOLIST.md
-  目标：E1–E6 开发，E7 统一验收。工作承载持久目标，任务承载调度，悄悄话承载主动建议与能力提案。Slack、Teams 延后。见[架构与子任务](docs/superpowers/plans/2026-11-25-assistant-epic.md)。
-  进度：契约 `docs/personal-assistant-contract.md` 已冻结（含 §4「投递单路径」、§6 whisper 动作矩阵与 `history`、§9 两套语汇）。E1 调度+状态取证、E2 偏好回流、E3 任务页、E4 工作承载、E5 悄悄话、E6 追溯全部交付；四个页面（Today/工作/任务/悄悄话）接同一份宿主投影，页面只读宿主 `state`、不自己推导。 文档切片（2026-11-25 10:0x，doc-e7-dispatch）：`docs/architecture.md` 新增 §8.5「派工投递单路径（2026-11-25 E7 验收）」并把 §8.2 来源清单补上「本机受信输入」；E7 派工结论与 6 处需要改的行已入目标架构（代码侧无新增改动，日志 docs/logs/2026-11-assist/E7-doc-dispatch/）。
-  验证：全量 `node --test tests/*.test.mjs` **1756 项 / 1745 过 / 1 挂 / 10 跳过**（唯一失败 `memory-plugin.test.mjs:2408` 为既有 Bilibili 网络 flaky，与本次无关）；助手六套 **117/117**。E7 隔离真宿主取证：场景 1 **14/14**（`.artifacts/assist-epic/e7-rehearsal.json`：47ms 原生提醒、恰好 1 条、routine 单路径 0 条原生提醒、同槽位 duplicate、重启后旧槽位 409 version_conflict）；场景 2 真 Gmail→决策→whisper 14s（`e7-scenario2.json`）、blocked→恢复→accepted 且 trace 四段（`e7-scenario2b.json`）、**派工闭环 12s 出工单且重放 0→1→1**（`e7-dispatch-inputs.json`，11 项自检全 true）；场景 3 纠正段全绿、单来源失败可读（`e7-daily-rehearsal.json`）。真机视觉已核四页 + 追溯降级态（看板 3097）。
-  本轮修掉的真 bug：**派工走 `context.receive` 被 Policy 判 `not_human`→`ignore`→工单从未产生**（闭环缺口；改走本机受信输入 `POST /orchestrator/api/inputs`，`receive` 降为兜底）、`createAssistantWhisper` 没把 `dispatch` 传下去导致悄悄话静默回退旧通道、logger 形状错位导致宿主 fatal 退出、routine 双通知、简报空结果静默、错误被吞、`readBrief` 丢 `basis`、trace goal/schedule 缺 `node/upstream/downstream` 三键、工作页「完成」顶层 `satisfied` 400。
-  最新真机验收：主人授权后重启一次，鉴权已解除；`.artifacts/assist-epic/e7-real.json` verdict=partial，18 项 / 16 过 / 2 失败（搜索修复后的最新证据）。目标→安排→改期、旧槽位 409、同键 duplicate、收尾取消/暂停均通过。真实 local/human 输入 fanout 给旧工单而非新 accept；建议 trace 缺 ticket。真简报已复验 mail=5/web=24/digest=6、basis 6/6、warnings=0（日志 v0.8.0-background-search-account）。Evolution crossSession HTTP 200，但本轮 completed/0 candidates，候选样本 unverified。
-  验收器修正：Today date 参数及真实字段、内部 trigger 读取、open/ended 工单、accepted 动作矩阵、finally 清理；最终助手+验收测试 120/120。中间全量 1762/1747/5/10，五项 source-runtime CRLF/LF 断言，未宣称全绿。
-  下一步：输入接线维护者解决独立任务共用 local subject 线程；助手维护者补历史订阅场景下的工单关联/trace；后台搜索已通过账号接线修复并真机验证；E7 其余两项修复后复验。真 Gmail 第二封 once vs always、本轮 Evolution 候选回引仍未通过/未验证；非空推荐 basis 已通过。
-  日志：docs/logs/2026-11-assist/E7-real-continuation/（最新）；E7-acceptance/（总记录）；证据 .artifacts/assist-epic/e7-real*.json。
-  阻塞：实际功能未通过；已不依赖重启窗口或主人提供 token。
-
-- [ ] **DV-ASSIST-004 每日推荐编辑与双区写入** ｜ todo ｜ 接续 DV-ASSIST-001 的一期验收；手动与定时产卡，改偏好、编辑失败及交错扫描后仍能读到正确的两区。
-  决策原话：「用不着专门盯。我的建议是，既然已经开放了工具，那么每日总结的worker肯定会自己调用google工具去调查这些东西。」
-  进度：已接每日简报 Worker 与 Today 手动生成入口。Worker 主动读取 Gmail 收件箱和 Google Calendar 忙闲，在有兴趣主题时调用 DSH 自带公开搜索。来源失败可见，成功读取的部分仍可产卡。见 docs/logs/2026-11-assistant-loop/v0.6.0-daily-briefing-worker/
-  验证：本地真实授权触发简报，Today 回读 4 张 Gmail 原文卡，来源无告警。当前未配置兴趣主题，真实公开搜索仍待验收。
-
-- [ ] **DV-ASSIST-006 提醒、例行和跨会话目标** ｜ todo ｜ 用三个交办样本验证规则、选时、改期、暂停与成功条件，完成工单后仍可接续目标。
-  进度：已验证扣除忙碌时段的选时算法。待接持久交办、建议、工单成果和审阅回写。
-
-- [ ] **DV-ASSIST-007 了解用户** ｜ 待验收 ｜ 个人助手设置默认允许 Agent 自主了解用户。Laputa 引导完成后首次运行，之后周期更新。
-  决策原话：「我觉得个人助手要放一个功能：允许agent自主了解用户，默认打开。开干吧，只干这一个，记得参考duet项目。」来源选择「Gmail＋工作区＋桌面」。
-  验证：真实 Gmail 与桌面首次运行已完成，生成 5 条观察；工作区、取消和纠正由隔离夹具覆盖。
-  补充：个人助手可单独允许 Superagent 主会话按需调用，默认关闭。
-  日志：docs/logs/2026-11-assistant-loop/v0.7.0-user-insight/
-
-- [ ] **DV-ASSIST-008 用户未交办的提醒与能力提案** ｜ todo ｜ 验证建议接受、忽略、静默与 Evolution 候选；悄悄话展示沿用既有前置。
-
-- [ ] **DV-ASSIST-009 任务状态与异常处理取证** ｜ 待洞察 ｜ 取成功、等待、重试样本，列出 Ticket/Assignment/Effect/Receipt 的可恢复操作和用户可见缺口。
-
-- [ ] **DV-ASSIST-010 成果和过程可追溯性** ｜ 待设计 ｜ 依据 009 样本设计来源、决定、运行、回执和成果的串联与展示。
-
-- [x] **DV-PENS-001 stage-app 迁入 PENS（立项后的首个应用）** `sev-P2`
-  状态：done（已推送到 `ProjectViVy/pens` main `4bcfa7e`；diva-dsh 侧一行未改）｜ owner: lead ｜ 开始: 2026-11-21 16:5x ｜ 完成: 2026-11-21 17:2x ｜ Scope: `.workspace/pens/apps/stage-app/`、`.workspace/pens/README.md`、`.workspace/pens/docs/DECISIONS.md`、docs/logs/2026-11-pens/v0.1.0-stage-app-migration/、TODOLIST.md
-  目标：主人 2026-11-21「正式进行 https://github.com/ProjectViVy/pens 系统的立项，并且将 stage-app 迁移到这里面去……到时候 diva-dsh 引用一下 pens 系统的目录。本机不再保存 dsh-live2d 等资源。」——本轮只做迁移。
-  进度：`git subtree add` 从本地源仓（`vivy-dsh/dsh-stage-app`，`828bf5c3`）导入 39 个文件到 `apps/stage-app/` 并保留 3 条历史；pens README 加 Applications 段；`docs/DECISIONS.md` 加 D-007（迁入、引用方向、资源清退方向，后两条标注为方向非已完成）；专有资产（Cubism Core、Hiyori、角色模型）照旧不入库；推送 `bf76d55..4bcfa7e  main -> main`。
-  验证：源/导入 blob 哈希 39/39 一致；16 个 JS `node --check` 全过；`ls-remote origin main` = 本地 HEAD `4bcfa7e`。详见 verification.md。
-  下一步（待主人拍板）：①diva-dsh 怎么引用 pens——把 `stage-app` 子模块换成 pens 子模块，还是 setup 时按路径解析；②本机 `dsh-live2d` 类资源（模型、Cubism Core、`plugins/dsh-live2d` 里 `../../../stage-app/...` 的导入）怎么清退；③双份代码期间的分叉风险（源仓 `vivy-dsh/dsh-stage-app` 去留）。
-  未验证：舞台在 `apps/stage-app/` 下没启动过（本机缺 Cubism Core 与模型）；两仓不会自动同步。
-  日志：docs/logs/2026-11-pens/v0.1.0-stage-app-migration/
-
-- [ ] **DV-PENS-002 PENS 独立应用外壳选型：Electron vs Tauri（VRM + Live2D + 可唤醒子窗口）** `sev-P2`
-  状态：waiting-user（调研完成，**一行实现代码都没写**；等主人拍 D1–D10）｜ owner: lead ｜ 开始: 2026-11-21 19:35 ｜ 完成: 2026-11-21 19:44 ｜ Scope: docs/research/pens-app-shell.md、docs/logs/2026-11-pens/v0.2.0-app-shell-research/、TODOLIST.md
-  结论：推荐 **Electron 45 线**（当前 stable 45.4.1 / Chromium 156；本仓 `deepseek-harness/apps/desktop` 同栈：Electron 44.7.0 + electron-builder 26.17 + electron-updater 6.8.9）。判据：VRM（three-vrm 3.5.5 MIT）与 Live2D（Cubism Core）都是 WebGL2（three r163 起不要 WebGL1）；「唤醒子窗口」13 项能力里 Electron 有 `forward:true`（穿透中仍收 mousemove，是宠物模式命中区切换的关键，Tauri/Wails 只有整窗开关）；Windows 上 `setAlwaysOnTop` 的 level 也只决定任务栏上/下，不保证盖全屏。Tauri 2.12.7 体积/内存更优且有 v2 先例（Utsuwa 63MiB NSIS、Meuxe），但 Windows 透明+置顶+穿透切换有 4 条未闭合 issue（#15947 同类桌宠生产故障、#16341 长驻变黑、#13906 resize 错位、#15490 每次 show() 白闪），且 WebView2 自我更新、锁版本要 FixedRuntime +180MB。
-  必修的设计约束：Windows 透明窗**必须 frame:false**；透明区**不能点穿**（整窗 `setIgnoreMouseEvents` + 命中区）→ 宠物模式 = 全虚拟屏透明窗；隐藏态要 `backgroundThrottling:false`；「透明窗不可缩放」文档与代码冲突（PR #49428 已修、v45 需实测）；**热键唤醒不等于拿到键盘焦点**（Win32 前台锁）。
-  两个必须拍板的底座问题：①Live2D Core EULA v2.1 §1.5 把「加载任意模型的应用」定义为 **Expandable Application**（A 类单独申请）——PENS 就是这类外壳，D9；②现有 Live2D 栈是 PIXI 6.5.10 + pixi-live2d-display 0.4.0（2022 年、最后 push 2024-08、锁 Pixi6），D10。
-  下一步：主人拍板 §6 的 D1–D10（重点 D3 单窗双模式 vs 多窗、D6 Live2D 先还是 VRM 先、D8 验收数字、D9 许可路径）。拍板后先做 M0 最小壳 demo，量七个数字（冷启、唤醒延迟、唤醒后焦点、透明 60fps 的 CPU/GPU、常驻内存、装包体积、多显示器拖动），再定是否切 Tauri。
-  未验证：没有任何 demo 实测——透明合成、帧率、内存、装包体积、独占全屏覆盖、唤醒焦点全未量；Live2D 许可条件未问官方。
-  日志：docs/logs/2026-11-pens/v0.2.0-app-shell-research/
-
-- [ ] **DV-PENS-003 PENS UI 导入 pens 仓并推送（apps/pens-ui）** `sev-P2`
-  状态：done（已推送 `8208303`；**Electron 窗口与交互都没跑**）｜ owner: lead ｜ 开始: 2026-11-22 01:26 ｜ 完成: 2026-11-22 01:44 ｜ Scope: .workspace/pens/apps/pens-ui/、.workspace/pens/README.md、.workspace/pens/docs/DECISIONS.md、docs/logs/2026-11-pens/v0.3.0-pens-ui-import/、TODOLIST.md
-  结果：Open Design 的 `pens-demo` 四个源文件**字节一致**导入 `apps/pens-ui/`（只把 `package.json` 的 name 改成 `pens-ui`），补 `.gitignore` 与 README；pens 仓 README 加 Applications 条目、DECISIONS 加 D-008，写明「不是 PEN 包、没接 stage、Electron 壳不构成 D-001 拍板」。提交 `8208303`，推送 `4bcfa7e..8208303 main`，GitHub raw 已复核。
-  验证：SHA-256 4/4 一致；`node --check` 两个壳脚本通过；Chrome headless 1440×900 渲染成功（12 个应用有实现、4 个占位：数字人/语音伙伴/小游戏/数独）；pens 工作树干净。
-  未验证：Electron 窗口没跑（源 `node_modules` 缺 electron 二进制、本机没装），`npm install`/`npm start`/`package:win` 全部未执行；交互与 `localStorage` 持久化未实测。
-  下一步：主人本地 `npm install && npm start` 跑一次，写一条笔记重开验证持久化；若要把数字人/语音页接到 `apps/stage-app/`，说一声开新条目。
-  日志：docs/logs/2026-11-pens/v0.3.0-pens-ui-import/
-
-- [ ] **DV-PENS-004 面板提到 pens 仓库根（已合入 main `b41adc1`）** `sev-P3`
-  状态：done（主人 2026-11-22 02:1x 选「合进 main」；已 fast-forward `8208303..b41adc1` 并删除试验分支）｜ owner: lead ｜ 开始: 2026-11-22 01:50 ｜ 完成: 2026-11-22 02:19 ｜ Scope: .workspace/pens/（根 5 文件 + README + docs）、docs/logs/2026-11-pens/v0.4.0-panel-at-root/、TODOLIST.md
-  结果：按主人建议试「UI 为主仓、stage-app 只作 apps 下一目录」——`index.html`/`main.cjs`/`package-win.cjs`/`package.json`/`.gitignore` 用 `git mv` 从 `apps/pens-ui/` 移到根，面板说明转 `docs/UI.md`，README 加 Layout/Running，DECISIONS 新增 D-009 并给 D-008 加迁移注；`apps/stage-app/` 未动；`apps/` 下现只剩 stage-app。
-  验证：6 条 rename 全部保留历史；四个代码/配置文件 diff 为空；`node --check` 通过；迁移后 `index.html` 的 Chrome 渲染与迁移前 **SHA-256 完全一致**；远端 `main` 已复核为 `b41adc1`。
-  未验证：Electron 仍未实跑（无二进制）；根目录 `npm start` / `package:win` 未执行。
-  下一步：要接 stage-app（数字人/语音页起舞台）就单开条目；壳选型 D-001 仍等拍。
-  日志：docs/logs/2026-11-pens/v0.4.0-panel-at-root/
-
-- [ ] **DV-PENS-005 数字人接线：独立子窗 + 真舞台，去掉全部占位** `sev-P2`
-  状态：done（已提交并推送：`4e302ec` `f5640a6` `81780fa` `dfe964f`，`main` = `dfe964f`）｜ owner: lead ｜ 开始: 2026-11-22 01:37 ｜ 完成: 2026-11-22 09:35 ｜ Scope: .workspace/pens/（index.html、main.cjs、preload.cjs、stage-session.cjs、stage-window.cjs、package-win.cjs、tools/smoke/、apps/stage-app/、README.md、docs/）、docs/logs/2026-11-pens/v0.5.0-digitalhuman-window/、TODOLIST.md
-  结果：点「数字人」→ 舞台进程独立起在随机 loopback 端口，另开标题「数字人」的 BrowserWindow（独立 session partition、sandbox、无 preload、backgroundThrottling off、禁导航）；面板删掉语音伙伴/小游戏/数独与「游戏」页，13 项 / 3 页；面板「停止」关子窗；退出面板停舞台进程。
-  验证：真 Electron 冒烟（`tools/smoke`）——子窗 `require`/`process` 均 undefined，canvas 964×721 渲出 Haru 待机，面板可见 61 fps、隐藏 61 fps，点停止后窗口归 1；`node --check` 6 个文件通过。
-  未验证：普通桌面 `npm start`（本会话提权 + `%APPDATA%` 不可写，必须 `--no-sandbox --user-data-dir`）、`npm run package:win`、缺模型/缺 Core 表现、子窗鼠标交互、面板右侧滚动条。
-  下一步：把 agent 控制舞台（说话/唤醒/停止）单开条目；`package-lock.json` 是否入库待定。
-  日志：docs/logs/2026-11-pens/v0.5.0-digitalhuman-window/
-
-- [ ] **DV-PENS-006 产品改名 DIVA-OLV（备注原 PENS）** `sev-P2`
-  状态：done（已推送 `6a42311`）｜ owner: lead ｜ 开始: 2026-11-22 09:36 ｜ 完成: 2026-11-22 11:05 ｜ Scope: .workspace/pens/（index.html、main.cjs、package.json、package-win.cjs、README.md、docs/DECISIONS.md、docs/UI.md）
-  结果：面板可见处全部改名为 DIVA-OLV（标题、wordmark、桌面 aria-label、应用页 hint、设置、随笔、画作文件名、打包产物名 `DIVA-OLV-win32-x64` / `DIVA-OLV-Demo-Windows-x64.zip`）；`package.json` 改 `diva-olv` / `DIVA-OLV` / `0.2.0`；README 抬头标注「原名 PENS」；D-011 记录「改产品名、不改项目词汇与 `window.pens` 桥」。
-  验证：真 Electron 冒烟读到 `panel title=DIVA-OLV`，面板截图 wordmark 为 DIVA-OLV，`index.html` 里 `PENS` 出现次数 0。
-  未验证：`npm run package:win` 未跑（产物名只在代码里改了）。
-  下一步：无。
-  日志：docs/logs/2026-11-pens/v0.6.0-diva-olv/
-
-- [ ] **DV-PENS-007 移植 lobe-vidol 成 DivaVidol，进数字人板块** `sev-P2`
-  状态：done（已推送 `0a19c2b` `6a42311` `87764a9`）｜ owner: lead ｜ 开始: 2026-11-22 09:38 ｜ 完成: 2026-11-22 11:05 ｜ Scope: .workspace/pens/（apps/diva-vidol/、app-window.cjs、vidol-session.cjs、vidol-window.cjs、preload.cjs、main.cjs、index.html、package-win.cjs、tools/smoke-vidol/、README.md、docs/）
-  结果：`apps/diva-vidol/` = `lobehub/lobe-vidol` 0.30.0 快照（`fa50051`，`git archive` 取被跟踪文件，Apache-2.0 LICENSE 保留）；`vidol-session.cjs` 在随机 loopback 端口起 `next dev` 并等页面应答；窗口走新的公共件 `app-window.cjs`（独立 partition `persist:pens-vidol`、sandbox、无 preload、禁导航、固定标题 DivaVidol）；数字人页两张卡；面板「停止」关窗、退出面板停进程；依赖缺 `node_modules/next` 时明确报错而不是偷偷装。
-  验证：面板实测两张卡、`panel tiles` 含 `vidol`；`tools/smoke` 重跑通过（数字人仍 61/61 fps，重构到 `app-window.cjs` 未回退）；DivaVidol 窗口端到端待依赖装完（npm 走公网，本例每个 tarball 300s+）。
-  未验证：DivaVidol 端到端启动时长与页面截图、`npm run package:win`、无 Key 时聊天的表现。
-  下一步：装完依赖后跑 `tools/smoke-vidol`，补日志与提交。
-  日志：docs/logs/2026-11-pens/v0.6.0-diva-olv/（**内容已被 DV-PENS-008 取代**）
-
-- [ ] **DV-PENS-008 DivaVidol 换成主人自己的 VRM 舞台（diva-stage-vrm）** `sev-P1`
-  状态：done（已推送 `28a94ff`；**同步方向待主人定**）｜ owner: lead ｜ 开始: 2026-11-22 11:02 ｜ 完成: 2026-11-22 11:12 ｜ Scope: .workspace/pens/（apps/diva-vidol/、README.md、docs/DECISIONS.md、docs/UI.md、tools/smoke-vidol/main.js）、docs/logs/2026-11-pens/v0.6.1-diva-vidol-vrm/、TODOLIST.md
-  结果：确认上一版传错项目（上游 lobe-vidol 快照 → 实为 `Desktop\diva-stage-vrm` 的工作副本，396 文件相对上游有真实改动、3D 教室 + VRM 角色）。`git rm` 掉 1113 个上游文件，换上 882 个源码文件；`public/assets|environments|vrma`（246 MB）本地复制并 gitignore；`node_modules` 做 junction 指向源项目；`IMPORT.md` 重写，D-013 记录、D-012 标记作废。
-  验证：`tools/smoke-vidol` 通过——25s 冷启动、窗口标题 DivaVidol、canvas 1184×801、页面读出七个场景、`require`/`process` undefined、面板停止关窗后窗口归 1；`next dev` 日志 `Compiled / in 21.2s (17711 modules)` 无编译错误；远端复核 assets/node_modules 均 404。
-  未验证：舞台互动（摸头/换场景/换动作/语音/换角色）、`npm run package:win`、生产构建、换机器从零装依赖、普通桌面 `npm start`。
-  下一步：主人定「以后在 pens 里改」还是「在 diva-stage-vrm 改完再同步」；定了再决定 junction 是否换独立安装。
-  日志：docs/logs/2026-11-pens/v0.6.1-diva-vidol-vrm/
-
-- [ ] **DV-PENS-009 DivaVidol 设置里支持导入 VRM 人物** `sev-P1`
-  状态：done（代码 + 端到端实测；**未提交**）｜ owner: lead ｜ 开始: 2026-11-22 12:24 ｜ 完成: 2026-11-22 13:05 ｜ Scope: .workspace/pens/apps/diva-vidol/（src/libs/localVrm/、src/store/character/、src/features/Stage/、src/features/CharacterViewer/、src/constants/characters.ts、src/locales/default/chat.ts、IMPORT.md）、README.md、docs/DECISIONS.md
-  结果：设置抽屉「人物」页新增「导入 VRM」；模型存浏览器 IndexedDB（`diva-local-vrm`：meta 列表 + blobs 本体），`modelUrl` 用 `local:<id>`，加载前换 blob URL；导入即上台，下面「本机导入」可逐条删除，删当前人物退回莉莉娅；刷新后仍在。顺手补上一直缺的 `info.character` 文案（设置第一页签原来显示字面量）。D-014 记录「为什么存浏览器而不是 public/assets」。
-  验证：`tsc --noEmit` exit 0；ESLint 无报错；Electron + CDP 真文件端到端通过（本地库 0→1、抽屉出现「本机导入」、`loadedCharacterId` 变 `local-…`、刷新后仍 `local-…`）；测完清掉 3 份测试模型，复核人物数回到「共 7 个」、默认人物正常。
-  未验证：主人本人点系统文件对话框、超大模型/配额不足、导入人物的触摸与动作、打包版与普通浏览器里的持久化。
-  追加（同日 19:00）：主人反馈导入的 `汐_VRM修正版_v4.vrm` 背对镜头、倒着走。根因是它是 VRM 1.0，而 `Model.loadVRM` 在 `VRMUtils.rotateVRM0` 之后又无条件写了 `scene.rotation.y = Math.PI`：对 VRM0 是重复赋值（无害），对 VRM1 多转 180°。删掉那次赋值即修复（VRM0 路径不变）。实测：汐 facingZ −0.0543 → +0.0541，walkTo 位移与朝向夹角余弦 +0.943（forward）；莉莉娅仍 +0.0201 / +0.943。见 D-015 与日志 `summary.md` 的「追加修复」、`verification.md` 第 5 节。
-  追加（同日 19:50）：主人反馈「膝关节好像映射有点问题」。根因在 `StageJointLimits` 拿**髋骨局部 X 轴**当膝关节铰链轴——VRM0 与 VRM1 的髋骨静止朝向正好差 180°（实测莉莉娅髋骨局部 X/Z 在世界里是 (−1,0,0)/(0,0,−1)，汐是 (+1,0,0)/(0,0,+1)），于是汐的正常屈膝被读成反关节，限位每帧把胫骨掰回 3° 边界（`clamped` 恒为 2）；`forceKneeDeg` 正角在莉莉娅身上朝后、在汐身上朝前，直接证明轴反了。新增 `libs/emoteController/bodyFrame.ts`：用两条大腿的**世界位置**算身体右方向与前方（右腿−左腿、world up × 右方向），膝限位铰链轴与足底 IK 极点向量都改用它。修后两侧待机膝角 −3~−10°、走路深屈到 −55°，`clamped` 均为 0，膝盖恒朝前，`tsc` exit 0。见 D-016 与日志 `summary.md` / `verification.md` 第 6 节。
-  下一步：等主人说提交；之后再考虑缩略图（加载后截一帧存进 meta）与导入进度提示。
-  追加（同日 20:0x）：主人反馈「身高太高」。实测（世界包围盒，1 单位 = 1 米）：汐 总高 1.836 m（眼高 1.593、头顶骨 1.521、髋骨 1.148），莉莉娅 1.616 m（眼高 1.437、髋骨 0.894）——汐比内置人物高 22 cm，房间层高 3.21 m 属正常，所以是她本身高，不是房间小了。舞台目前没有身高/缩放入口，要不要给导入人物加一个「缩放到目标身高」的选项（例如 1.62 m ⇒ scale 0.88）等主人定。
-  日志：docs/logs/2026-11-pens/v0.6.2-vrm-import/
-
-- [ ] **DV-VOICE-005 把世界网关做成 diva 的默认语音能力（A 策略：网关优先，失败回退本地）** `sev-P1`
-  状态: waiting-user（2026-11-21 实现并验证；**要重启 3082 一次**）｜ owner: lead ｜ 开始: 2026-11-19 00:41 ｜ 完成: 2026-11-21 17:2x ｜ Scope: plugins/asr/src/{service.mjs,store.mjs}、plugins/voice/src/{service.mjs,voice-diagnostics.js,client.js,index.mjs}、scripts/setup-capability-hub.mjs、tests/、docs/logs/2026-11-world-gateway/v0.2.1-gateway-default/、TODOLIST.md
-  目标：主人 2026-11-19 00:41「之后看看能不能将这个世界网关语音包作为 diva 默认的，这样就不用一启动然后发现没有语音输入输出能力了，其他用户一进来就能够启用 diva 的语音能力。」
-  已定策略：**主人 2026-11-21 选 A**——网关优先，失败自动回退本地；不采用 B（纯网关、缺 key 就明说不可用）。硬约束不变：世界网关 = 百炼账号的 key + 该账号自己的 workspace 域名 + 联网 + 按量计费，**不能打包我们的 key**。
-  进度：①默认值 `normalizeRoute()` 兜底 local → dashscope、`ASR_DEFAULTS.engine` 从 sensevoice 改为 gateway（旧配置写过的不覆盖）；②`voice` 新增 `synthesizeWithFallback` + `routeOverride`（**只换线路不换音色**）+ `lastFallback`，`rules()` 带出 `gateway`/`fallback`；③`asr` 新增 `GATEWAY_CODES` + `pickReadyBackup()`（只认 `status().ready===true`，不为兜底偷偷下模型），回退结果带 `fallback`、审计带 `fallbackFrom`、**不写缓存**；缓存键带引擎前缀；④`activeEngine()` 在配置的引擎未注册时退回第一个已注册引擎；⑤面板总览：网关就绪标签 + 未就绪 alert（写清缺什么）+「上次已回退到谁」；⑥`setup-capability-hub` 读到 `DASHSCOPE_API_KEY` 就写进 `refs:`（已有绝不覆盖，没 key 就打印「填 key 即用」）；⑦`selfCheck` 在进程内改问 `hub.status('tts')`，不再向自己发必 401 的 HTTP。
-  验证：语音+识别 336/333/0/3；全量 1501/1490/1/10（唯一失败是 `memory-plugin` 的并行时序抖动，单跑 234/234 全过，与本轮无关）；新增 8 条用例并抓到三个真 bug（回退吃掉音色 / 缓存键冒号在 Windows 非法 / `saveRules` 遇空网关地址就报错）；`setup-capability-hub` 的三个凭据场景在临时 home 实跑过。详见 verification.md。
-  未验证：3082 真面板观感、真 key 的「回退」一跳、真机自检、整个 `npm run setup`、别人机器上的首装体验。
-  下一步：主人 `npm run stop && npm start` → 按 acceptance.md 的 A/B 两段走（B 段临时改名凭据验回退，可回滚）。
-  日志：docs/logs/2026-11-world-gateway/v0.2.1-gateway-default/
-
-- [x] **DV-ASSIST-005 首个真实消息来源 Gmail（done，2026-11-24）**。用户验收原话：「gmail验收接入通过，todolist可以关了」。授权与同步配置在「技能与连接器 → 内置能力」，轮询及匹配规则在「Superagent → 来源 → Gmail」。[Google OAuth 自助测试](docs/google-oauth-testing.md)。Slack、Teams 等后续来源仍按[个人助手设计](docs/personal-assistant-design.md)单独验收。
-
-- [x] **DV-ASSIST-002 完整助手类 agent 横向差距盘点（历史研究已交付）** `sev-P1`
-  目标：主人 2026-11-23 18:46「上次我们梳理出来了一批他们 openbot 之类的特性。你再去调研一下，为了实现一个完整的助手类agent，我们还差多少？」——按今天真实状态重算 11-05 那批 OpenDots/OpenBot 特性，并用 2026-11 八家主力的公开能力面当基准。
-  状态：done（研究交付；2026-11-24 起按 DV-ASSIST-003 及其后续条目推进）｜ owner：本会话 ｜ 开始：2026-11-23 18:46 ｜ Scope：docs/research/assistant-agent-gap.md（新建）、docs/logs/2026-11-assistant-agent-gap/v0.1.0/、TODOLIST.md
-  结论：**「有没有」不再是差距，差的是接线与产品面。**①13 条特性：Spaces ❌、每 Dot 电脑 ❌、每 Dot MCP + 写操作审批 ❌、Composio 外部账号 ❌；语音通话/具名伙伴权限/审批卡/形象 🟡；记忆、定时、QQ 渠道、自进化、genui 卡 ✅（部分更强）。②三条主链缺：**工具生态**（`dsh-mcp-client` 有包，base 只挂 `mcp-resources`，profile 一条没加）、**电脑操作**（browser-use ×3 + computer-use ×2 全未启用）、**主动开口**（只有到点梳理，没有「该不该说」与审批卡）。③距离（推断）：功能面 ≈75%、可用面 ≈60%；干活 ≈90%、代办 ≈40%、陪伴 ≈55%、常驻 ≈35%。④卡点：K1 MCP 谁批、K2 Windows 无真沙箱、K3 Spaces 撞唯一事实源、K4 主动撞「不打扰」哲学、K5 `benchmark/` 不存在没有评测。
-  候选：D1 MCP 先接 1 个只读服务器（推荐）/ 3 个含写 / 不接；D2 浏览器只在独立 profile 开（推荐）/ 主 profile / 不开；D3 桌面 cua 二期（推荐）；D4 主动规则归 Superagent Policy、`dsh-daily` 只产候选（推荐）；D5 Spaces 以原文件系统为事实源（推荐）；D6 先做半双工按住说话（推荐）；D7 先塞 5 条 `harness_benchmark` 用例（推荐）。
-  下一步：旧 D1–D7 保留为横向备选。本轮能力切片见 DV-ASSIST-004 至 010。
-  验收：报告 §0 可独立判断先做哪三条；§3 每行能对到 §2 证据；§4 百分比明确标为估算；acceptance.md 的 B 组三条（MCP / 浏览器 / Spaces）主人已确认与认知一致。
-  未验证：DSH browser-use / computer-use 在 Windows 能否跑；MCP 接上后的工具名与上下文占用；六家的 URL 是只读汇总未逐页复核；75%/60% 是估算。
-  阻塞：无；历史候选若进入后续项目，再按具体依赖评估。
-  日志：docs/logs/2026-11-assistant-agent-gap/v0.1.0/、报告 docs/research/assistant-agent-gap.md
-
 ## L0 决策闸门（先拍板、后实施）
+
+- [ ] **DV-DOC-024 来源模块化 × PENS/MSP：报告已出，待拍 D1–D8** `sev-P1`
+  目标：主人 2026-12-05「探索一下能不能将 SUPERAGENT→来源本身做一个模块化。下一批可能做 PENS 插件，以 msp 形式接入，diva 本身不再持有插件，转用外置来源」。
+  状态：waiting-user（报告已交付，**零代码/配置/profile 改动**）｜ owner: lead ｜ 开始: 2026-12-05 00:37 ｜ 完成: 2026-12-05 00:58 ｜ Scope: `docs/research/source-modularization-and-pens-msp.md`（新建）、`docs/logs/2026-12-source-modularity/v0.1.0-survey/`、TODOLIST.md
+  结论：①**能，骨架已在跑**——`SourceKind` 是契约、`ctx.orchestrator.sources.register()` 是公开注册点，`plugins/dsh-surfcore-adapter` 就是仓库外来源的现成范例（含 `trusted:true` 与 HTTP 入站）。②**来源≠能力**：来源层只做事件→trigger→工单/线程→回复；PENS/MSP 首先是能力面（工具），无卡片、无按 agent 裁剪、无审批。③「不再持有插件」缺的是分发契约不是机制：profile 27 个 `link:` + 1 个版本依赖（dsh-msp 0.5.0）；缺安装记录/版本钉/兼容声明/回滚。④PENS D-018 已声明按包选 MSP 并管节点生命周期，但 PENS 仓**零 MSP 实现**。⑤dsh-msp 不注册来源，信号只 `agent.inject` 成上下文、不唤醒、不产生工单。
+  卡点：K1 无呈现层｜K2 MSP 无认证/grants｜K3 来源/能力错位｜K4 PEN 侧要自写 MSP 服务端｜K5 契约未对外导出｜K6 无 policy 的外部 kind 挂上也不产单｜K7 内置搬家与 15 个补丁面冲突｜K8 工具数随节点涨。
+  下一步：主人拍 D1（先能力面/先来源面）、D2（A 独立插件包／B SDK／C 内置搬家／D MSP 成通道）、D3（PEN 4 恒定工具）、D4（审批归属）、D5（事件语义）、D6（分发）、D7（是否动 dsh-msp）、D8（首个 PEN=stage-app）——可只回「按推荐来」。推荐：D1① D2A D3① D4③ D5① D6① D7① D8①。
+  最小测试：**T1** PEN 以 MSP 节点暴露 `pens_catalog/attach/observe/act`，DSH 只装现成 `dsh-msp`，**仓库零改动**；验收 A1–A7 见报告 §6。T2（薄 source 插件）只在「事件必须成工单」时做；T3 才做 SDK 与分发规范。拍板前不写 PENS MSP、不装/卸插件、不动 profile、不改 dsh-msp。
+  验收：报告 §0 七条可独立读懂；§5 每条卡点有 `路径:行号`；§6/§7 可直接执行与拍板；未验证单列不混进结论。
+  未验证：PENS 侧 MSP 服务端工作量、`msp_call_wait` 真机长任务、外部 kind 重装/revision 表现、`.gitmodules` 25 vs AGENTS 26 差额、工具面 token 实测、租约/错误语义未在真节点复现。
+  日志：docs/logs/2026-12-source-modularity/v0.1.0-survey/
+
+- [ ] **DV-EVAL-001 闭环验证实验：记忆/进化可测性调研已出，待拍 D1–D7** `sev-P1`
+  目标：主人 2026-12-03 17:2x「探索一下能不能建立一个实验来不断验证 diva 产品闭环问题……记忆对照原版 mempalace / mem0 / memU，进化对照 hermes 和 prime-agent……探查现状，查明根本原因，写报告」。
+  状态：waiting-user（报告已交付，**零代码/零配置改动**）｜ owner: lead ｜ 开始: 2026-12-03 17:2x ｜ Scope: `docs/research/diva-closed-loop-eval.md`（新建）、`docs/logs/2026-12-closed-loop-eval/v0.0.1-survey/`、TODOLIST.md
+  结论：①**能做且不需新系统**——隔离实例（`scripts/lib/isolated-host.mjs` 已具备复制 profile/独立 home/端口/token 登录/HTTP 驱动）+ 多轮脚本 + 断言，L0 1–2 天、零新依赖。②**一次性横比不成立**：mem0/memU 是记忆库（memU 无 DSH 适配器）、hermes/prime-agent 是完整 harness，模型与 embedding 都不同 → 只能做「同宿主同模型只换部件」消融或「各自相对自身基线」。③现状是**测不了**：`harness_benchmark` 执行器为「一次 completion + 静态 harness 概览」且绑定本机不存在的 `harness_state.json`，而进化产物在 skill-owner 版本目录 → A/B 两侧概览皆空。
+  证据（运行态）：记忆卡 150 条 / 退役 92 / 归档 92 / 知识提交 8 / `cardInjection.enabled=true`；白日梦 5 窗口 = 4 noop + 1 failed（`Connection error.`）候选 0；AutoDream 24 请求 = 6 completed / 1 empty / 9 timed_out / 7 submitted / 1 failed，20 run 仅 1 次出候选且 blocked；skill-owner 1 个 live 版本（2026-11-11 批准）；`harness_state.json`、`usage.events.jsonl` 均不存在；`harness_benchmark status` 0 用例；embedding 插槽 `enabled=false`。
+  根因（报告 §3）：R1 执行器形状错（决定性）｜R2 判据/遥测缺位｜R3 材料量级不足（150/92/8/24/5/1）｜R4 对照组不同构｜R5 缺件三件套（embedding / headless 无凭据 / Windows spawn）｜R6 评测不是任何交付链的验收条件（2026-11 的 D7「塞 5 条用例」至今 0 用例）。
+  候选（报告 §4）：S1 会话级场景执行器（L0，推荐）｜S2 记忆消融 M0–M4｜S3 hermes/prime-agent 端到端｜S4 扩展 `harness_benchmark`（不推荐）｜S5 LongMemEval raw 检索（只测检索）。
+  下一步：主人拍 D1（先 L0 / 直接 L2 / 不做）、D2（`scripts/eval/` / 插件面板）、D3（5 条 / 20 条）、D4（脚本断言 / 纯 LLM judge）、D5（M1/M2 消融先行）、D6（hermes batch_runner / prime-agent A2A / 只做自身 A/B）、D7（手动 / 定时）——可只回「按推荐来」。拍板前不写 `scripts/eval/`、不动 profile、不装 mem0/memU、不启 embedding 插槽。
+  验收：报告 §0 五条结论可独立读懂；§2 每个数字可对到运行态文件；§6 每条决策带推荐与影响面；§9 未核实不混进结论。
+  未验证：BFF 发用户消息的方法名、headless 挂 diva 插件可行性、mem0 embedding 路径、memU/hermes 版本号、真实场景成本、dream manifest 是否已压缩。
+  阻塞：无（等用户决策，非阻塞）
+  日志：docs/logs/2026-12-closed-loop-eval/v0.0.1-survey/
+
+- [ ] **DV-DOC-023 IM 渠道复苏 + SurfCore 冻结分支：报告已出，待拍 D1–D5** `sev-P1`
+  目标：主人 2026-12-03 02:0x「通信渠道半残废。dsh-im 是接入官方的插件，surfcore 上游不再更新、已换成完全独立的系统，未来需要维护一套完全独立的 surfcore 分支体系。对于这种现状，你有什么想法？如何救活我们半残废的 im 分支？」
+  状态：waiting-user（报告已交付，**零代码/零配置改动**）｜ owner: lead ｜ 开始：2026-12-03 02:0x ｜ Scope：`docs/research/im-channel-revival.md`、`docs/research/im-capability-comparison.md`、`docs/research/channel-layer-split.md`、`docs/research/scheduler-layer.md`、`docs/research/channel-two-faces.md`、`docs/research/xinliu-minimal-slice.md`（均新建）、`docs/logs/2026-12-im-revival/v0.1.0-survey/`、TODOLIST.md
+  结论：①独立 fork 已存在但**主分支挂错**——`vivy-dsh/surfcore` 的 `main` 还是纯上游 v0.8.9（`0ce8580`），我们 7 个修复在 `feat/surfcore-fork-wip-20261117`（`7dc3888`，子模块 pin 的就是它），fork 无 tag；`--remote` 更新、GitHub Sync fork、或新机器按 `main` 接线都会掉回纯上游，pins 会拦成 `SURFCORE_PATCH_DRIFT`（不会带错补丁跑，但是一次红色启动故障）。②上游 `main` 已于 2026-11-30 清空（空树），legacy 归档在 `archive/legacy-main-20261201`=`0ce8580`=v0.8.9，新系统在 `dev`/`pre-release`（v0.8.11-dev.1），提交里已把 QQ 桥接当过时物 → 新路线与我们职能冲突，不必跟。③dsh-im 的 GitHub `main` 已是 **5.11.0**、声明兼容本机 DSH `0.2.2-rc.5`，但 **npm 仍是 5.10.0**（声明 0.2.1-rc.2、会被版本门拦）；它把 IM 会话直连 DSH Session，persona/记忆/语音在插件层跟着会话走 —— 所以「IM 接编排器 SourceKind」这条旧路线不必再买。④「电脑前干活、手机收结果」由 dsh-im 的会话同步 + 主动投递（`botId+targetId`、9 渠道）原生覆盖，零代码；唯一值得写代码的入站档是飞书/Lark `consumeInbound`（`inboundVersion:1`）。
+  卡点：K1 5.11.0 未发 npm ｜ K2 声明 profile 只有 `web`，本机是 `superagent-local` ｜ K3 dsh-im 自带 web 客户端注入，撞侧栏/皮肤 ｜ K4 直连是否绕开审批（红线 4，必须先验） ｜ K5 每条消息一个 Turn 的成本/噪音 ｜ K6 IM 会话的记忆 scope ｜ K7 SnowLuma 逆协议。
+  能力对照（02:5x 补）：见 `docs/research/im-capability-comparison.md`——dsh-im 赢在 13 渠道 / 10 渠道审批 / 图片文件语音 / 会话绑定切换；SnowLuma 赢在个人号进群、全群可见、未读+沉睡观察+对话收尾、每日唤醒额度、收藏表情/拍一拍/QQ 语音条/合并转发、B站联动。决定性差异三条：**身份**（机器人必须被 @ vs 个人号是群成员）、**可修性**（MIT 可 fork vs 专有二进制零手段）、**广度 vs 深度**。主人 02:4x 补充：两家原始项目都已停止、公开仓库是第三方重传 → 不再假设上游修复：dsh-im 按 vendored 依赖 pin commit + 自有 fork；SnowLuma 按一次性遗产（能跑跑到不能跑）。
+  结构方案（02:5x 补）：见 `docs/research/channel-layer-split.md`——**一个通道契约 + 两个 provider**（dsh-im 第三方自带会话/审批；surfcore-im 自有：OneBot 传输 + 精简动作面），SurfCore 机制按清单外移（人格→Laputa、记忆→ActMem、语音→voice/asr、控制台/身份对齐→丢弃、B站→`dsh-bili` 或退役）；最终 SurfCore 只作只读源码归档，锚点补丁层归零。
+  调度层（03:1x 补，05:1x 部分作废）：见 `docs/research/scheduler-layer.md`——调度退为**节奏门**：clock 复用 DSH `schedule`（after/at/every/daily/weekly/cron/rrule、重启只补最近一次），只保留生物钟/定时信号/安静时段/预算数据；**唤醒归《心流》**（意图事件），唤醒后行动由 agent 自己决定。额度计量仍独立成 `dsh-cost`。
+  通道两面（05:1x 补）：见 `docs/research/channel-two-faces.md`——通道必须同时提供**会话面**（消息→绑定会话→回复）与**工具面**（agent 可调 `channel_devices/contacts/send/state/read`，不需要绑定，像手机）；`dsh-im` 有会话面但工具面只差一层薄壳（工具→`ctx.dshIm.send`），SurfCore 的 `qq_*` 就是 QQ 的工具面、缺会话绑定；沉睡/收尾拆成"可读状态 + 执行器护栏（白名单/频次/安静时段/预算，在发送操作里强制）+ 软提示"。阶段改为 **E0 契约 → E1 工具面+薄壳（离线可测）→ E2 执行器护栏 → E3 QQ 会话面（小号）→ E4 调度收缩 → E5 心流接入（dry-run）→ E6 切主号+退役+归档**。
+  心流（05:2x 补）：见 `docs/research/xinliu-minimal-slice.md`——**不是通道改造的前置，是"主动行为"的前置**。判据三条：≥3 个非定时场景（成立）、材料来源稳定（成立）、有可用出站工具面（**不成立**：dsh-im 未装、QQ 未通电）→ 先做通道工具面，心流并行 dry-run。关键设计：把触发源做成可替换接口 `initiative/wake {reason?, channelKey?, context?}`，**定时器先当桩**，避免主动行为被写死成定时器后返工。最小切片：30–60 分钟一轮，材料 = recap + 记忆卡 + 任务 + 日程 → 0–3 条候选意图（带来源/理由/对象）→ 评估（重复/打扰/置信度）→ 只写 `initiative.jsonl` 不发送；7 天验收：无来源率 0、重复 <20%、人工判「值得说」≥30%。
+  下一步：主人拍 D1–D5（渠道/直连/QQ/B站/fork 分支）、D6–D9（群里的她是否核心、B站留否、QQ 审批、编排器接不接 QQ 入站）、D10–D14（时钟来源、会话状态归属、额度独立、调度出口、命名）、D15–D19（dsh-im 薄工具壳、工具面目标=白名单+联系人簿、心流先定最小事件、护栏放执行器、媒体只文字）与 **D20–D22**（心流现在启动 dry-run？触发源=定时+事件；材料范围=recap+记忆卡+任务+日程）——可只回「按推荐来」。拍板前不装 dsh-im、不动 fork、不动 profile、不建新插件。
+  验收：D4 后 `vivy-dsh/surfcore` `main`==`7dc3888` 且带 tag、pins 的 `submodule.tag` 指向新 tag、`setup:surfcore` 无 `SURFCORE_PATCH_DRIFT`；S0 按 `acceptance.md` 过 A1–A5（人格口吻、会话同步、审批仍生效、记忆进卡、无侧栏冲突）。
+  未验证：5.11.0 在 `superagent-local` 能否装/起；直连是否绕开审批；客户端注入与 `dsh-vivy-studio` 冲突面；`consumeInbound` 真机；dsh-im 源码行为（本轮只读官方文档）；SnowLuma2 v1.14.9 与当前 QQ 协议是否仍兼容（官方仓库已 404）；SnowLuma 通道能否发任意图片/文件（工具面只见表情与语音）。
+  阻塞：无（等用户决策，非阻塞）
+  日志：docs/logs/2026-12-im-revival/v0.1.0-survey/
 
 - [ ] **DV-DOC-018 MOSS-Live 的工具调用：能与 OpenAI 标准对照（调研已出，待拍 D1–D4）** `sev-P2`
   目标：主人 2026-11-18 03:2x「他这个 live 是不是也能接入工具？和 openai compatible 的工具接入标准，区别有吗」——查清 Live 的工具协议、与 OpenAI Chat/Realtime 两套标准的异同、以及我们要不要做桥。
@@ -1944,6 +1720,18 @@
 ## Archive Index
 
 - **DV-UI-028 通用设置的「外观」卡退场（done，2026-12-06）** → [日志](docs/logs/2026-12-skin-appearance-removal/summary.md)。owner: lead；外观行是 ui-theme 注册的（`id: 'appearance'`），但 ThemeRuntime 是皮肤地基，禁插件=砍皮肤，故在皮肤插件里用 `priority: -1` 同 id 遮蔽该格，使其根本不挂载。根仓 1817/1810/0/7，新测试 4/4；反向验证（改回 0）两条断言变红；真机截图确认卡已消失、字号五行与六款皮肤完好。已知后果：vivy 只能跟随系统明暗（主人已接受）。
+
+- [x] **DV-SYNC-20261203 同步远端主线**
+  状态: done ｜ owner: codex-sync-20261203 ｜ 开始: 2026-12-03 ｜ Scope: main、子模块、安装及验证
+  结果：main 对齐 f3e77e8，25 个子模块无漂移，安装和插件注册自检通过。保留本地 dsh-oil-ui 0.4.14-dev.0。
+  下一步：按需启动宿主并验收页面。Windows 测试兼容差异及 SurfCore 审计失败见 verification.md。
+  日志：docs/logs/2026-12-main-sync/
+
+- [x] **DV-MSP-001 恢复 dsh-msp 到 msp-world**
+  状态: done ｜ owner: codex-msp-recovery ｜ 开始: 2026-11-27 ｜ Scope: .workspace/dsh-msp-recovery/、GitHub msp-world/dsh-msp、docs/logs/2026-11-msp/dsh-msp-recovery/
+  下一步：从 GitHub 的 v0.5.0-recovered 安装。若拿到原 Git 副本，再补全原源码和历史。
+  日志：docs/logs/2026-11-msp/dsh-msp-recovery/
+
 - **AutoDream 部署重启（done，2026-12-02）** → [部署日志](docs/logs/2026-12-evolution-autodream-repair/v0.1.0-candidates/release.md)。owner: 01a2347c-dee5-77f0-b995-d58d4bbb5a80。下一步见 DV-EVO-002。
 
 
@@ -1962,3 +1750,4 @@
 - **DV-UI-017 源码安装 genui（done，2026-11-15）** → [v0.7.0 日志](docs/logs/2026-11-daily/v0.7.0-genui-install/summary.md)。第三方社区插件法装 `third-party/genui`，pin 上游 v0.16.0（`9220925`）；真 GUI 渲出第一张 spec 卡；自由 html 转 `FREE_HTML_UI=false`（面板失效要重启宿主）。宿主运行中注册 genui 只需硬刷新页面。
 
 - **DV-EV-013 AutoDream 全员人工批准（done，待重启验收）** → [v0.3.4 日志](docs/logs/2026-11-autodream-human-approval/v0.3.4/summary.md)。技能与人格候选统一为面板人工批准，删除 Docker/OCI 验证门；重启后按 acceptance.md 验收。
+

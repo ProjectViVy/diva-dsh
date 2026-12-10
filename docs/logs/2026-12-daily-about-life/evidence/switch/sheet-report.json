@@ -1,0 +1,87 @@
+[
+  {
+    "file": "stitch.png",
+    "width": 1344,
+    "height": 1375,
+    "columns": 2,
+    "items": [
+      {
+        "naturalWidth": 1440,
+        "naturalHeight": 900,
+        "scale": 1,
+        "renderScale": 0.4444444444444444,
+        "sourceCrop": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 900
+        },
+        "width": 640,
+        "height": 400,
+        "labelHeight": 32,
+        "x": 24,
+        "y": 24,
+        "label": "亮色 · 任务（默认）",
+        "labelY": 432
+      },
+      {
+        "naturalWidth": 1440,
+        "naturalHeight": 900,
+        "scale": 1,
+        "renderScale": 0.4444444444444444,
+        "sourceCrop": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 900
+        },
+        "width": 640,
+        "height": 400,
+        "labelHeight": 32,
+        "x": 680,
+        "y": 24,
+        "label": "亮色 · 悄悄话",
+        "labelY": 432
+      },
+      {
+        "naturalWidth": 1440,
+        "naturalHeight": 900,
+        "scale": 1,
+        "renderScale": 0.4444444444444444,
+        "sourceCrop": {
+          "x": 0,
+          "y": 0,
+          "width": 1440,
+          "height": 900
+        },
+        "width": 640,
+        "height": 400,
+        "labelHeight": 32,
+        "x": 24,
+        "y": 472,
+        "label": "深色 · 任务",
+        "labelY": 880
+      },
+      {
+        "naturalWidth": 680,
+        "naturalHeight": 900,
+        "scale": 1,
+        "renderScale": 0.9411764705882353,
+        "sourceCrop": {
+          "x": 0,
+          "y": 0,
+          "width": 680,
+          "height": 900
+        },
+        "width": 640,
+        "height": 847,
+        "labelHeight": 32,
+        "x": 680,
+        "y": 472,
+        "label": "680 窄栏 · 任务",
+        "labelY": 1327
+      }
+    ],
+    "issues": []
+  }
+]

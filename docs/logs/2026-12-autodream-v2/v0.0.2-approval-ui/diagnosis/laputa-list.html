@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>人格 · 人格进化提案（现状）</title>
+<style>html,body{margin:0;height:100%;background:var(--dsw-alias-bg-base,#f6f7f9);color-scheme:light}</style>
+<style>
+      .laputa-panel{--lp-line:var(--dsw-alias-border-l2,rgba(127,127,127,.24));--lp-line-strong:var(--dsw-alias-border-l3,rgba(127,127,127,.4));--lp-brand:var(--dsw-alias-brand-primary,#2f6fed);--lp-ok:var(--dsw-alias-state-success-primary,#1a7f4b);--lp-warn:var(--dsw-alias-state-warn-primary,#a86a00);--lp-bad:var(--dsw-alias-state-error-primary,#c43b3b);--lp-fg:var(--dsw-alias-label-primary,#1f2329);--lp-fg2:var(--dsw-alias-label-secondary,rgba(0,0,0,.64));--lp-fg3:var(--dsw-alias-label-tertiary,rgba(0,0,0,.46));--lp-bg:var(--dsw-alias-bg-base,#fff);--lp-bg1:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.04));--lp-bg2:var(--dsw-alias-bg-layer-2,rgba(127,127,127,.08));height:100%;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box;background:var(--lp-bg);color:var(--lp-fg);font:13.5px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+      .laputa-panel *{box-sizing:border-box}
+      .laputa-panel h1,.laputa-panel h2,.laputa-panel h3,.laputa-panel p{margin:0}
+      .lp-head{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:15px 22px 13px;border-bottom:1px solid var(--lp-line);background:linear-gradient(135deg,color-mix(in srgb,var(--lp-brand) 10%,transparent),color-mix(in srgb,var(--lp-brand) 5%,transparent) 58%,transparent)}
+      .lp-kicker{margin:0 0 2px;font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--lp-fg3)}
+      .lp-head h1{font-size:19px;font-weight:660;letter-spacing:.01em}
+      .lp-sub{margin-top:3px;font-size:12px;color:var(--lp-fg2);max-width:660px}
+      .lp-dots{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px 12px;padding-top:2px;max-width:52%}
+      .lp-dot{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--lp-fg2);white-space:nowrap}
+      .lp-dot::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--lp-fg3);box-shadow:0 0 0 3px rgba(127,127,127,.12);flex:none}
+      .lp-dot.ok::before{background:var(--lp-ok);box-shadow:0 0 0 3px rgba(26,127,75,.16)}
+      .lp-dot.warn::before{background:var(--lp-warn);box-shadow:0 0 0 3px rgba(168,106,0,.16)}
+      .lp-dot.bad::before{background:var(--lp-bad);box-shadow:0 0 0 3px rgba(196,59,59,.16)}
+      .lp-alerts{flex:none;display:flex;flex-direction:column;gap:6px;padding:8px 22px 0}
+      .lp-alerts:empty{display:none}
+      .lp-alert{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:8px 11px;border-radius:9px;border:1px solid var(--lp-line-strong);background:var(--lp-bg2);font-size:12px;color:var(--lp-fg2)}
+      .lp-alert.danger{border-color:rgba(196,59,59,.35);background:rgba(196,59,59,.08);color:var(--lp-bad)}
+      .lp-alert.warn{border-color:rgba(168,106,0,.35);background:rgba(168,106,0,.08);color:var(--lp-warn)}
+      .lp-tabs{flex:none;display:flex;gap:2px;padding:0 14px;margin-top:8px;border-bottom:1px solid var(--lp-line);background:var(--lp-bg1)}
+      .lp-tab{flex:none;appearance:none;background:none;border:0;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;margin:0;padding:9px 12px 7px;font:inherit;font-size:12.5px;font-weight:500;color:var(--lp-fg2);cursor:pointer}
+      .lp-tab:hover{background:rgba(127,127,127,.08);color:var(--lp-fg)}
+      .lp-tab.on{color:var(--lp-brand);border-bottom-color:var(--lp-brand);font-weight:650}
+      .lp-tab:focus-visible{outline:2px solid var(--lp-brand);outline-offset:-2px}
+      .lp-body{flex:1;min-height:0;overflow:auto;padding:14px 20px 26px;scrollbar-gutter:stable}
+      .lp-stack{display:flex;flex-direction:column;gap:13px;width:100%;max-width:1060px;margin:0 auto}
+      .lp-card{padding:13px 15px 15px;border:1px solid var(--lp-line);border-radius:12px;background:var(--lp-bg1);box-shadow:0 1px 2px rgba(16,24,40,.04);min-width:0}
+      .lp-card-title{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;font-weight:660;margin-bottom:8px}
+      .lp-card-body{display:flex;flex-direction:column;gap:8px;min-width:0}
+      .lp-row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;font-size:12.5px}
+      .lp-row>span:first-child{color:var(--lp-fg3)}
+      .lp-row>span:last-child{word-break:break-all}
+      .lp-note{font-size:12px;color:var(--lp-fg2)}
+      .lp-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px}
+      .lp-empty{padding:12px 0;font-size:12px;color:var(--lp-fg3)}
+      .lp-pending{display:flex;flex-wrap:wrap;gap:6px}
+      .lp-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;border:1px solid rgba(168,106,0,.35);background:rgba(168,106,0,.08);color:var(--lp-warn);font-size:11px}
+      .lp-questions{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--lp-fg2)}
+      .lp-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:2px}
+      .lp-btn{appearance:none;border:1px solid var(--lp-line-strong);border-radius:8px;background:var(--lp-bg);color:var(--lp-fg);font:inherit;font-size:12.5px;font-weight:550;padding:6px 12px;cursor:pointer}
+      .lp-btn:hover{background:var(--lp-bg2)}
+      .lp-btn:focus-visible{outline:2px solid var(--lp-brand);outline-offset:1px}
+      .lp-btn.primary{border-color:var(--lp-brand);background:var(--lp-brand);color:#fff}
+      .lp-btn.primary:hover{filter:brightness(1.06)}
+      .lp-btn:disabled{opacity:.55;cursor:default}
+      .lp-btn.quiet{border-color:transparent;background:transparent;color:var(--lp-fg2);padding:2px 6px}
+      .lp-files{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px;min-height:420px}
+      .lp-file-list{display:flex;flex-direction:column;gap:6px;min-width:0}
+      .lp-file{appearance:none;width:100%;text-align:left;border:1px solid var(--lp-line);border-radius:9px;background:var(--lp-bg);color:var(--lp-fg);font:inherit;padding:8px 10px;cursor:pointer}
+      .lp-file:hover{background:var(--lp-bg2)}
+      .lp-file.on{border-color:var(--lp-brand);background:color-mix(in srgb,var(--lp-brand) 7%,transparent)}
+      .lp-file:focus-visible{outline:2px solid var(--lp-brand);outline-offset:1px}
+      .lp-file-name{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:600}
+      .lp-file-meta{margin-top:2px;font-size:11px;color:var(--lp-fg3)}
+      .lp-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:600;background:rgba(168,106,0,.1);color:var(--lp-warn);white-space:nowrap}
+      .lp-editor{display:flex;flex-direction:column;gap:9px;min-width:0}
+      .lp-editor-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+      .lp-editor-title{font-size:13.5px;font-weight:660}
+      .lp-editor-meta{font-size:11px;color:var(--lp-fg3);white-space:nowrap}
+      .lp-dirty{color:var(--lp-warn);font-weight:600}
+      .lp-textarea{width:100%;min-height:330px;resize:vertical;border:1px solid var(--lp-line-strong);border-radius:10px;background:var(--lp-bg);color:var(--lp-fg);font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:12px 13px;outline:none}
+      .lp-textarea:focus{border-color:var(--lp-brand);box-shadow:0 0 0 3px color-mix(in srgb,var(--lp-brand) 14%,transparent)}
+      .lp-textarea[readonly]{opacity:.7}
+      .lp-inline-error{font-size:12px;color:var(--lp-bad);display:flex;align-items:center;justify-content:space-between;gap:10px}
+      .lp-toast{position:sticky;bottom:0;margin-top:10px;align-self:center;padding:7px 14px;border-radius:999px;background:var(--lp-fg);color:var(--lp-bg);font-size:12px;box-shadow:0 6px 20px rgba(16,24,40,.18)}
+      .lp-history{display:flex;flex-direction:column;gap:6px}
+      .lp-history-row{display:grid;grid-template-columns:58px minmax(0,1fr) auto auto;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid var(--lp-line);border-radius:9px;background:var(--lp-bg);color:var(--lp-fg);font:inherit;padding:7px 10px;cursor:pointer}
+      .lp-history-row:hover{background:var(--lp-bg2)}
+      .lp-history-row.on{border-color:var(--lp-brand);background:color-mix(in srgb,var(--lp-brand) 7%,transparent)}
+      .lp-history-row:focus-visible{outline:2px solid var(--lp-brand);outline-offset:1px}
+      .lp-history-id{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;font-weight:650}
+      .lp-history-source{font-size:12.5px;color:var(--lp-fg2);min-width:0}
+      .lp-history-time{font-size:11px;color:var(--lp-fg3);white-space:nowrap}
+      .lp-diff-direction{margin:2px 0 10px;font-size:12.5px;color:var(--lp-fg2)}
+      .lp-diff{display:flex;flex-direction:column;gap:9px}
+      .lp-diff-file{border:1px solid var(--lp-line);border-radius:9px;background:var(--lp-bg);overflow:hidden}
+      .lp-diff-file-head{display:flex;align-items:center;gap:10px;padding:7px 10px;border-bottom:1px solid var(--lp-line);background:var(--lp-bg1)}
+      .lp-diff-file-name{font-size:12.5px;font-weight:600;flex:1;min-width:0;word-break:break-all}
+      .lp-diff-stat{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;color:var(--lp-fg2);white-space:nowrap}
+      .lp-diff-none{font-size:11.5px;color:var(--lp-fg3);white-space:nowrap}
+      .lp-diff-hunks{display:flex;flex-direction:column}
+      .lp-hunk{border-top:1px dashed var(--lp-line)}
+      .lp-hunk:first-child{border-top:0}
+      .lp-hunk-head{padding:4px 10px;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--lp-fg3);background:var(--lp-bg1)}
+      .lp-diff-line{display:flex;gap:8px;padding:1px 10px;font:11.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+      .lp-diff-line.same{color:var(--lp-fg2)}
+      .lp-diff-line.add{background:rgba(26,127,75,.1);color:var(--lp-ok)}
+      .lp-diff-line.remove{background:rgba(196,59,59,.1);color:var(--lp-bad)}
+      .lp-diff-marker{flex:none;width:8px;text-align:center;opacity:.75}
+      @media (max-width:760px){.lp-files{grid-template-columns:1fr}.lp-file-list{flex-direction:row;overflow-x:auto;padding-bottom:4px}.lp-file{min-width:180px}.lp-dots{max-width:100%}.lp-head{flex-direction:column;gap:8px}.lp-history-row{grid-template-columns:58px minmax(0,1fr) auto}.lp-history-time{display:none}}
+    </style>
+</head><body><main class="laputa-panel">
+<div class="lp-head"><div><p class="lp-kicker">LAPUTA · 人格</p><h1>人格</h1><p class="lp-sub">身份与关系</p></div></div>
+<div class="lp-body"><div class="lp-stack"><section class="lp-card"><div class="lp-card-title">人格进化提案<button class="lp-btn">刷新</button></div><p class="lp-note">审阅来源和差异后确认发布。批准后草稿会同步为已发布内容；若草稿里有人工编辑，则保留你的修改并提示。已有会话继续使用原版本。</p><button class="lp-history-row"><span>r1</span><span>人格：RELATIONSHIP · 他把「正确的做法」亲口讲出来并要求照做，说明他对同一问题的重复是在给做法本身，不是在表达不满。</span><span>待审阅</span></button></section></div></div>
+</main></body></html>

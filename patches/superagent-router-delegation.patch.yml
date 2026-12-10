@@ -1,0 +1,100 @@
+# Cordis patch-list overlay, passed at boot with `dsh --patch <this file>` (see scripts/vivy-dsh.mjs).
+# This is NOT a git patch: do not add it to patches/superagent-patches.json.
+#
+# Why: since DSH 0.2.2-rc.5 Agent Teams is a per-Session switch (default off) and `spawn_teammate`
+# no longer exists. The dsh-superagent router preset never mounted subagent tools, so the main
+# (orchestrator) Session lost every way to dispatch work. This overlay re-declares that preset with
+# the same plugins plus a delegation group copied from the worker preset, so the orchestrator can
+# spawn and message subagents again. The profile layer is applied first, so this entry wins; the
+# `name` guard makes a renamed/removed upstream row fail loudly instead of silently.
+#
+# Drift: the copied rows below are compared verbatim against superagent/cordis.patch.yml by
+# tests/superagent-router-overlay.test.mjs. If upstream changes the router preset, that test fails
+# and this file must be re-synced (append/remove the row, keep the delegation group last).
+- id: dsh-superagent-router-preset
+  name: '@deepseek-ai/dsh-agent-preset'
+  config:
+    id: dsh-superagent-router
+    name: dsh-superagent 主 Session
+    description: dsh-superagent 的主 Session 专用，不供手动选择。前台命令和任务等待超 5 秒转入后台，只含路由所需的工具。
+    order: 91
+    plugins:
+      - id: agent-instructions
+        name: '@deepseek-ai/dsh-agent-instructions'
+        config:
+          maxBytes: 65536
+      - id: time-context
+        name: '@deepseek-ai/dsh-time-context'
+      - id: shell
+        name: cordis:group
+        group: true
+        isolate:
+          shell: true
+        config:
+          - id: bash-sandbox
+            name: '@deepseek-ai/dsh-bash-sandbox'
+            disabled: !!js process.platform === 'win32'
+            config:
+              timeoutMs: 5000
+              maxTimeoutMs: 5000
+          - id: pwsh-sandbox
+            name: '@deepseek-ai/dsh-pwsh-sandbox'
+            disabled: !!js process.platform !== 'win32'
+            config:
+              timeoutMs: 5000
+              maxTimeoutMs: 5000
+          - id: tool-bash
+            name: '@deepseek-ai/dsh-tool-bash'
+            disabled: !!js process.platform === 'win32'
+          - id: tool-pwsh
+            name: '@deepseek-ai/dsh-tool-pwsh'
+            disabled: !!js process.platform !== 'win32'
+      - id: tool-fs
+        name: '@deepseek-ai/dsh-tool-fs'
+        config:
+          write: false
+          edit: false
+      - id: tool-jobs
+        name: '@deepseek-ai/dsh-tool-jobs'
+        config:
+          waitTimeoutMs: 5000
+          maxWaitTimeoutMs: 5000
+      - id: skill-filesystem
+        name: '@deepseek-ai/dsh-skill-filesystem'
+      - id: tool-skill
+        name: '@deepseek-ai/dsh-tool-skill'
+      - id: compaction
+        name: cordis:group
+        group: true
+        isolate:
+          compaction: true
+          toolResultPruner: true
+        config:
+          - id: compaction-basic
+            name: '@deepseek-ai/dsh-compaction-basic'
+          - id: command-compact
+            name: '@deepseek-ai/dsh-command-compact'
+          - id: tool-result-pruner
+            name: '@deepseek-ai/dsh-compaction-tool-result-pruner'
+            config:
+              thresholdChars: 8192
+              headChars: 4096
+              tailChars: 1024
+      # Copied from the dsh-superagent-worker preset: standard subagent delegation and its control
+      # tools. Children run under DSH's `standard` preset. Keep this group last.
+      - id: delegation
+        name: cordis:group
+        group: true
+        isolate:
+          workflowEngine: true
+        config:
+          - id: tool-subagent-control
+            name: '@deepseek-ai/dsh-tool-subagent-control'
+          - id: tool-subagent
+            name: '@deepseek-ai/dsh-tool-subagent'
+            config:
+              provider: spawn
+              toolName: subagent
+              modelSelection: true
+              modelDiscovery: true
+              agentPreset: standard

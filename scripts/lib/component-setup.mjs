@@ -202,5 +202,8 @@ export function componentPackages(root) {
        没有 index.js/cordis.patch.yml，所以登记在这里只是让 setup 认得它的依赖，
        不会往宿主里插任何运行时行为。接线批次再补那三件事。 */
     ['dsh-surfchannel', join(root, 'plugins', 'dsh-surfchannel')],
+    /* 2026-12-04 从 `user-plugins/daydream-badge` 收编：长期维护的插件进 `plugins/`，
+       读新的进化读模型（`/dsh-evolution/api/daydream` + `/approvals`）。 */
+    ['dsh-daydream-badge', join(root, 'plugins', 'dsh-daydream-badge')],
   ]
 }

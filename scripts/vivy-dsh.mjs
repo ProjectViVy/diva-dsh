@@ -17,7 +17,7 @@ import {
   home, partErrors, processes, profileDir, pruneLogs, recordPid, report, runtimeUp, serving, sleep, state,
 } from './lib/vivy.mjs'
 import { applyReset, pendingRequest } from '../plugins/dsh-superagent-reset/lib/reset.mjs'
-import { ensureRootWorkspace, panelLinkFromLogs, prepareLocalDirectories, sourceRuntimeInvocation, verifyPinnedSubmodule } from './lib/source.mjs'
+import { SUPERAGENT_ROUTER_OVERLAY, ensureRootWorkspace, panelLinkFromLogs, prepareLocalDirectories, sourceRuntimeInvocation, verifyPinnedSubmodule } from './lib/source.mjs'
 import { componentMigrationReady, componentPackages, inspectComponents } from './lib/component-setup.mjs'
 import {
   clearProxyConfig, describeProxy, proxyConfigFile, proxyReport, readLaunchedProxy,
@@ -237,7 +237,7 @@ async function start() {
     const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*/, '').replace('T', '-')
     const log = join(ARTIFACTS, `vivy-dsh-${PROFILE}-${stamp}-${process.pid}.log`)
     const fd = openSync(log, 'a')
-    const invocation = sourceRuntimeInvocation(ROOT, ['--profile', PROFILE, '--no-open'])
+    const invocation = sourceRuntimeInvocation(ROOT, ['--profile', PROFILE, '--patch', join(ROOT, SUPERAGENT_ROUTER_OVERLAY), '--no-open'])
     // Resolve before spawning: a broken configuration must fail here instead of leaving a
     // service that silently connects directly while the operator believes it is proxied.
     const proxy = resolveProxy({ root: ROOT, flag: proxyFlag(), env: invocation.env })

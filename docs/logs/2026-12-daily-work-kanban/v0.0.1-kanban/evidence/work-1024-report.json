@@ -1,0 +1,23 @@
+[
+  {
+    "file": "page.png",
+    "state": null,
+    "size": "1024x900",
+    "zoom": 1,
+    "animationWaitMs": 44,
+    "issues": [
+      "控制台错误：[deepseek-account] notification read failed; retaining cards and retrying on the next poll",
+      "控制台错误：[deepseek-account] account read failed Object"
+    ],
+    "lint": [
+      {
+        "rule": "smallText",
+        "label": "文字小于 11px",
+        "count": 1,
+        "examples": [
+          "span._3dS5Fa_time._3dS5Fa_timestamp「6分钟」（10px）"
+        ]
+      }
+    ]
+  }
+]

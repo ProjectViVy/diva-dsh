@@ -363,6 +363,188 @@ test('门面：降级门面上也有 remove（没 DSH_HOME 时是 dependency_mis
   assert.equal(result.code, 'dependency_missing')
 })
 
+/* ───────────────────────── 手动运行（runNow） ───────────────────────── */
+
+/** 一个够调度器单独跑的内存台：真 store + 假适配器 + 固定时钟。 */
+function runNowBench(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-assistant-runnow-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const store = createStore({ dir })
+  const adapter = {
+    kind: 'memory',
+    arm: async () => ({ ok: true, scheduleId: 'mem-1' }),
+    disarm: async () => ({ ok: true, deleted: true }),
+    next: async () => undefined,
+  }
+  /* 固定时钟：周期规则算出来的下一次不会随跑测试的时间漂。 */
+  const now = Date.parse('2026-12-09T02:00:00.000Z')
+  return { store, scheduler: new AssistantScheduler({ store, adapter, now: () => now }) }
+}
+
+const routineBody = (over = {}) => ({
+  kind: 'routine',
+  title: '整理今天要跟进的事',
+  instruction: '把今天的邮件和待办过一遍。',
+  timeZone: 'Asia/Shanghai',
+  rule: { type: 'daily', time: '09:00' },
+  ...over,
+})
+
+test('runNow：只校验并拼事件，不写盘；槽位就是当前的 nextRunAt', async (t) => {
+  const { store, scheduler } = runNowBench(t)
+  const created = await scheduler.upsert(routineBody())
+  assert.equal(created.ok, true, JSON.stringify(created))
+  const before = JSON.parse(JSON.stringify(store.snapshot()[0]))
+
+  const result = await scheduler.runNow({ id: created.item.id, expectedVersion: created.item.version })
+  assert.equal(result.ok, true, JSON.stringify(result))
+  assert.equal(result.event.slot, `${created.item.id}@${created.item.version}#${created.item.nextRunAt}`)
+  assert.equal(result.event.at, created.item.nextRunAt)
+  assert.equal(result.event.version, created.item.version)
+  /* 结算是派工器的事：这一步写入任何东西都会让「没派出去」变成假成功。 */
+  assert.deepEqual(store.snapshot()[0], before, 'runNow 本身不许改记录')
+})
+
+test('runNow：提醒 / 暂停 / 版本不符 / 不存在 / 没有下次时间都被明确拒绝', async (t) => {
+  const { store, scheduler } = runNowBench(t)
+  const reminder = await scheduler.upsert(routineBody({ kind: 'reminder', adapter: { sessionId: 'session-host' } }))
+  assert.equal(reminder.ok, true, JSON.stringify(reminder))
+  const denied = await scheduler.runNow({ id: reminder.item.id, expectedVersion: reminder.item.version })
+  assert.equal(denied.code, 'invalid_input')
+  assert.match(denied.message, /提醒/)
+
+  const routine = await scheduler.upsert(routineBody())
+  assert.equal(routine.ok, true, JSON.stringify(routine))
+  const stale = await scheduler.runNow({ id: routine.item.id, expectedVersion: routine.item.version + 5 })
+  assert.equal(stale.code, 'version_conflict')
+
+  await scheduler.pause({ id: routine.item.id, expectedVersion: routine.item.version })
+  const paused = await scheduler.runNow({ id: routine.item.id })
+  assert.equal(paused.code, 'invalid_input')
+  assert.match(paused.message, /paused/)
+
+  assert.equal((await scheduler.runNow({ id: 'sch_nope' })).code, 'not_found')
+
+  /* 活跃但没有 nextRunAt 是坏状态（手改盘才会出现）：拒绝，不去猜一个时间跑。 */
+  const live = await scheduler.upsert(routineBody({ title: '坏记录' }))
+  assert.equal(live.ok, true, JSON.stringify(live))
+  await store.mutate((items) => {
+    const record = items.find(item => item.id === live.item.id)
+    delete record.nextRunAt
+  })
+  const broken = await scheduler.runNow({ id: live.item.id })
+  assert.equal(broken.code, 'invalid_input')
+  assert.match(broken.message, /没有下次时间/)
+})
+
+test('路由：手动运行走同一条派工链，回的是结算之后的记录', async (t) => {
+  const kit = await mount(t, { config: { adapter: 'memory' } })
+  /* 假的编排器：受信输入通路的两个端点（与真宿主同路径）。 */
+  kit.routes.push({
+    path: '/orchestrator/api/subject',
+    handler: (req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ subjectId: 'subj_test' }))
+    },
+  })
+  const submitted = []
+  kit.routes.push({
+    path: '/orchestrator/api/inputs',
+    handler: (req, res) => {
+      const chunks = []
+      req.on('data', chunk => chunks.push(chunk))
+      req.on('end', () => {
+        submitted.push(JSON.parse(Buffer.concat(chunks).toString('utf8')))
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ triggerId: 'input_test', outcome: 'stored' }))
+      })
+    },
+  })
+
+  const created = await kit.call('/dsh-assistant/api/schedules', {
+    method: 'POST',
+    body: JSON.stringify({
+      action: 'upsert',
+      input: {
+        kind: 'routine',
+        title: '现在就跑一次',
+        instruction: '把今天要跟进的事过一遍。',
+        timeZone: 'Asia/Shanghai',
+        rule: { type: 'at', at: new Date(Date.now() + 86_400_000).toISOString() },
+      },
+    }),
+  })
+  assert.equal(created.status, 200, JSON.stringify(created.body))
+
+  const ran = await kit.call('/dsh-assistant/api/schedules', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'runNow', id: created.body.item.id, expectedVersion: created.body.item.version }),
+  })
+  assert.equal(ran.status, 200, JSON.stringify(ran.body))
+  assert.equal(ran.body.ok, true)
+  assert.equal(ran.body.item.lastRun.outcome, 'dispatched', '派工成功要留证据')
+  assert.equal(ran.body.item.delivery.path, 'assistant')
+  assert.equal(ran.body.item.version, created.body.item.version + 1, '结算会升版本')
+  assert.equal(ran.body.item.status, 'completed', '一次性安排跑完就完成')
+  assert.equal(submitted.length, 1, '只派一次')
+  assert.equal(submitted[0].payload.text, '把今天要跟进的事过一遍。', '派工文本是记录自己的 instruction')
+  assert.equal(submitted[0].provenance.actor, 'assistant')
+
+  /* 页面拿到的就是这条：再读 /state 与回包一致。 */
+  const state = await kit.call('/dsh-assistant/api/state')
+  const row = state.body.schedules.find(item => item.id === created.body.item.id)
+  assert.equal(row.version, ran.body.item.version)
+})
+
+test('路由：派工通道不通时如实记 blocked，不假装跑过', async (t) => {
+  const kit = await mount(t, { config: { adapter: 'memory' } })
+  const created = await kit.call('/dsh-assistant/api/schedules', {
+    method: 'POST',
+    body: JSON.stringify({
+      action: 'upsert',
+      input: {
+        kind: 'routine',
+        title: '通道断了也要说清楚',
+        instruction: '把今天要跟进的事过一遍。',
+        timeZone: 'Asia/Shanghai',
+        rule: { type: 'at', at: new Date(Date.now() + 86_400_000).toISOString() },
+      },
+    }),
+  })
+  assert.equal(created.status, 200, JSON.stringify(created.body))
+
+  const ran = await kit.call('/dsh-assistant/api/schedules', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'runNow', id: created.body.item.id, expectedVersion: created.body.item.version }),
+  })
+  assert.equal(ran.status, 200, JSON.stringify(ran.body))
+  assert.equal(ran.body.item.lastRun.outcome, 'blocked')
+  assert.equal(ran.body.item.delivery.status, 'blocked')
+  assert.match(ran.body.item.delivery.reason, /orchestrator_unavailable/)
+})
+
+test('门面：runNow 接到了服务层的 runNow，报错文案列得出它', async () => {
+  const calls = []
+  const stub = {
+    runNow: async (command) => {
+      calls.push(command)
+      return { ok: true, item: null, event: { id: 'sch_x' } }
+    },
+  }
+  const result = await dispatchCommand(stub, { action: 'runNow', id: 'sch_abc123def456', expectedVersion: 7 })
+  assert.equal(result.ok, true)
+  assert.deepEqual(calls, [{ id: 'sch_abc123def456', expectedVersion: 7 }])
+  const unknown = await dispatchCommand(stub, { action: 'trigger' })
+  assert.equal(unknown.code, 'invalid_input')
+  assert.match(unknown.message, /runNow/)
+
+  const denied = unavailableScheduler('没有 DSH_HOME')
+  assert.equal(typeof denied.runNow, 'function', '少了这个方法，页面手动运行会 TypeError')
+  const missing = await denied.runNow({ id: 'sch_abc123def456' })
+  assert.equal(missing.ok, false)
+  assert.equal(missing.code, 'dependency_missing')
+})
+
 
 
 

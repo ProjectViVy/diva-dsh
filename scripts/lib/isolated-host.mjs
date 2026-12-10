@@ -20,7 +20,7 @@ import {
   copyFileSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, readlinkSync,
   realpathSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from 'node:fs'
-import { join } from 'node:path'
+import { join, dirname, resolve } from 'node:path'
 
 import { sourceRuntimeInvocation } from './source.mjs'
 
@@ -74,6 +74,12 @@ export function copyTree(from, to) {
       } catch {
         // 有的重解析点读不出链接目标，退化成指向真实路径的 junction。
         link = realpathSync(source)
+      }
+      /* 悬空链接（例如已退役的 dsh-live2d）不能重建：Windows 建 junction 指向不存在的
+         目录会 ENOENT。宿主本来也会跳过缺失 bundle，所以复制时跳过、不伪造目标。 */
+      if (!existsSync(resolve(dirname(source), link))) {
+        console.log(`== 跳过悬空链接：${source} → ${link}`)
+        continue
       }
       symlinkSync(link, target, 'junction')
       continue

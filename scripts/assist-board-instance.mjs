@@ -60,6 +60,11 @@ const host = createIsolatedHost({
 const { base, prepareHome, writeConfig, startHost, stopHost, killOrphans, api, post } = host
 const { readSessionId, waitSessionId } = host
 
+/** 目标播种与动作都走契约 §8 的信封。 */
+const goalsApi = body => post('/dsh-assistant/api/goals', body)
+const schedules = body => post('/dsh-assistant/api/schedules', body)
+const whispersApi = body => post('/dsh-assistant/api/whispers', body)
+
 /* ───────────────────────────── 存储注入（文档化） ───────────────────────────── */
 
 function readStore(file) {
