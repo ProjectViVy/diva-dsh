@@ -38,10 +38,19 @@ test('the group ships inside the package', () => {
   assert.ok(manifest.files.includes('sidebar-core.js'), 'package.json would not publish sidebar-core.js')
 })
 
-test('the groups name their members off the label, not off a position', () => {
+/* 2026-12-03：判据从「只有标签」改成四层（声明 → 结构 → 标签 → 位置边界）。
+   这一条钉住前两层还在：插件可以在自己的图标上声明归属，而常驻的两行（`更多`、
+   `插件`）在换语言后仍能靠结构认出来——`aria-haspopup="menu"` 是 Menu 的 launcher，
+   `panelUnpin` 缺席是固定面板行。标签白名单只剩没有结构标记的行（`日常`、
+   `自动化任务`）和窄栏兜底，所以中英文字面量仍然要留在源码里。 */
+test('membership comes from the declaration, then the row structure, then the label', () => {
   const source = readFileSync(join(plugin, 'sidebar-core.js'), 'utf8')
   assert.ok(source.includes('VIVY心核'), 'the core group caption is not the product name')
   assert.ok(source.includes('VIVY工具'), 'the tools group caption is not the product name')
+  // A panel that ships `data-vivy-group` on its icon outranks every other source.
+  assert.match(source, /data-vivy-group/, 'a panel cannot declare its group')
+  assert.match(source, /aria-haspopup/, 'the More launcher is not recognised by its menu button')
+  assert.match(source, /panelUnpin/, 'the fixed plugins row is not recognised by its missing unpin control')
   // Member count moves with what is installed and pinned, so nothing may pin a
   // number, and the resident rows are told apart by their accessible name.
   assert.match(source, /aria-label/)
@@ -55,8 +64,11 @@ test('the groups name their members off the label, not off a position', () => {
      要求它留在白名单里。 */
   assert.doesNotMatch(source, /\|相遇\|/, 'the character stage row is gone; the allow-list must not keep a dead label')
   assert.match(source, /日常/, 'the daily page must keep its own row')
-  // 上下文洞察 / 个人助手 / 技能与连接器 are tools members; every other non-resident row stays in 心核.
+  // 上下文洞察 / 个人助手 / 技能与连接器 / MSP are tools members; every other non-resident row stays in 心核.
   assert.match(source, /上下文洞察/)
+  /* MSP registers at order 40 — behind every tool — so it has to be named here
+     or it renders inside the tools block while the sheet files it under 心核. */
+  assert.match(source, /MSP/, 'MSP must stay in the tools allow-list, not fall through to 心核')
   assert.match(source, /Context Insights/i, 'the tools allow-list must carry the English label too')
   /* 2026-11-29：主人决定小组件不做 DIVA 内置（改走 PENS），所以它**不该**再留在
      工具白名单里。这条从「必须有」翻成「不许有」——留一个不再存在的面板名，
@@ -159,24 +171,45 @@ function resolveJsdom() {
 }
 
 /* A nav shaped like the shell's: resident rows first (one of them wrapped in the
-   0.2.2 `panelEntry`), then the product panels, then the tools. `width` decides
-   which layout the script settles into, because the rail is measured on the nav
-   rather than read off a class — the shell keeps the wide content mounted for
-   150ms while the column slides. */
-const LABELS = ['插件', '自动化任务', 'SurfCore', 'Superagent', '记忆卡片', '记忆宫殿', '人格', '进化', '我看到了', '上下文洞察', '更多']
-const KEEP = /^(插件|自动化任务|更多)$/
-function navMarkup() {
-  return LABELS.map((label) => {
-    const inner = `<button class="panelRow_x" aria-label="${label}">${label}</button>`
-    if (KEEP.test(label) || label === '更多') return `<div class="panelEntry_x panelEntryWide_x">${inner}<button class="panelUnpin_x" aria-label="取消固定 ${label}"></button></div>`
-    return `<div class="panelEntry_x panelEntryWide_x">${inner}<button class="panelUnpin_x" aria-label="取消固定 ${label}"></button></div>`
+   0.2.2 `panelEntry`), then the product panels, then the tools, then More.
+   `width` decides which layout the script settles into, because the rail is
+   measured on the nav rather than read off a class — the shell keeps the wide
+   content mounted for 150ms while the column slides.
+
+   The labels and their order are the live install's (2026-12-03): `日常` rides
+   above 插件, 自动化任务 shares `order: 10` and therefore lands after two members,
+   and MSP registers at `order: 40` — behind every tool. A fixture that leaves a
+   real row out cannot fail on that row's grouping, which is how MSP stayed
+   misfiled while these tests were green.
+
+   The row shapes are the shell's too, and two of them are what the structure
+   rules read: `更多` is `PanelMoreMenu`'s launcher — a `panelRow` button with
+   `aria-haspopup="menu"` inside the menu's anchor span, with no unpin control —
+   and `插件` is the fixed panel, the one row `canUnpin={id !== FIXED_PANEL_ID}`
+   keeps unpinnable, so wide it renders without a `panelUnpin` button. Every
+   other panel gets one, and the rail (`wide` false) renders no unpin control at
+   all. An older fixture gave every row an unpin button and no menu attribute on
+   the launcher, which made both structural identities untestable — that is how
+   the localised labels and MSP stayed green. */
+const LABELS = ['日常', '插件', 'SurfCore', 'Superagent', '自动化任务', '记忆卡片', '记忆宫殿', '人格', '进化', '我看到了', '个人助手', '技能与连接器', '上下文洞察', 'MSP', '更多']
+function navMarkup({ labels = LABELS, wide = true, declared = {}, more = '更多', fixed = '插件' } = {}) {
+  return labels.map((label) => {
+    if (label === more) {
+      return `<span class="moreAnchor_x"><button class="panelRow_x" aria-label="${label}" aria-haspopup="menu">${label}</button></span>`
+    }
+    const mark = declared[label] === undefined ? '' : `<svg class="panelGlyph_x" data-vivy-group="${declared[label]}"></svg>`
+    const inner = `<button class="panelRow_x" aria-label="${label}">${mark}${label}</button>`
+    // The fixed panel and the rail both render no unpin control; the rail renders
+    // none because `wide && canUnpin` is false for every row there.
+    const unpin = wide && label !== fixed ? `<button class="panelUnpin_x" aria-label="取消固定 ${label}"></button>` : ''
+    return `<div class="panelEntry_x${wide ? ' panelEntryWide_x' : ''}">${inner}${unpin}</div>`
   }).join('')
 }
 
-async function railPage({ width = 36 } = {}) {
+async function railPage({ width = 36, labels = LABELS, declared = {}, more = '更多', fixed = '插件' } = {}) {
   const { JSDOM } = resolveJsdom()
   const dom = new JSDOM(
-    `<!doctype html><html><body><div class="root"><nav class="panelList_x">${navMarkup()}</nav></div></body></html>`,
+    `<!doctype html><html><body><div class="root"><nav class="panelList_x">${navMarkup({ labels, wide: width > 80, declared, more, fixed })}</nav></div></body></html>`,
     { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true },
   )
   const { window } = dom
@@ -195,6 +228,30 @@ async function railPage({ width = 36 } = {}) {
   window.eval(readFileSync(join(plugin, 'sidebar-core.js'), 'utf8'))
   await new Promise((resolve) => setTimeout(resolve, 200))
   return { dom, window, document, nav }
+}
+
+/* Reading the built list back: which row is which, and whether the groups really
+   are the contiguous blocks the stylesheet assumes. */
+const labelOf = (row) => row.querySelector('[class*="panelRow"]')?.getAttribute('aria-label')
+const navRow = (nav, label) => [...nav.children].find((el) => labelOf(el) === label)
+const headOf = (document, id) => document.querySelector(`[data-diva-head="${id}"]`)
+
+/* A shut group is hidden through `[data-diva-tools="collapsed"] >
+   [data-diva-group="tools"]`, so each group's rows must sit as one block behind
+   its own header. A row outside its block survives its own fold; a row of the
+   other group inside the block vanishes with a fold that does not own it. */
+function assertBlocks(nav) {
+  const order = [...nav.children]
+  const headers = order.filter((el) => el.hasAttribute('data-diva-head')).map((el) => el.dataset.divaHead)
+  assert.deepEqual(headers, ['core', 'tools'], 'the two groups are not both there, in order')
+  let current = null
+  for (const el of order) {
+    if (el.hasAttribute('data-diva-head')) current = el.dataset.divaHead
+    else if (el.classList.contains('diva-core-row')) {
+      assert.equal(el.dataset.divaGroup, current,
+        `${labelOf(el)} is filed as ${el.dataset.divaGroup} but renders in the ${current} block`)
+    }
+  }
 }
 
 test('rail: the headers stay, the members step out, and each header becomes a folder', async () => {
@@ -243,7 +300,7 @@ test('rail: the other folder takes the card over instead of stacking a second on
   assert.equal(pops[0].querySelector('.diva-core-pop-head').textContent, 'VIVY工具')
   assert.deepEqual(
     [...pops[0].querySelectorAll('.diva-core-pop-label')].map((el) => el.textContent),
-    ['上下文洞察'],
+    ['个人助手', '技能与连接器', '上下文洞察', 'MSP'],
     'the tools card does not list the tools',
   )
   assert.equal(core.getAttribute('aria-expanded'), 'false', 'the folder that lost the card still claims it is open')
@@ -302,6 +359,135 @@ test('wide: a header still shuts its own members and stores that', async () => {
   assert.equal(nav.getAttribute('data-diva-core'), 'collapsed', 'the wide layout did not record the shut group')
   assert.equal(window.localStorage.getItem('dsh.vivy.sidebar.core.v1'), 'collapsed')
   assert.equal(document.getElementById('diva-group-pop'), null, 'the wide layout opened a rail card')
+})
+
+test('a member never renders on the far side of the other group', async () => {
+  /* The grouping hides a shut group through `[data-diva-<group>="collapsed"] >
+     [data-diva-group="<group>"]`, so a group's rows have to be one block. A row
+     whose label keeps it in 心核 while its `order` sorts it behind the tools
+     breaks that: shutting 工具 leaves it standing alone under the header, and
+     shutting 心核 then removes a row that sits among the tools — reported on
+     2026-12-03 for MSP, which registers at `order: 40`. The position rule now
+     makes the block by construction; this pins the built DOM, not the code. */
+  const { document, nav } = await railPage({ width: 228 })
+  const head = (id) => document.querySelector(`[data-diva-head="${id}"]`)
+  const label = (row) => row.querySelector('[class*="panelRow"]')?.getAttribute('aria-label')
+  const members = [...document.querySelectorAll('.diva-core-row')]
+  const toolsHead = head('tools')
+  assert.notStrictEqual(toolsHead, null, 'the tools header is missing')
+  assertBlocks(nav)
+  /* MSP specifically: a tool, so a shut 工具 folds it and a shut 心核 cannot. */
+  const msp = members.find((row) => label(row) === 'MSP')
+  assert.notStrictEqual(msp, undefined, 'the MSP row is not recognised as a member')
+  assert.equal(msp.dataset.divaGroup, 'tools', 'MSP would be stranded in the tools block as a 心核 member')
+  const core = head('core')
+  core.click()
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  assert.equal(nav.dataset.divaCore, 'collapsed')
+  assert.equal(msp.dataset.divaGroup, 'tools', 'shutting 心核 rewrote a tools member')
+  core.click()
+  toolsHead.click()
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  assert.equal(nav.dataset.divaTools, 'collapsed', 'shutting 工具 does not fold the tools')
+  assert.equal(msp.dataset.divaGroup, 'tools')
+})
+
+/* The 2026-12-03 fault, with a panel the script has never heard of: `order` past
+   the tools puts it inside the tools block, and its label (not in `TOOL`) filed it
+   under 心核 — a lone row that survived 心核's fold and vanished with 工具's. The
+   position rule now sweeps it into the block, so the fold has an owner for it. */
+test('an unknown panel sorted behind the tools folds with them instead of standing alone', async () => {
+  const labels = [...LABELS.slice(0, -1), '新面板', '更多']
+  const { document, nav } = await railPage({ width: 228, labels })
+  const row = navRow(nav, '新面板')
+  assert.notStrictEqual(row, undefined, 'the fixture lost the unknown panel')
+  assert.equal(row.dataset.divaGroup, 'tools', 'a panel sorted behind the tools is filed as 心核 again')
+  assertBlocks(nav)
+  /* Shutting 工具 takes every row of the block with it, the unknown one included;
+     shutting 心核 leaves it alone. */
+  headOf(document, 'tools').click()
+  await new Promise((resolve) => setTimeout(resolve, 100))
+  assert.equal(nav.dataset.divaTools, 'collapsed', 'shutting 工具 no longer folds the block')
+  assert.equal(row.dataset.divaGroup, 'tools', 'the unknown panel would outlive its own fold')
+  assertBlocks(nav)
+})
+
+/* `plugins.more` and `plugins` are locale-owned strings — `Más` / `その他` and
+   `Complementos` / `Плагины` name the same two rows the Chinese list calls 更多 and
+   插件. Reading only the label folded `Más` into a group (taking the tail with it)
+   and filed the tools behind it under 心核. Their structure says it without the
+   word: the launcher opens a menu, the fixed panel cannot be unpinned. */
+test('localised labels keep the launcher in the tail and the plugins row resident', async () => {
+  const labels = ['日常', 'Complementos', 'SurfCore', 'Superagent', '自动化任务', '记忆卡片', '记忆宫殿', '人格', '进化', '我看到了', '个人助手', '技能与连接器', '上下文洞察', 'MSP', 'Más']
+  const { document, nav } = await railPage({ width: 228, labels, more: 'Más', fixed: 'Complementos' })
+  const more = navRow(nav, 'Más')
+  const plugins = navRow(nav, 'Complementos')
+  assert.notStrictEqual(more, undefined, 'the fixture lost the localised launcher')
+  assert.notStrictEqual(plugins, undefined, 'the fixture lost the localised plugins row')
+  assert.equal(more.querySelector('[class*="panelRow"]').getAttribute('aria-haspopup'), 'menu')
+  assert.ok(!more.classList.contains('diva-core-row'), 'the launcher was folded into a group and lost its tail')
+  assert.ok(!plugins.classList.contains('diva-core-row'), 'the plugins row was folded into a group under a localised label')
+  /* The launcher is still the tail, and the plugins row still sits in front of the
+     groups — the stray-row pass must not drag either one in front of a header. */
+  const order = [...nav.children]
+  assert.ok(order.indexOf(more) > order.indexOf(headOf(document, 'tools')), 'the launcher is no longer behind both groups')
+  assert.ok(order.indexOf(plugins) < order.indexOf(headOf(document, 'core')), 'the plugins row no longer sits above the groups')
+  assertBlocks(nav)
+  // The tools block is still the tools: reading `Más` as a member did not take a
+  // real row with it.
+  assert.equal(navRow(nav, 'MSP').dataset.divaGroup, 'tools')
+})
+
+/* The rail renders no unpin control at all, so "no unpin" cannot say which row is
+   the fixed panel there: the rule has to stay off rather than call every row
+   resident. `日常` / `插件` / `自动化任务` fall back to the label whitelist exactly as
+   before (the launcher is still caught by its menu button even in the rail). */
+test('narrow rail: without unpin controls the whitelist still keeps the resident rows', async () => {
+  const { document, nav } = await railPage()
+  assert.equal(nav.querySelectorAll('[class*="panelUnpin"]').length, 0, 'the rail fixture still renders unpin controls')
+  assert.equal(nav.dataset.divaRail, 'true', 'the run did not settle into the rail')
+  for (const label of ['日常', '插件', '自动化任务', '更多']) {
+    const row = navRow(nav, label)
+    assert.notStrictEqual(row, undefined, `the fixture lost ${label}`)
+    assert.ok(!row.classList.contains('diva-core-row'), `${label} was folded into a group in the rail`)
+  }
+  /* Unchanged grouping: 心核 holds the product panels, 工具 the tools plus MSP. */
+  assert.deepEqual([...nav.children].filter((el) => el.classList.contains('diva-core-row'))
+    .map((el) => el.querySelector('[class*="panelRow"]').getAttribute('aria-label')),
+  ['SurfCore', 'Superagent', '记忆卡片', '记忆宫殿', '人格', '进化', '我看到了', '个人助手', '技能与连接器', '上下文洞察', 'MSP'])
+  assertBlocks(nav)
+})
+
+/* The row's own declaration outranks its label, and the position rule runs last
+   over the whole list: 人格 reads like a 心核 panel but declares tools, so the
+   tools block starts there and sweeps the rows behind it in; 修女 declares 心核 but
+   renders behind that block, so it folds with the block instead of reopening a
+   心核 row among the tools. */
+test('a declaration outranks the label, and the position rule lands last', async () => {
+  const labels = ['日常', '插件', 'SurfCore', '人格', '记忆卡片', '个人助手', '上下文洞察', '修女', '更多']
+  const declared = { '人格': 'tools', '修女': 'core' }
+  const { document, nav } = await railPage({ width: 228, labels, declared })
+  const split = navRow(nav, '人格')
+  assert.notStrictEqual(split, undefined, 'the fixture lost the declared row')
+  assert.equal(split.dataset.divaGroup, 'tools', 'a declared tools row was filed by its label')
+  assert.equal(headOf(document, 'tools').nextElementSibling, split, 'the tools block does not start at the declared row')
+  assertBlocks(nav)
+  // Everything from the declared row down is swept into the block, declared tool
+  // or not.
+  assert.equal(navRow(nav, '记忆卡片').dataset.divaGroup, 'tools', 'the position rule did not extend the block')
+  assert.equal(navRow(nav, '修女').dataset.divaGroup, 'tools',
+    'a core declaration behind the tools block reopened a 心核 row among the tools')
+})
+
+/* A declaration is a plugin's claim, and a typo in it must not be able to kill the
+   whole enhancement: only the two group ids are accepted, anything else falls
+   through to the allow-list like no declaration at all. */
+test('a declaration naming a group that does not exist is ignored', async () => {
+  const labels = ['日常', '插件', 'SurfCore', '怪面板', '个人助手', '更多']
+  const { document, nav } = await railPage({ width: 228, labels, declared: { '怪面板': 'vibes' } })
+  assert.equal(document.querySelector('[data-diva-group="vibes"]'), null, 'an unknown group id was written to the DOM')
+  assert.equal(navRow(nav, '怪面板').dataset.divaGroup, 'core', 'an unknown group id displaced the fallback')
+  assertBlocks(nav)
 })
 
 test('the script reads the rail off the nav box, never off a member row', () => {

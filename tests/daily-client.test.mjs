@@ -292,10 +292,24 @@ test('左栏入口在「插件」(order 0) 之前，且名字在 VIVY 分组白�
 
 // ── 假渲染 ────────────────────────────────────────────────────────────────────
 
-function render() {
+/** 取某个主面板的组件：`daily` 是「日常」，`assistant` 是「个人助手」。
+    悄悄话整页 2026-12-10 搬进后者，所以两个面板都要能单独摆出来。 */
+function pageOf(key) {
   const { registered } = runApply();
-  const Page = registered.find((entry) => entry.def.name === 'main').render;
-  let nodes = paint(Page);
+  const entry = registered.find((item) => item.def.name === 'main' && item.def.key === key);
+  assert.ok(entry, `缺主面板「${key}」`);
+  return entry.render;
+}
+
+function render(key = 'daily') {
+  const Page = pageOf(key);
+  return drainPage(() => Page({}));
+}
+
+/* paint 一次，再把 effect 排空到「不脏」为止（最多四轮）。
+   `render` 渲染整页，`renderWith` 渲染单个组件（「关于她」这类只跟 props 的），两边同一套规矩。 */
+function drainPage(paintOnce) {
+  let nodes = paint(paintOnce);
   /* effect 跑到稳定为止（最多四轮）：effect 里的 setState 会再触发一轮，
      依赖没变的 effect 不会重跑，所以 retain 不会虚高。 */
   for (let pass = 0; pass < 4 && (pendingEffects.length > 0 || dirty); pass += 1) {
@@ -306,9 +320,16 @@ function render() {
     }
     if (!dirty) break;
     dirty = false;
-    nodes = paint(Page);
+    nodes = paint(paintOnce);
   }
   return nodes;
+}
+
+/** 只渲染一个组件、只给它这套 props。给「组件自己跟 props 走」的断言用。
+ *  走 createElement 而不是直接调函数，`flatten` 才会给它自己的组件路径——
+ *  直接调会和根组件共用 `root#s#0` 这个 hook 槽，读到别人的 state。 */
+function renderWith(Component, props) {
+  return drainPage(() => fakeReact.createElement(Component, props));
 }
 
 /* 反复 paint + 排空 effect，直到异步链路全部落地。
@@ -317,12 +338,12 @@ function render() {
    下一次 render() 会重跑 effect——但 effect 依赖没变就不会再发请求，state 却是上次
    落地的那份，于是「数据到了但界面还是空的」。这里在每一轮 await 之后重画，直到
    没有 pending effect 也不脏为止。 */
-async function renderSettled(limit = 40) {
-  let nodes = render();
+async function renderSettled(limit = 40, key = 'daily') {
+  let nodes = render(key);
   for (let pass = 0; pass < limit; pass += 1) {
     await new Promise((resolve) => setTimeout(resolve, 0));
     const busy = pendingEffects.length > 0 || dirty;
-    nodes = render();
+    nodes = render(key);
     if (!busy && pendingEffects.length === 0 && !dirty) return nodes;
   }
   return nodes;
@@ -426,12 +447,11 @@ test('整页是两栏：左对话栏 + 右台账栏', () => {
   assert.ok(byClass(nodes, 'desk')[0], '缺两栏容器');
   assert.ok(byClass(nodes, 'chat')[0], '缺左栏');
   assert.ok(byClass(nodes, 'ledger')[0], '缺右栏');
-  /* 四个页签。2026-11-18 主人要让「任务」页消失，那时它接不了数据源、只是一句空话；
-     2026-11-27 的 cadd9dc 把它请回来了，但换了一种东西：这四页现在是「个人助手」的
-     数据页，走宿主 `/dsh-assistant/api/*`，不是摆 spec 假卡。所以断言也从「只有两条」
-     改成「就是这四条、且顺序如此」——名字本身就是契约。 */
+  /* 四个页签。2026-11-18 主人要让「任务」页消失；2026-11-27 请回来；2026-12-10 又按
+     主人的新信息架构改成 Today / 工作 / 生活 / 关于她——任务不再占页签，整页搬进
+     「关于她」压成窄栏；悄悄话与日记先占位。页签名与顺序本身就是契约。 */
   assert.equal(byClass(nodes, 'tab').length, 4);
-  assert.deepEqual(byClass(nodes, 'tab').map(textOf), ['Today', '工作', '任务', '悄悄话']);
+  assert.deepEqual(byClass(nodes, 'tab').map(textOf), ['Today', '工作', '生活', '关于她']);
 });
 
 // ── 左栏：接 superagent 主会话 ────────────────────────────────────────────────
@@ -461,12 +481,11 @@ test('左栏是对话：品牌、状态、输入条，原型里那段假对话�
   const input = nodes.find((node) => node.type === 'textarea');
   assert.ok(input, '缺输入框');
   assert.equal(input.props.placeholder, '和她说点什么…');
-  /* 页头照母版：品牌心 + `diva.` 字标 + 「日常助手」副标题。
-     2026-11-18 那版要求「页头不再出现日常二字」，cadd9dc 又把副标题请回来了——
-     所以这里改成正向断言：要那两个字，但必须是「日常助手」这一处副标题，
-     不是侧栏入口名的复制粘贴。 */
+  /* 页头只剩品牌心 + `diva.` 字标 + 状态 + 两枚动作。
+     2026-12-10 主人要「尽可能简约」：cadd9dc 请回来的「日常助手」副标题撤了——
+     侧栏入口已经写着日常，页头再说一遍只是占地方。 */
   assert.ok(all.includes('diva'), '页头是 diva 字标');
-  assert.ok(all.includes('日常助手'), '页头副标题是「日常助手」');
+  assert.ok(!all.includes('日常助手'), '副标题已撤：页头不再复述侧栏入口名');
   assert.ok(!all.includes('主会话'), '页头不再挂「主会话」这种副标题');
   for (const gone of [
     '帮我把下午的评审挪到 15:00', '早上好。今天是 11 月 14 日星期六。',
@@ -1135,6 +1154,161 @@ test('坏形状当没有：半张卡不画、坏日期的历史整块不出现',
   }
 });
 
+// ── 月历：翻月 / 翻年 / 选日 ────────────────────────────────────────────────
+//
+// 2026-12-09（主人「日常版块的历史回溯没办法修改日期，比如说上个月，去年」）：
+// 月历的月份原先由选中日派生、工具栏只有一个写死标题、`is-out` 的相邻月格子是
+// 不可点的 div，于是「上个月 / 去年」在界面上根本到不了。宿主 `/days?month=` 与
+// `/today?date=` 本来就收任意月份与日期——缺的只是控件。
+
+/** 独立的月份算术（故意不复用被测实现，避免自己证明自己）。 */
+function monthLabel(month) {
+  return month.slice(0, 4) + ' 年 ' + Number(month.slice(5, 7)) + ' 月';
+}
+
+function monthsBefore(month, count) {
+  let year = Number(month.slice(0, 4));
+  let mon = Number(month.slice(5, 7)) - count;
+  while (mon <= 0) { mon += 12; year -= 1; }
+  return String(year).padStart(4, '0') + '-' + String(mon).padStart(2, '0');
+}
+
+const classesOf = (node) => String(node.props?.className ?? '').split(/\s+/).filter(Boolean);
+const hasClassOf = (node, name) => classesOf(node).includes(name);
+const byId = (nodes, id) => nodes.find((node) => node.props?.id === id);
+
+/** 打开月历并等它落到 ready；返回压平后的节点。 */
+async function openCalendar() {
+  const closed = await renderSettled();
+  const trigger = byId(closed, 'btn-open-calendar');
+  assert.ok(trigger, '缺日期条上的「打开月历」按钮');
+  click(trigger);
+  return await renderSettled();
+}
+
+test('月历翻月的纯函数：跨年、日号溢出、越界与坏形状都不炸', () => {
+  const { shiftMonth, shiftDateByMonths } = mod.internals;
+  assert.equal(shiftMonth('2026-01', -1), '2025-12', '跨年往前');
+  assert.equal(shiftMonth('2026-12', 1), '2027-01', '跨年往后');
+  assert.equal(shiftMonth('2026-03', -12), '2025-03', '退一年');
+  assert.equal(shiftMonth('2026-03', 12), '2027-03', '进一年');
+  assert.equal(shiftMonth('2026-13', -1), '2026-13', '月份越界不猜成下一年');
+  assert.equal(shiftMonth('不是月份', -1), '不是月份', '坏形状原样返回');
+  assert.equal(shiftMonth('1000-01', -1), '1000-01', '触底不再往前');
+  assert.equal(shiftMonth('9999-12', 1), '9999-12', '触顶不再往后');
+  assert.equal(shiftDateByMonths('2026-03-31', -1), '2026-02-28', '日号超过当月天数取月末');
+  assert.equal(shiftDateByMonths('2028-03-31', -1), '2028-02-29', '闰年二月 29');
+  assert.equal(shiftDateByMonths('2026-01-31', 1), '2026-02-28');
+  assert.equal(shiftDateByMonths('2026-05-15', -12), '2025-05-15', '翻年保留日号');
+  assert.equal(shiftDateByMonths('2026-05-15', 12), '2027-05-15');
+  assert.equal(shiftDateByMonths('不是日期', 1), '不是日期');
+});
+
+test('月历能翻到上个月 / 去年：标题与 /days 请求一起换月', async () => {
+  reset();
+  withMainSession();
+  const asked = stubToday(dayReply({ date: stamp(0), cards: [], html: null, history: [] }));
+  try {
+    let nodes = await openCalendar();
+    const thisMonth = stamp(0).slice(0, 7);
+    assert.equal(textOf(byId(nodes, 'cal-month-title')), monthLabel(thisMonth), '打开时停在这个月');
+    assert.ok(asked.some((url) => url.includes('/api/days?month=' + thisMonth)), '打开要取这个月');
+
+    click(byId(nodes, 'btn-cal-prev-month'));
+    nodes = await renderSettled();
+    const lastMonth = monthsBefore(thisMonth, 1);
+    assert.equal(textOf(byId(nodes, 'cal-month-title')), monthLabel(lastMonth), '‹ 退一个月');
+    assert.ok(asked.some((url) => url.includes('/api/days?month=' + lastMonth)), '翻月要重取那个月');
+
+    click(byId(nodes, 'btn-cal-prev-year'));
+    nodes = await renderSettled();
+    const lastYear = monthsBefore(lastMonth, 12);
+    assert.equal(textOf(byId(nodes, 'cal-month-title')), monthLabel(lastYear), '‹‹ 退一年');
+    assert.ok(asked.some((url) => url.includes('/api/days?month=' + lastYear)), '翻年也要重取');
+
+    click(byId(nodes, 'btn-cal-next-year'));
+    nodes = await renderSettled();
+    assert.equal(textOf(byId(nodes, 'cal-month-title')), monthLabel(lastMonth), '›› 再回来');
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('月历的相邻月格子可以点：点了就跳到那个月', async () => {
+  reset();
+  withMainSession();
+  const asked = stubToday(dayReply({ date: stamp(0), cards: [], html: null, history: [] }));
+  try {
+    let nodes = await openCalendar();
+    const out = byClass(nodes, 'cal-cell is-out').find((node) => typeof node.props?.['data-cal-iso'] === 'string');
+    assert.ok(out, '42 格里应有相邻月的格子');
+    const iso = out.props['data-cal-iso'];
+    const targetMonth = iso.slice(0, 7);
+    assert.notEqual(targetMonth, stamp(0).slice(0, 7), '它属于另一个月');
+    click(out);
+    nodes = await renderSettled();
+    assert.equal(textOf(byId(nodes, 'cal-month-title')), monthLabel(targetMonth), '标题跟到那个月');
+    assert.ok(asked.some((url) => url.includes('/api/days?month=' + targetMonth)), '并且重取那个月');
+    const selected = nodes.find((node) => hasClassOf(node, 'cal-cell') && hasClassOf(node, 'is-selected'));
+    assert.ok(selected, '点了那天要落成选中态');
+    assert.equal(selected.props['data-cal-iso'], iso);
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('月历选一天：Today 转到那天，横幅说明在回溯历史', async () => {
+  reset();
+  withMainSession();
+  const asked = stubToday(dayReply({ date: stamp(0), cards: [], html: null, history: [] }));
+  try {
+    let nodes = await openCalendar();
+    click(byId(nodes, 'btn-cal-prev-month'));
+    nodes = await renderSettled();
+    const cells = nodes.filter((node) => hasClassOf(node, 'cal-cell') && typeof node.props?.['data-cal-iso'] === 'string');
+    assert.ok(cells.length >= 28, '这个月要有格子');
+    const target = cells.find((node) => node.props['data-cal-iso'].endsWith('-15')) ?? cells[0];
+    const iso = target.props['data-cal-iso'];
+    click(target);
+    nodes = await renderSettled();
+    const go = nodes.find((node) => node.type === 'button' && textOf(node).includes('台账视图'));
+    assert.ok(go, '缺「切到 X 台账视图」主按钮');
+    click(go);
+    nodes = await renderSettled();
+    assert.ok(asked.some((url) => url === '/dsh-daily/api/today?date=' + iso), '要按选中那天问 /today');
+    assert.equal(textOf(byId(nodes, 'today-date-label')), mod.internals.dayHeading(iso, new Date()), '日期条跟着走');
+    assert.ok(byId(nodes, 'history-banner'), '非今日要有「正在回溯历史台账」横幅');
+    assert.equal(byId(nodes, 'dlg-calendar').props['data-open'], 'false', '挑完要关掉月历');
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('更早的记录到底时有月历出口', async () => {
+  reset();
+  withMainSession();
+  stubToday(dayReply({
+    date: stamp(0),
+    cards: [],
+    html: null,
+    history: [{ date: stamp(-1), cards: [{ title: '昨天', body: '一条' }] }],
+  }));
+  try {
+    let nodes = await renderSettled();
+    const toggle = nodes.find((node) => node.type === 'button' && textOf(node).includes('更早的记录'));
+    assert.ok(toggle, '缺「更早的记录」折叠头');
+    click(toggle);
+    nodes = await renderSettled();
+    const more = byId(nodes, 'btn-hist-calendar');
+    assert.ok(more, '宿主只带 14 天，列表到底要给一条去月历的路');
+    click(more);
+    nodes = await renderSettled();
+    assert.equal(byId(nodes, 'dlg-calendar').props['data-open'], 'true', '点了要打开月历');
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
 test('宿主连不上（fetch 抛错）：不炸、不空白，仍是安静的今天空态', async () => {
   reset();
   withMainSession();
@@ -1488,37 +1662,121 @@ test('Today 页没有数据时不再有示例卡与演示简报：只留一天�
   assert.ok(byClass(nodes, 'brief-head').length > 0, '今天那块的简报头还在');
 });
 
-/* 任务页删掉这件事本身要有断言：删得太干净会连「为什么删」一起丢掉，
-   而这一页最容易回来的方式是有人顺手把 TABS 补回三行。 */
-/* 这条原来断言「任务页签被删掉」。2026-11-27 的 cadd9dc 把「任务」请回来了，但换掉了
-   它的性质：从前是一个接不了数据源的空占位（所以当时该删），现在是「个人助手」四页之一，
-   数据走宿主 `/dsh-assistant/api/*`。所以这条的两半要分开看：
-   - 「空占位文案不能再出现」这条**继续有效**，那是当初删它的理由；
-   - 「不许有任务标签」这条**已经被推翻**，改成断言它回来且是真页。 */
-test('「任务」页回来了，而且不再是空占位', () => {
+/* 2026-12-10 主人改信息架构：「将悄悄话版块和任务版块移出，新建一个版块：关于她。」
+   页签从 Today / 工作 / 任务 / 悄悄话 改成 Today / 工作 / 生活 / 关于她；任务整页压成
+   窄版搬进「关于她」，悄悄话与日记先占位。
+
+   同日 10:4x 主人再改这一页的排布：「三个板块并排有问题，应该有一个选择框位于 diva
+   头像和名字下方，切换哪个版块就切换到哪里。」于是三列栅格退役：头像与名字下面一排
+   选择器，下面同一位置只开一栏。这条钉选择器的三项、顺序与默认栏。 */
+test('「关于她」：默认笑脸头像 + 名字 + 三栏选择器（悄悄话 / 任务 / 日记）', () => {
   const nodes = render();
-  const labels = byClass(nodes, 'tab').map(textOf);
-  assert.ok(labels.includes('任务'), `「任务」页应当存在：${labels.join(' / ')}`);
   const all = whole(nodes);
-  assert.ok(!all.includes('她接下任务之后，这里会列出来。'), '旧的任务空态文案不该回来');
-  assert.ok(!all.includes('还没有接数据源'), '旧的任务空态副标题不该回来');
-  assert.ok(!JSON.stringify(mod.internals).includes('她接下任务之后'), '源码里不该再有旧任务空态');
+  assert.ok(byClass(nodes, 'tab').some((node) => textOf(node) === '关于她'), '缺「关于她」页签');
+  const panels = nodes
+    .filter((node) => node.props?.['data-about'] !== undefined)
+    .map((node) => node.props['data-about']);
+  assert.deepEqual(panels, ['whisper', 'task', 'diary'], '三栏顺序：悄悄话 → 任务 → 日记');
+  const tabsOf = (list) => list.filter((node) => node.props?.['data-about-tab'] !== undefined);
+  assert.deepEqual(tabsOf(nodes).map((node) => node.props['data-about-tab']),
+    ['whisper', 'task', 'diary'], '选择器三项，顺序与三栏一致');
+  assert.deepEqual(tabsOf(nodes).map(textOf), ['悄悄话', '任务', '日记'], '选择器写的是这三栏的名字');
+  assert.equal(tabsOf(nodes).filter((node) => node.props['aria-selected'] === 'true').length, 1,
+    '同一时刻只有一项是选中的');
+  const avatar = nodes.find((node) => node.props?.role === 'img'
+    && String(node.props['aria-label'] ?? '').includes('笑脸'));
+  assert.ok(avatar, '缺默认笑脸头像');
+  assert.ok(all.includes('Diva'), '名字要画出来');
+  assert.ok(all.includes(mod.internals.ABOUT_WHISPER_TEXT), '悄悄话栏要写清它现在在哪');
+  assert.ok(all.includes('个人助手'), '悄悄话指路要指向个人助手');
+  assert.ok(all.includes(mod.internals.ABOUT_DIARY_TEXT), '日记栏要说明还没接数据');
 });
 
-/* 这条原来断言「悄悄话页是占位、不接任何接口」。cadd9dc 之后它成了真数据页
-   （`/dsh-assistant/api/whispers`），有计数条、三节、忽略菜单和规则区。
-   所以断言换成：这一页有自己的结构，且不再是那句占位话。 */
-test('悄悄话页接的是真数据，不是占位', async () => {
+/* 三块常驻、非当前块 `hidden`：切栏不重建组件，任务列表与读取都不重跑。
+   默认开「任务」（三栏里唯一有真数据的那栏），点了就换，同一时刻只开一栏。 */
+test('「关于她」：默认只开「任务」一栏，点选择器切到哪栏就显示哪栏', () => {
+  const shown = (nodes) => nodes
+    .filter((node) => node.props?.['data-about'] !== undefined && node.props.hidden !== true)
+    .map((node) => node.props['data-about']);
+  const pick = (nodes, id) => nodes.find((node) => (node.props?.['data-about-tab'] ?? '') === id);
+
+  let nodes = render();
+  assert.deepEqual(shown(nodes), ['task'], '默认只开一栏，且是任务');
+  assert.equal(mod.internals.ABOUT_DEFAULT, 'task', '默认栏写在常量里，和选择器同源');
+
+  click(pick(nodes, 'whisper'));
+  nodes = render();
+  assert.deepEqual(shown(nodes), ['whisper'], '点了悄悄话就只开悄悄话');
+  assert.equal(pick(nodes, 'whisper').props['aria-selected'], 'true', '选中态跟着走');
+  assert.equal(pick(nodes, 'task').props['aria-selected'], 'false', '原来那栏让开');
+
+  click(pick(nodes, 'diary'));
+  nodes = render();
+  assert.deepEqual(shown(nodes), ['diary'], '点了日记就只开日记');
+  assert.equal(nodes.filter((node) => node.props?.['data-about'] !== undefined).length, 3,
+    '三块都在，切栏不销毁别的栏');
+});
+
+/* 工作页点任务卡「详情」会带着 `focus.tab === 'task'` 跳进来。那时如果人还停在日记或
+   悄悄话，选择器必须自己跟过去，否则跳到一栏看不见详情——这条钉那个自动跟随。 */
+test('「关于她」：停在日记时带着 focus.tab=task 进来，选择器回到「任务」', () => {
+  reset();
+  const { AboutView } = mod.internals;
+  const shown = (nodes) => nodes
+    .filter((node) => node.props?.['data-about'] !== undefined && node.props.hidden !== true)
+    .map((node) => node.props['data-about']);
+  let nodes = renderWith(AboutView, { focus: null });
+  assert.deepEqual(shown(nodes), ['task'], '没有 focus 时是默认栏');
+  const pick = (list, id) => list.find((node) => (node.props?.['data-about-tab'] ?? '') === id);
+
+  click(pick(nodes, 'diary'));
+  nodes = renderWith(AboutView, { focus: null });
+  assert.deepEqual(shown(nodes), ['diary'], '人可以先停在别的栏');
+
+  nodes = renderWith(AboutView, { focus: { tab: 'task', id: 'sch_probe' } });
+  assert.deepEqual(shown(nodes), ['task'], 'focus 指向 task，选择器要跟过去');
+  assert.equal(pick(nodes, 'task').props['aria-selected'], 'true', '选中态也要跟');
+});
+
+/* 悄悄话整页 2026-12-10 搬到「VIVY工具 › 个人助手」；这一轮再把唯一的页签也撤掉，
+   内容只剩「关于她 › 悄悄话」里的一句指路。钉三件事：不再是页签、不冒认数据页
+   （没有 `#whisper-pane`）、日常不再请求 `/whispers`。 */
+test('悄悄话页签已移出：关于她里只留一句指路，日常不再取悄悄话', async () => {
   reset();
   withMainSession();
-  const nodes = await renderSettled();
+  const calls = stubAssistant({ whispers: [whisperRow()] });
+  try {
+    const nodes = await renderSettled();
+    const all = whole(nodes);
+    assert.ok(!byClass(nodes, 'tab').some((node) => textOf(node) === '悄悄话'), '悄悄话不该再是页签');
+    assert.ok(all.includes(mod.internals.ABOUT_WHISPER_TEXT), '关于她要写清悄悄话在哪');
+    assert.ok(all.includes('个人助手'), '指路要指向个人助手');
+    assert.equal(nodes.filter((node) => node.props?.id === 'whisper-pane').length, 0, '不用数据页的 DOM 契约');
+    assert.ok(!calls.some((call) => call.path.includes('/dsh-assistant/api/whispers')), '日常不该再请求悄悄话');
+    assert.equal(byClass(nodes, 'tab-cnt').length, 0, '没有未决数可报，徽标不画');
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+/* 「生活」2026-12-10 新增，排在「工作」后面：持久化 + 待办两段、任务卡排列、没有目标。
+   这一轮是纯 UI 占位——每张占位卡自带「占位」标（不是假任务标题），形状灰条不进无障碍树；
+   计数写真实的 0 条，不编数据。接上数据源时连同 `life-placeholder` 一起换掉。 */
+test('「生活」：先持久化后待办，两段都是占位卡，不摆假数据', () => {
+  const nodes = render();
+  const groups = nodes
+    .filter((node) => typeof node.props?.id === 'string' && node.props.id.startsWith('group-life-'))
+    .map((node) => node.props.id);
+  assert.deepEqual(groups, ['group-life-persist', 'group-life-todo'], '顺序：持久化 → 待办');
+  const cards = nodes.filter((node) => node.props?.['data-dl'] === 'life-placeholder');
+  assert.equal(cards.length, 3, '持久化 1 张、待办 2 张占位卡');
+  assert.ok(cards.every((node) => textOf(node).trim() === '占位'), '占位卡里只有「占位」：不摆假任务标题');
+  const bars = nodes.filter((node) => typeof node.props?.className === 'string'
+    && node.props.className.startsWith('life-skel'));
+  assert.ok(bars.length > 0, '占位卡要有形状灰条');
+  assert.ok(bars.every((node) => node.props['aria-hidden'] === 'true'), '灰条不进无障碍树');
   const all = whole(nodes);
-  assert.ok(all.includes('悄悄话'), '页签在');
-  assert.ok(!all.includes('这一页还没有做'), '占位话应当退场');
-  assert.ok(!all.includes('占位 · 暂无数据源'), '「暂无数据源」应当退场');
-  const pane = nodes.find((node) => node.props?.id === 'whisper-pane');
-  assert.ok(pane, '缺 whisper-pane');
-  assert.ok(byClass(nodes, 'panel').length > 0, '悄悄话页应当是手写面板结构');
+  assert.ok(all.includes('0 条'), '还没接数据时计数写真实的 0 条');
 });
 
 test('交互：点页签换视图，四页常驻不重建', async () => {
@@ -1529,12 +1787,12 @@ test('交互：点页签换视图，四页常驻不重建', async () => {
      「Today 那块有话说」，不钉具体是哪一档。 */
   assert.ok(byClass(nodes, 'panel').length > 0, 'Today 页应当有面板结构');
 
-  const whisperTab = byClass(nodes, 'tab').find((node) => textOf(node) === '悄悄话');
-  assert.ok(whisperTab, '缺悄悄话页签');
-  click(whisperTab);
+  const aboutTab = byClass(nodes, 'tab').find((node) => textOf(node) === '关于她');
+  assert.ok(aboutTab, '缺「关于她」页签');
+  click(aboutTab);
   nodes = await renderSettled();
   const active = byClass(nodes, 'tab').filter((node) => node.props?.['data-active'] === 'true').map(textOf);
-  assert.deepEqual(active, ['悄悄话'], '点到哪一页，哪一页是 active');
+  assert.deepEqual(active, ['关于她'], '点到哪一页，哪一页是 active');
   assert.equal(byClass(nodes, 'stage').length, 4, '切页不销毁其它页');
 });
 
@@ -1637,7 +1895,7 @@ test('台账各页都是手写结构，且点页签能切过去', async () => {
      并且 `data-active` 跟着点走。 */
   assert.equal(byClass(nodes, 'stage').length, 4, '四页常驻，不靠重挂');
   assert.ok(byClass(nodes, 'panel').length > 0, '台账页是手写面板结构');
-  for (const label of ['Today', '工作', '任务', '悄悄话']) {
+  for (const label of ['Today', '工作', '生活', '关于她']) {
     const tab = byClass(nodes, 'tab').find((node) => textOf(node) === label);
     assert.ok(tab, `缺「${label}」页签`);
     click(tab);
@@ -1676,4 +1934,1077 @@ test('输入条聚焦只画一层，且用的是聚焦 token 而不是珊瑚红'
   const token = /\.dl\{[\s\S]*?--focus-ring:\s*([^;]+);/.exec(css);
   assert.ok(token, '缺 --focus-ring 定义');
   assert.notEqual(token[1].trim(), 'none', '--focus-ring 不能是 none');
+});
+
+// ── 左栏聊天的排版契约（2026-12-10 主人：简约、不摆快捷键、气泡与字号要合理） ──
+
+/* 这一组挡四件事：
+   1) 气泡正文落回 14px / 1.7 —— 原来 16px 比面板里所有字都大，窄栏一句话断三行；
+   2) 说话人靠「一个 4px 的角 + 深浅」分开，两边不再是同样的白卡；
+   3) 页头与输入条不再摆键帽（⌘K / Enter），也不留快捷键小字行；
+   4) 页头状态从一整颗绿徽章收回成「一个点 + 两个字」。 */
+test('聊天气泡：14px / 1.7、两边各留一个角、我的气泡读品牌色', () => {
+  const rule = (selector) => {
+    const at = source.indexOf(`${selector}{`);
+    assert.notEqual(at, -1, `缺规则 ${selector}`);
+    return source.slice(at, source.indexOf('}', at));
+  };
+
+  const bub = rule('.dl .bub');
+  assert.match(bub, /font-size:\s*var\(--text-sm\)/, '气泡正文落在 14px 这一档');
+  assert.match(bub, /line-height:\s*1\.7/, '14px 的中文行高给 1.7');
+  assert.match(bub, /padding:\s*10px 14px/);
+  assert.match(bub, /border-radius:\s*14px 14px 14px 4px/, '她的气泡左下留一个角当「嘴」');
+
+  const me = rule('.dl .msg--me .bub');
+  assert.match(me, /border-radius:\s*14px 14px 4px 14px/, '我的气泡右下留一个角');
+  assert.match(me, /color-mix\(in oklab, var\(--accent\) 14%, var\(--surface\)\)/, '我的气泡读皮肤品牌色，不写死粉');
+
+  /* 皮肤层只许画「她」那一侧：原来写成 .bub，把两边一起刷成白卡，
+     谁在说话就只剩左右位置可认。 */
+  assert.match(source, /html\[data-dsh-skin="diva"\] \.dl \.msg:not\(\.msg--me\) \.bub\{/);
+  assert.doesNotMatch(source, /html\[data-dsh-skin="diva"\] \.dl \.bub\{/, '皮肤层不许再覆盖两侧气泡');
+
+  /* 换人说话多留 6px：间距本身就是「谁在说」。 */
+  assert.match(source, /\.dl \.msg \+ \.msg--me,\r?\n\.dl \.msg--me \+ \.msg\{ margin-top: 6px; \}/);
+
+  /* 滚动体与输入条同一组 20px 留白，三段（页头 / 气泡 / 输入条）对齐。 */
+  assert.match(rule('.dl .thread'), /padding:\s*var\(--space-4\) var\(--space-5\)/);
+  assert.match(source, /\.dl \.composer\{\r?\n  padding: var\(--space-3\) var\(--space-5\)/);
+});
+
+test('聊天栏不摆快捷键：没有键帽、没有提示小字行', () => {
+  for (const gone of ['kbd-hint', 'composer-hint', 'composer-shortcuts']) {
+    assert.ok(!source.includes(gone), `「${gone}」应该已经退场`);
+  }
+  /* 检索键收敛成「图标 + 检索」：键帽摘掉，全局键仍然可用。 */
+  assert.match(source, /icon\('i-search', 14\), h\('span', null, '检索'\)\)/, '检索键后面不该再跟 ⌘K');
+
+  const nodes = render('daily');
+  for (const gone of ['kbd-hint', 'composer-hint', 'composer-shortcuts']) {
+    assert.deepEqual(nodes.filter((node) => node.props?.className === gone), [], `树上还有 .${gone}`);
+  }
+});
+
+test('页头状态是点加字，不是一整颗绿徽章', () => {
+  assert.match(
+    source,
+    /'chat-status chat-status--ok' : 'chat-status chat-status--warn'/,
+    '状态要用 chat-status 这一族',
+  );
+  assert.doesNotMatch(source, /'badge badge--ok' : 'badge badge--warn'/, '页头状态不该再是徽章');
+  const at = source.indexOf('.dl .chat-status{');
+  assert.notEqual(at, -1, '缺 .dl .chat-status');
+  const block = source.slice(at, source.indexOf('}', at));
+  assert.match(block, /font-size:\s*11\.5px/);
+  const dot = source.slice(source.indexOf('.dl .chat-status::before{'));
+  assert.match(dot.slice(0, dot.indexOf('}')), /width:\s*6px/, '状态点 6px');
+});
+
+// ── 图标：sprite 名必须对得上 ──────────────────────────────────────────────
+
+/* 2026-12-10 的现场：三个按钮把 `ICON` 的键（plus / chev / send）当成了 sprite id，
+   `<use href="#plus">` 找不到同树的 `<symbol id="plus">`，图标就是空的——不报错，
+   只是看不见。这里同时挡三类：渲染出来的 use 必须有 symbol；字面量必须是已知 id；
+   `SOURCE_ICON` / `CMD_ICON` 这两张映射表里的值也必须是已知 id。 */
+test('sprite：每个 <use href="#x"> 都有同树的 symbol，字面量也都是已知 id', () => {
+  const spriteIds = new Set([...source.matchAll(/\['(i-[a-z0-9-]+)'/g)].map((match) => match[1]));
+  assert.ok(spriteIds.size > 20, 'SPRITE_ICONS 没解析出来');
+
+  /* 1) 字面量：icon('i-…') 的每一处都得是 sprite 里有的 id。 */
+  const literals = [...source.matchAll(/\bicon\('([a-z0-9-]+)'/g)].map((match) => match[1]);
+  assert.ok(literals.length > 20, '没扫到 icon() 调用');
+  for (const name of literals) {
+    assert.ok(spriteIds.has(name), `icon('${name}') 不是 sprite id，画出来是空的`);
+  }
+
+  /* 2) 映射表：SOURCE_ICON / CMD_ICON 的值也得是 id。 */
+  for (const table of ['SOURCE_ICON', 'CMD_ICON']) {
+    const at = source.indexOf(`const ${table}`);
+    const body = source.slice(at, source.indexOf('\n};', at));
+    for (const value of [...body.matchAll(/'(i-[a-z0-9-]+)'/g)].map((match) => match[1])) {
+      assert.ok(spriteIds.has(value), `${table} 里的 '${value}' 不是 sprite id`);
+    }
+  }
+
+  /* 3) 渲染出来的 use：日常页里每个 use 都要能在同一棵树里找到 symbol。 */
+  const nodes = render('daily');
+  const symbols = new Set(nodes.filter((node) => node.type === 'symbol').map((node) => node.props?.id));
+  const uses = nodes.filter((node) => node.type === 'use').map((node) => String(node.props?.href ?? ''));
+  assert.ok(uses.length > 0, '日常页一个 sprite 图标都没有');
+  const orphans = uses.filter((href) => !symbols.has(href.slice(1)));
+  assert.deepEqual(orphans, [], `日常页有图标找不到 symbol：${orphans.join('、')}`);
+  assert.ok(uses.includes('#i-plus'), '「新建聊天」的加号没画出来');
+  assert.ok(uses.includes('#i-send'), '「发送」的纸飞机没画出来');
+
+  /* 4) 个人助手是另一块主面板，它自己的树里必须挂 sprite 母版（挂不上就没有 symbol）。 */
+  assert.match(
+    source,
+    /function AssistantShell[\s\S]{0,400}?h\(Sprite, null\)/,
+    'AssistantShell 没挂 <Sprite/>：失败态的警告图标会是空的',
+  );
+});
+
+// ── 「正在输入」：类名必须真的对得上样式 ────────────────────────────────────
+
+/* 2026-12-10 的现场：聊天在 running 时挂 `bub bub--typing`，样式表里却只有老世代的
+   `.dl-typing`。三个 <i> 没有尺寸，气泡只剩 12/16 内边距加一圈描边——用户看到的就是
+   一个「什么都没有的白框」。这条对着源码与样式表断言：类名对得上、点有尺寸、动画
+   真的有定义、关掉动效时点还在。 */
+test('正在输入：bub--typing 的点与动画在样式表里都对得上', () => {
+  const css = source;
+  const rule = (selector) => {
+    const at = css.indexOf(`${selector}{`);
+    assert.notEqual(at, -1, `缺规则 ${selector}`);
+    return css.slice(at, css.indexOf('}', at));
+  };
+
+  // 1) 渲染用的类名就是下面断言的类名：只改一边就红。
+  assert.match(source, /className: 'bub bub--typing'/);
+
+  // 2) 气泡里横排三个点，不是一坨空白 inline。
+  const bubble = rule('.dl .bub--typing');
+  assert.match(bubble, /display:\s*flex/);
+  assert.match(bubble, /gap:\s*5px/);
+
+  // 3) 点本身有尺寸和墨色——没有 width/height 就退化成那个白框。
+  const dot = rule('.dl .bub--typing i');
+  assert.match(dot, /width:\s*6px/);
+  assert.match(dot, /height:\s*6px/);
+  assert.match(dot, /background:\s*var\(--muted\)/);
+  assert.match(dot, /animation:\s*dl-typing/);
+
+  // 4) 三个点错开抬头，@keyframes 也真的定义了。
+  assert.match(source, /\.dl \.bub--typing i:nth-child\(2\)\{ animation-delay: \.16s; \}/);
+  assert.match(source, /\.dl \.bub--typing i:nth-child\(3\)\{ animation-delay: \.32s; \}/);
+  assert.match(source, /@keyframes dl-typing\{/);
+
+  // 5) 关掉动效时点留在原地，只是不呼吸。
+  assert.match(
+    source,
+    /prefers-reduced-motion: reduce\)\{\s*\.dl \.bub--typing i\{ animation: none; opacity: \.55; \}/,
+  );
+
+  // 6) 老世代那条已删：留着一个没人匹配的选择器，下一个人还会以为它在生效。
+  assert.doesNotMatch(source, /^\.dl-typing\{/m);
+});
+
+// ── 任务分区：状态 / 执行时间 / 描述 / 管理 + 为你推荐 ────────────────────────
+
+/* 任务卡的数据来自 `/dsh-assistant/api/state`；这里只造两条最典型的记录：
+   一条走派工链的例行安排、一条 DSH 原生投递的提醒。 */
+const routineRow = (over = {}) => ({
+  id: 'sch_routine000001',
+  version: 3,
+  kind: 'routine',
+  title: '整理今天要跟进的事',
+  instruction: '把今天的邮件和待办过一遍，挑出需要我决定的。',
+  timeZone: 'Asia/Shanghai',
+  rule: { type: 'daily', time: '09:00' },
+  status: 'active',
+  state: 'scheduled',
+  nextRunAt: '2026-12-10T01:00:00.000Z',
+  createdAt: '2026-12-01T00:00:00.000Z',
+  lastRun: { at: '2026-12-09T01:00:00.000Z', outcome: 'dispatched' },
+  delivery: { path: 'assistant', status: 'delivered' },
+  ...over,
+});
+
+const reminderRow = (over = {}) => ({
+  id: 'sch_reminder000001',
+  version: 1,
+  kind: 'reminder',
+  title: '提醒交材料',
+  instruction: '提醒主人交材料，附上截止时间。',
+  timeZone: 'Asia/Shanghai',
+  rule: { type: 'at', at: '2026-12-10T01:00:00.000Z' },
+  status: 'active',
+  state: 'scheduled',
+  nextRunAt: '2026-12-10T01:00:00.000Z',
+  createdAt: '2026-12-01T00:00:00.000Z',
+  lastRun: null,
+  ...over,
+});
+
+/* 悄悄话记录：形状照 `docs/personal-assistant-contract.md` §6，只造界面真会读的字段。
+   2026-12-10 起这一页归「个人助手」，所以下面那组用例都摆 assistant 面板。 */
+const whisperRow = (over = {}) => ({
+  id: 'whisper_mail000001',
+  version: 1,
+  kind: 'finding',
+  title: '项目管理系列专业人士认证考试证书领取通知',
+  body: '证书领取窗口到 12 月 20 日。',
+  evidence: [{ sourceType: 'gmail', ref: 'msg_18f2', at: '2026-11-25T02:02:38.000Z', quote: '证书领取通知' }],
+  status: 'new',
+  dedupeKey: 'gmail:18f2:v1',
+  createdAt: '2026-11-25T02:02:38.000Z',
+  updatedAt: '2026-11-25T02:02:38.000Z',
+  ...over,
+});
+
+/* 个人助手面板要读的配置键（`plugins/dsh-daily/index.js` 的默认值同一套）。
+   悄悄话块不依赖它——所以另有一条 `config: null` 的用例钉「配置读不到也在」。 */
+const assistantConfig = (over = {}) => ({
+  version: 1,
+  enabled: true,
+  timeZone: 'Asia/Shanghai',
+  attention: {
+    everyMinutes: 15,
+    sources: { todolist: true, tickets: true, proposals: true, schedules: true, todos: true, goals: false },
+  },
+  digest: { at: '08:30', days: 'daily', missed: 'skip', maxItems: 8, language: 'zh', length: 'short', topics: [] },
+  failure: { maxConsecutive: 3 },
+  retentionDays: 30,
+  userInsight: { enabled: true, allowMainSession: false, workspaceIds: [] },
+  ...over,
+});
+
+/* 让 `/state` 与 `/schedules` 回可预期的答案：`post` 是 POST 的回包。
+   `whispers` / `whisperFailure` 供「悄悄话搬进个人助手」那组用例；
+   `config` 决定个人助手走正常分支还是「读不到配置」分支（默认 null = 读不到）。 */
+function stubAssistant({ schedules = [], post = null, whispers = [], whisperFailure = null, config = null } = {}) {
+  const calls = [];
+  fakeWindow.fetch = async (url, init) => {
+    const path = String(url);
+    const body = typeof init?.body === 'string' ? init.body : null;
+    calls.push({ path, body });
+    if (path.includes('/dsh-assistant/api/state')) {
+      return { ok: true, json: async () => ({ ok: true, adapter: 'memory', schedules, goals: [], whispers: [] }) };
+    }
+    if (path.includes('/dsh-assistant/api/whispers')) {
+      if (whisperFailure !== null) {
+        return { ok: false, status: 503, json: async () => ({ ok: false, ...whisperFailure }) };
+      }
+      return { ok: true, json: async () => ({ ok: true, whispers }) };
+    }
+    if (path.includes('/dsh-assistant/api/schedules')) {
+      return { ok: true, json: async () => (post === null ? { ok: true } : post) };
+    }
+    if (path.includes('/dsh-daily/api/today')) {
+      return { ok: false, status: 404, json: async () => ({ ok: false, message: '还没有人写' }) };
+    }
+    if (path.includes('/dsh-daily/api/config')) {
+      return { ok: true, json: async () => ({ ok: true, config, problems: [], present: config !== null }) };
+    }
+    if (path.includes('/dsh-daily/api/status')) {
+      return { ok: true, json: async () => ({ ok: true, status: null, memory: null }) };
+    }
+    if (path.includes('/dsh-daily/api/days')) {
+      return { ok: true, json: async () => ({ ok: true, days: [] }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  return calls;
+}
+
+// ── 悄悄话 2026-12-10 搬进「VIVY工具 › 个人助手」 ────────────────────────────
+
+/* 搬的是挂载点不是代码：同一份 `WhisperView` 现在挂在个人助手面板里，
+   所以断言它「在个人助手里有、在日常里没有」，并且位置在总览之后、了解用户之前。 */
+test('悄悄话在个人助手里：总览之后、了解用户之前，消息流 / 依据 / 规则 / 最近处理都在', async () => {
+  reset();
+  withMainSession();
+  stubAssistant({
+    config: assistantConfig(),
+    whispers: [
+      whisperRow(),
+      whisperRow({
+        id: 'whisper_mail000002',
+        version: 2,
+        title: 'Sukisu 编译通过',
+        status: 'accepted',
+        ticketId: 'tkt_0001',
+        decidedAt: '2026-11-25T02:29:02.000Z',
+      }),
+    ],
+  });
+  try {
+    const nodes = await renderSettled(40, 'assistant');
+    const all = whole(nodes);
+    const at = (id) => nodes.findIndex((node) => node.props?.id === id);
+    const bar = nodes.findIndex((node) => node.props?.className === 'stage-bar');
+    assert.ok(at('sec-overview') !== -1, '总览块在');
+    assert.ok(at('sec-insight') !== -1, '了解用户块在');
+    assert.ok(bar !== -1, '悄悄话块在');
+    assert.ok(at('sec-overview') < bar, '悄悄话排在总览之后');
+    assert.ok(bar < at('sec-insight'), '悄悄话排在了解用户之前');
+
+    /* 数据页的 DOM 契约跟着数据一起搬过来了。 */
+    assert.ok(nodes.some((node) => node.props?.id === 'whisper-pane'), '缺 whisper-pane');
+    assert.equal(nodes.filter((node) => node.props?.['data-dl'] === 'whisper').length, 2, '两条记录各一条');
+    assert.ok(all.includes('项目管理系列专业人士认证考试证书领取通知'), '标题在');
+    assert.ok(all.includes('Sukisu 编译通过'), '第二条也在');
+    assert.ok(all.includes('她按什么写'), '规则区在');
+    assert.ok(all.includes('最近处理'), '最近处理区在');
+    assert.ok(all.includes('等你决定'), '计数条在');
+  } finally {
+    delete fakeWindow.fetch;
+    reset();
+  }
+});
+
+test('配置读不到时，悄悄话照常出现：它不依赖 dsh-daily 的 config', async () => {
+  reset();
+  withMainSession();
+  stubAssistant({ whispers: [whisperRow()] });
+  try {
+    const nodes = await renderSettled(40, 'assistant');
+    const all = whole(nodes);
+    assert.ok(all.includes('读不到配置'), '配置那一档还是照实说');
+    assert.equal(nodes.filter((node) => node.props?.['data-dl'] === 'whisper').length, 1, '悄悄话不该跟着一起消失');
+  } finally {
+    delete fakeWindow.fetch;
+    reset();
+  }
+});
+
+test('悄悄话读不到：说没读到 + 错误码 + 重试，不拿空态冒充', async () => {
+  reset();
+  withMainSession();
+  stubAssistant({
+    config: assistantConfig(),
+    whisperFailure: { code: 'dependency_missing', message: 'DSH_HOME 未设置，悄悄话没有落点' },
+  });
+  try {
+    const nodes = await renderSettled(40, 'assistant');
+    const all = whole(nodes);
+    assert.ok(all.includes('没读到'), '失败态要显式');
+    assert.ok(all.includes('dependency_missing'), '错误码照原文');
+    assert.ok(all.includes('DSH_HOME 未设置'), '宿主给的原因照原文');
+    assert.ok(!all.includes('还没有悄悄话'), '不许用空态文案冒充失败');
+    assert.equal(nodes.filter((node) => node.props?.['data-dl'] === 'whisper').length, 0);
+  } finally {
+    delete fakeWindow.fetch;
+    reset();
+  }
+});
+
+test('为你推荐：7 条都带标题 / 说明 / 提示词，提示词不超输入框上限', () => {
+  const { RECOMMENDATIONS, uiPickText } = mod.internals;
+  assert.equal(RECOMMENDATIONS.length, 7, '主人给的示例就是 7 条');
+  const ids = new Set();
+  for (const item of RECOMMENDATIONS) {
+    assert.equal(typeof item.id, 'string');
+    assert.ok(item.id !== '' && !ids.has(item.id), `id 必须非空且唯一：${item.id}`);
+    ids.add(item.id);
+    assert.ok(item.title.trim() !== '', `缺标题：${item.id}`);
+    assert.ok(item.desc.trim() !== '', `缺说明：${item.id}`);
+    /* 点下去就是这句提示词：它必须原样活到输入框里（清洗后不为空、不截断）。 */
+    assert.equal(uiPickText(item.prompt), item.prompt, `提示词会被清洗或截断：${item.id}`);
+  }
+});
+
+test('任务动作矩阵：手动运行只给走派工链的例行 / 自主，提醒与只读态不给', () => {
+  const { scheduleActionsOf } = mod.internals;
+  assert.deepEqual(scheduleActionsOf(routineRow()), ['run', 'pause', 'cancel', 'remove']);
+  /* 提醒不能手动运行（原生投递单路径），但能改期、暂停、取消、删除。 */
+  assert.deepEqual(scheduleActionsOf(reminderRow()), ['reschedule', 'pause', 'cancel', 'remove']);
+  /* 同样的 at 规则换成例行：多一个「立即运行」（走派工链）。 */
+  assert.deepEqual(scheduleActionsOf(reminderRow({ kind: 'routine' })), ['run', 'reschedule', 'pause', 'cancel', 'remove']);
+  assert.deepEqual(
+    scheduleActionsOf(routineRow({ rule: { type: 'at', at: '2026-12-10T01:00:00.000Z' } })),
+    ['run', 'reschedule', 'pause', 'cancel', 'remove'],
+  );
+  assert.deepEqual(scheduleActionsOf(routineRow({ status: 'paused', state: 'paused', nextRunAt: undefined })), ['resume', 'cancel', 'remove']);
+  /* 错过的一次性安排：能补跑（派工链），其余只剩删除。 */
+  assert.deepEqual(scheduleActionsOf(routineRow({ rule: { type: 'at', at: '2026-12-10T01:00:00.000Z' }, state: 'missed' })), ['run', 'remove']);
+  assert.deepEqual(scheduleActionsOf(reminderRow({ state: 'missed' })), ['remove']);
+  assert.deepEqual(scheduleActionsOf(routineRow({ status: 'cancelled', state: 'cancelled' })), ['remove']);
+  assert.deepEqual(scheduleActionsOf({ id: '', kind: 'routine' }), [], '没有 id 就一个键都不摆');
+});
+
+test('计划的写法：五种规则各给一句人话，坏形状不猜', () => {
+  const { scheduleRuleTextOf } = mod.internals;
+  assert.equal(scheduleRuleTextOf({ type: 'daily', time: '09:00' }), '每天 09:00');
+  assert.equal(scheduleRuleTextOf({ type: 'weekly', weekdays: [1, 3], time: '18:30' }), '每周一·三 18:30');
+  assert.equal(scheduleRuleTextOf({ type: 'every', seconds: 600 }), '每 10 分钟');
+  assert.equal(scheduleRuleTextOf({ type: 'every', seconds: 3600 }), '每 1 小时');
+  assert.equal(scheduleRuleTextOf({ type: 'cron', expression: '0 9 * * 1-5' }), 'cron 0 9 * * 1-5');
+  assert.equal(scheduleRuleTextOf({ type: 'at', at: '2026-12-10T01:00:00.000Z' }).startsWith('单次 '), true);
+  for (const bad of [null, {}, { type: 'nope' }, { type: 'weekly', weekdays: [], time: '09:00' }]) {
+    assert.equal(scheduleRuleTextOf(bad), '规则没给出', `坏规则不猜：${JSON.stringify(bad)}`);
+  }
+});
+
+test('任务卡把四块分开摆：状态、下次 / 上次执行、计划、描述、管理', async () => {
+  reset();
+  withMainSession();
+  stubAssistant({ schedules: [routineRow(), reminderRow()] });
+  try {
+    const nodes = await renderSettled();
+    const cards = nodes.filter((node) => node.props?.['data-dl'] === 'task-row');
+    assert.equal(cards.length, 2, '两条安排各一张卡');
+    const all = whole(nodes);
+    for (const label of ['下次执行', '上次执行', '计划', '类型']) {
+      assert.ok(all.includes(label), `卡片缺字段「${label}」`);
+    }
+    assert.ok(all.includes('把今天的邮件和待办过一遍'), '描述要出现在卡上，不只在详情里');
+    assert.ok(all.includes('已安排'), '状态徽标在');
+    assert.ok(all.includes('还没跑过'), '没跑过就写没跑过，不编结果');
+
+    /* 管理：例行那条有「立即运行」，提醒那条没有（原生投递单路径）。 */
+    const runButtons = nodes.filter((node) => typeof node.props?.['aria-label'] === 'string'
+      && node.props['aria-label'].startsWith('立即运行「'));
+    assert.equal(runButtons.length, 1, '只有派工链上的安排给「立即运行」');
+    assert.match(runButtons[0].props['aria-label'], /整理今天要跟进的事/);
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+/* 2026-12-10：任务整页搬进「关于她」压成窄栏，列表 ↔ 详情仍就地切换（不新增浮层）。
+   这条钉「点开能看见详情、能返回列表」，防止搬家时把详情那半截落在旧页签里。 */
+test('关于她 › 任务：点开详情就地切换，能返回列表', async () => {
+  reset();
+  withMainSession();
+  stubAssistant({ schedules: [routineRow()] });
+  try {
+    let nodes = await renderSettled();
+    const card = nodes.find((node) => node.props?.['data-dl'] === 'task-row');
+    assert.ok(card, '缺任务卡');
+    click(card);
+    nodes = await renderSettled();
+    const detail = nodes.find((node) => node.props?.id === 'task-detail-view');
+    assert.ok(detail, '缺详情栈');
+    assert.notEqual(detail.props.hidden, true, '点开卡片后详情要出来');
+    assert.ok(whole(nodes).includes('从哪来'), '详情三节要出来');
+    const back = nodes.find((node) => textOf(node) === '← 任务');
+    assert.ok(back, '缺返回键');
+    click(back);
+    nodes = await renderSettled();
+    const list = nodes.find((node) => node.props?.id === 'task-list-view');
+    assert.ok(list, '缺列表栈');
+    assert.notEqual(list.props.hidden, true, '返回后列表要出来');
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('为你推荐就在列表下面：7 条都在，点一条只把话填进输入框、一个字都不发', async () => {
+  reset();
+  withMainSession();
+  stubAssistant({ schedules: [] });
+  try {
+    let nodes = await renderSettled();
+    const { RECOMMENDATIONS } = mod.internals;
+    const reco = nodes.filter((node) => typeof node.props?.['data-reco-id'] === 'string');
+    assert.equal(reco.length, 7, '7 条推荐都要画出来');
+    const all = whole(nodes);
+    assert.ok(all.includes('为你推荐'), '分区标题在');
+    assert.ok(all.includes('不会直接执行'), '要说清点了之后不会直接执行');
+
+    /* 空数据时也在（推荐是静态文案，不靠 /state）。 */
+    assert.ok(all.includes('还没有任何安排'), '任务空态照常');
+
+    const first = reco.find((node) => node.props['data-reco-id'] === 'brief');
+    assert.ok(first, '缺「每日优先事项简报」');
+    click(first);
+    nodes = await renderSettled();
+    const box = nodes.find((node) => node.type === 'textarea');
+    assert.ok(box, '缺输入框');
+    assert.equal(box.props.value, RECOMMENDATIONS[0].prompt, '点一下只把提示词填进输入框');
+    assert.equal(harness.sends.length, 0, '一个字都没发出去');
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('立即运行：POST 的是 runNow + 版本号，回来按投递证据说话', async () => {
+  reset();
+  withMainSession();
+  const calls = stubAssistant({
+    schedules: [routineRow()],
+    post: {
+      ok: true,
+      item: routineRow({ version: 4, lastRun: { at: '2026-12-09T05:00:00.000Z', outcome: 'dispatched' }, delivery: { path: 'assistant', status: 'delivered' } }),
+    },
+  });
+  try {
+    let nodes = await renderSettled();
+    const runButton = nodes.find((node) => node.props?.['aria-label'] === '立即运行「整理今天要跟进的事」');
+    assert.ok(runButton, '缺「立即运行」键');
+    click(runButton);
+    nodes = await renderSettled();
+
+    const posted = calls.filter((call) => call.path.includes('/dsh-assistant/api/schedules')
+      && typeof call.body === 'string');
+    assert.equal(posted.length, 1, '只发一次命令');
+    assert.deepEqual(JSON.parse(posted[0].body), {
+      action: 'runNow',
+      id: 'sch_routine000001',
+      expectedVersion: 3,
+    }, 'runNow 必须带版本号（少了版本号等于关掉护栏）');
+    assert.ok(whole(nodes).includes('已派工'), '回包说派工成功就写已派工');
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('读不到 /state 时：失败块照常，推荐区还在（它不靠任务数据）', async () => {
+  reset();
+  withMainSession();
+  fakeWindow.fetch = async (url) => {
+    const path = String(url);
+    if (path.includes('/dsh-assistant/api/state')) {
+      return { ok: false, status: 500, json: async () => ({ ok: false, code: 'dependency_missing', message: '存储读不到' }) };
+    }
+    if (path.includes('/dsh-daily/api/today')) {
+      return { ok: false, status: 404, json: async () => ({ ok: false }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  };
+  try {
+    const nodes = await renderSettled();
+    const all = whole(nodes);
+    assert.ok(all.includes('读取失败'), '失败块要在');
+    assert.ok(all.includes('为你推荐'), '推荐区不依赖任务数据');
+    assert.equal(nodes.filter((node) => typeof node.props?.['data-reco-id'] === 'string').length, 7);
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+/* ── 工作看板（DV-UI-032）──────────────────────────────────────────────── */
+
+function columnsFixture(withCard = true) {
+  return [
+    {
+      id: 'col_todo', title: '待办', kind: 'todo',
+      cards: withCard ? [{ id: 'card_a', title: '先做第一件事', note: '备注一行' }] : [],
+    },
+    { id: 'col_doing', title: '进行中', kind: 'doing', cards: [] },
+    { id: 'col_persistent', title: '持久化', kind: 'persistent', cards: [] },
+    { id: 'col_done', title: '已完成', kind: 'done', cards: [] },
+  ];
+}
+
+/** 卡片视图用：五种 kind 各一张卡，含一个自定义分区。 */
+function cardsColumnsFixture() {
+  return [
+    { id: 'col_todo', title: '待办', kind: 'todo', cards: [{ id: 'card_todo', title: '待办卡', note: '' }] },
+    { id: 'col_doing', title: '进行中', kind: 'doing', cards: [{ id: 'card_doing', title: '进行卡', note: '' }] },
+    {
+      id: 'col_persistent', title: '持久化', kind: 'persistent',
+      cards: [{ id: 'card_persistent', title: '长期卡', note: '长期做' }],
+    },
+    { id: 'col_done', title: '已完成', kind: 'done', cards: [{ id: 'card_done', title: '完成卡', note: '' }] },
+    { id: 'col_custom', title: '本周', kind: 'custom', cards: [{ id: 'card_custom', title: '本周卡', note: '' }] },
+  ];
+}
+
+function workGoal() {
+  return {
+    id: 'goal_test', version: 1, statement: '把日常工作台换成目标看板',
+    successCriteria: ['四列默认'], status: 'active', progress: [], scheduleIds: [],
+  };
+}
+
+function jsonReply(payload, status = 200, ok = true) {
+  return { ok, status, json: async () => payload };
+}
+
+/** 摆一份 /state + 看板；POST 保存时版本 +1，并把请求体记进 calls。 */
+function stubWork(columns = columnsFixture()) {
+  const goal = workGoal();
+  let board = {
+    goalId: goal.id, version: 1, columns, updatedAt: '2026-12-09T00:00:00.000Z',
+  };
+  const calls = [];
+  fakeWindow.fetch = async (url, init = {}) => {
+    const path = String(url);
+    calls.push({ path, init });
+    if (path.includes('/dsh-assistant/api/state')) {
+      return jsonReply({ ok: true, adapter: 'dsh', schedules: [], goals: [goal] });
+    }
+    if (path.includes('/dsh-daily/api/boards') && (init.method ?? 'GET') === 'GET') {
+      return jsonReply({ ok: true, board, persisted: true });
+    }
+    if (path.includes('/dsh-daily/api/boards')) {
+      const body = JSON.parse(init.body);
+      board = {
+        ...board, version: board.version + 1, columns: body.columns, updatedAt: '2026-12-09T00:00:01.000Z',
+      };
+      return jsonReply({ ok: true, board, created: false });
+    }
+    if (path.includes('/dsh-assistant/api/goals')) {
+      const body = JSON.parse(init.body);
+      return jsonReply({ ok: true, item: { id: 'goal_new', ...body.input }, created: true, version: 1 });
+    }
+    return jsonReply({ ok: true });
+  };
+  return { calls, goal, getBoard: () => board };
+}
+
+function paintWork(props = {}) {
+  cursor = 0;
+  refCursor = 0;
+  effectCursor = 0;
+  pendingEffects.length = 0;
+  return flatten(mod.internals.WorkView(props));
+}
+
+async function renderWorkSettled(limit = 40) {
+  let nodes = paintWork();
+  for (let pass = 0; pass < limit; pass += 1) {
+    for (const { key, fn } of pendingEffects.splice(0)) {
+      const previous = effectCleanups.get(key);
+      if (typeof previous === 'function') previous();
+      effectCleanups.set(key, fn());
+    }
+    if (dirty) {
+      dirty = false;
+      nodes = paintWork();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (pendingEffects.length === 0 && !dirty) return nodes;
+  }
+  return nodes;
+}
+
+const findByText = (nodes, text) => nodes.find(
+  (node) => node.type === 'button' && textOf(node) === text,
+);
+
+const boardPosts = (stub) => stub.calls.filter(
+  (call) => call.path.includes('/dsh-daily/api/boards') && call.init.method === 'POST',
+);
+
+/** 卡片视图里的一个分区节点（section 带 data-col）。 */
+const cardsSectionOf = (nodes, id) => nodes.find(
+  (node) => node.props?.['data-col'] === id
+    && typeof node.props?.className === 'string' && node.props.className.includes('wk-col--cards'),
+);
+
+test('看板投影：白名单字段；形状不对回 null（按失败算，不按空算）', () => {
+  const { boardOf } = mod.internals;
+  const body = {
+    ok: true, persisted: true,
+    board: { goalId: 'goal_x', version: 2, updatedAt: '2026-12-09T00:00:00.000Z', columns: columnsFixture() },
+  };
+  const board = boardOf(body);
+  assert.equal(board.goalId, 'goal_x');
+  assert.equal(board.version, 2);
+  assert.equal(board.columns.length, 4);
+  assert.equal(board.columns[0].cards[0].extra, undefined);
+
+  const bad = [
+    null,
+    { board: null },
+    { board: { ...body.board, columns: [] } },
+    { board: { ...body.board, version: -1 } },
+    { board: { ...body.board, goalId: '' } },
+    { board: { ...body.board, columns: [{ ...columnsFixture()[0], id: 'todo' }] } },
+  ];
+  for (const value of bad) assert.equal(boardOf(value), null);
+});
+
+test('看板纯函数：加/改/删/移卡片都返回新数组，输入不被改', () => {
+  const {
+    addCardToBoard, moveCardInBoard, updateCardInBoard, removeCardFromBoard, makeCard, countBoardCards,
+  } = mod.internals;
+  const columns = columnsFixture();
+  const before = JSON.stringify(columns);
+  const card = makeCard('新卡片');
+  const added = addCardToBoard(columns, 'col_todo', card);
+  assert.notEqual(added, columns);
+  assert.equal(countBoardCards(added), 2);
+  assert.equal(JSON.stringify(columns), before, '输入不能被就地改');
+
+  const moved = moveCardInBoard(added, card.id, 'col_doing', 0);
+  assert.equal(moved[0].cards.length, 1);
+  assert.equal(moved[1].cards[0].id, card.id);
+
+  const edited = updateCardInBoard(moved, card.id, { title: '改过的', note: '备注' });
+  assert.equal(edited[1].cards[0].title, '改过的');
+  assert.equal(edited[1].cards[0].note, '备注');
+
+  const removed = removeCardFromBoard(edited, card.id);
+  assert.equal(removed[1].cards.length, 0);
+});
+
+test('看板纯函数：同列原位是 no-op，删非空列/最后一列被拒', () => {
+  const { moveCardInBoard, removeColumnFromBoard, addColumnToBoard, makeColumn, updateColumnInBoard } = mod.internals;
+  const columns = columnsFixture();
+  assert.equal(moveCardInBoard(columns, 'card_a', 'col_todo', 0), null, '原位');
+  assert.equal(moveCardInBoard(columns, 'card_a', 'col_todo', 1), null, '插到自己后面也是原位');
+  assert.equal(removeColumnFromBoard(columns, 'col_todo'), null, '非空列');
+  assert.equal(removeColumnFromBoard([columns[0]], 'col_todo'), null, '最后一列');
+
+  const empty = columnsFixture(false);
+  const added = addColumnToBoard(empty, makeColumn('本周'));
+  assert.equal(added.length, 5);
+  assert.equal(added[4].kind, 'custom');
+  const renamed = updateColumnInBoard(added, added[4].id, { title: '下周' });
+  assert.equal(renamed[4].title, '下周');
+  const removed = removeColumnFromBoard(renamed, 'col_done');
+  assert.equal(removed.length, 4);
+});
+
+test('工作页：目标胶囊 + 四列看板；工单/回执占位符全部退役', async () => {
+  reset();
+  stubWork();
+  try {
+    const nodes = await renderWorkSettled();
+    const all = whole(nodes);
+    assert.equal(byClass(nodes, 'wk-board-tab').length, 1);
+    assert.equal(byClass(nodes, 'wk-col-title').map(textOf).join('|'), '待办|进行中|持久化|已完成');
+    assert.ok(all.includes('先做第一件事'));
+    assert.ok(all.includes('把日常工作台换成目标看板'));
+    assert.ok(all.includes('目标详情'));
+    assert.equal(byClass(nodes, 'wk-card').length, 1);
+    for (const gone of ['工单未接入', '执行回执未接入', '工单与执行未接入']) {
+      assert.ok(!all.includes(gone), gone + ' 应该已退役');
+    }
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('工作页：新目标只发 goal upsert（原话 + 完成条件），创建后选中它', async () => {
+  reset();
+  const stub = stubWork();
+  try {
+    let nodes = await renderWorkSettled();
+    const open = nodes.find((node) => node.props?.id === 'btn-work-new-goal');
+    assert.ok(open, '缺「新目标」按钮');
+    click(open);
+    nodes = await renderWorkSettled();
+    const all = whole(nodes);
+    assert.ok(all.includes('目标（原话）'));
+    assert.ok(all.includes('完成条件（一行一条）'));
+
+    const areas = nodes.filter((node) => node.type === 'textarea');
+    assert.equal(areas.length, 2);
+    areas[0].props.onChange({ target: { value: '把日常改成看板' } });
+    areas[1].props.onChange({ target: { value: '四列默认\n能新建目标' } });
+    nodes = await renderWorkSettled();
+    const create = findByText(nodes, '创建目标');
+    assert.ok(create);
+    click(create);
+    nodes = await renderWorkSettled();
+
+    const call = stub.calls.find((item) => item.path.includes('/dsh-assistant/api/goals'));
+    assert.ok(call, '缺 goal upsert');
+    assert.deepEqual(JSON.parse(call.init.body), {
+      action: 'upsert',
+      input: { statement: '把日常改成看板', successCriteria: ['四列默认', '能新建目标'] },
+    });
+    assert.ok(whole(nodes).includes('目标已创建'), '创建成功要有回执');
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('工作页：添加分区 → POST 带 expectedVersion 和新列，成功立刻出现', async () => {
+  reset();
+  const stub = stubWork();
+  try {
+    let nodes = await renderWorkSettled();
+    const add = byClass(nodes, 'wk-add-col')[0];
+    assert.ok(add, '缺「添加分区」');
+    click(add);
+    nodes = await renderWorkSettled();
+    const input = nodes.find((node) => node.props?.placeholder?.includes('分区名字'));
+    assert.ok(input);
+    input.props.onChange({ target: { value: '本周' } });
+    nodes = await renderWorkSettled();
+    const submit = nodes.find(
+      (node) => node.type === 'button' && textOf(node) === '添加分区' && node.ancestorClass === 'wk-edit-actions',
+    );
+    assert.ok(submit);
+    click(submit);
+    nodes = await renderWorkSettled();
+
+    const call = boardPosts(stub).at(-1);
+    assert.ok(call);
+    const body = JSON.parse(call.init.body);
+    assert.equal(body.expectedVersion, 1);
+    assert.equal(body.columns.at(-1).title, '本周');
+    assert.deepEqual(byClass(nodes, 'wk-col-title').map(textOf), ['待办', '进行中', '持久化', '已完成', '本周']);
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('工作页：卡片编辑保存 → POST 整板，版本 +1，标题立刻更新', async () => {
+  reset();
+  const stub = stubWork();
+  try {
+    let nodes = await renderWorkSettled();
+    const card = byClass(nodes, 'wk-card')[0];
+    click(card);
+    nodes = await renderWorkSettled();
+    const title = nodes.find((node) => node.type === 'input' && node.props?.value === '先做第一件事');
+    assert.ok(title, '缺卡片标题输入');
+    title.props.onChange({ target: { value: '改过的标题' } });
+    nodes = await renderWorkSettled();
+    const save = findByText(nodes, '保存');
+    assert.ok(save);
+    click(save);
+    nodes = await renderWorkSettled();
+
+    const body = JSON.parse(boardPosts(stub).at(-1).init.body);
+    assert.equal(body.expectedVersion, 1);
+    assert.equal(body.columns[0].cards[0].title, '改过的标题');
+    assert.ok(whole(nodes).includes('改过的标题'));
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('工作页：拖拽把卡片移进目标列，POST 的列归属正确', async () => {
+  reset();
+  const stub = stubWork();
+  try {
+    let nodes = await renderWorkSettled();
+    const card = byClass(nodes, 'wk-card')[0];
+    card.props.onDragStart({ dataTransfer: { setData() {} } });
+    nodes = await renderWorkSettled();
+    const columnOf = (list, id) => list.find((node) => node.props?.['data-col'] === id);
+    let doing = columnOf(nodes, 'col_doing');
+    assert.ok(doing);
+    doing.props.onDragOver({ preventDefault() {}, stopPropagation() {} });
+    nodes = await renderWorkSettled();
+    doing = columnOf(nodes, 'col_doing');
+    doing.props.onDrop({ preventDefault() {} });
+    nodes = await renderWorkSettled();
+
+    const body = JSON.parse(boardPosts(stub).at(-1).init.body);
+    assert.equal(body.columns.find((column) => column.id === 'col_todo').cards.length, 0);
+    assert.equal(body.columns.find((column) => column.id === 'col_doing').cards.length, 1);
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('工作页：保存撞版本 → 冲突提示 + 自动重读看板', async () => {
+  reset();
+  const stub = stubWork();
+  const original = fakeWindow.fetch;
+  try {
+    let nodes = await renderWorkSettled();
+    fakeWindow.fetch = async (url, init = {}) => {
+      if (String(url).includes('/dsh-daily/api/boards') && init.method === 'POST') {
+        return jsonReply({ ok: false, code: 'version_conflict', message: '看板版本是 2，命令期望 1' }, 409, false);
+      }
+      return original(url, init);
+    };
+    const add = byClass(nodes, 'wk-add')[0];
+    click(add);
+    nodes = await renderWorkSettled();
+    const input = nodes.find((node) => node.type === 'input' && node.props?.placeholder === '这张卡片要做什么');
+    input.props.onChange({ target: { value: '会撞版本的卡' } });
+    nodes = await renderWorkSettled();
+    click(findByText(nodes, '添加'));
+    nodes = await renderWorkSettled();
+
+    assert.ok(whole(nodes).includes('这块看板刚被别处改过'));
+    const reads = stub.calls.filter(
+      (call) => call.path.includes('/dsh-daily/api/boards') && (call.init.method ?? 'GET') === 'GET',
+    );
+    assert.ok(reads.length >= 2, '409 后必须重读看板');
+  } finally {
+    fakeWindow.fetch = original;
+    delete fakeWindow.fetch;
+  }
+});
+
+test('工作页：看板读不到 → 失败块 + 重试，不摆空列；目标详情仍可进', async () => {
+  reset();
+  fakeWindow.fetch = async (url) => {
+    const path = String(url);
+    if (path.includes('/dsh-assistant/api/state')) {
+      return jsonReply({ ok: true, adapter: 'dsh', schedules: [], goals: [workGoal()] });
+    }
+    if (path.includes('/dsh-daily/api/boards')) {
+      return jsonReply({ ok: false, code: 'dependency_missing', message: '读不到看板文件' }, 503, false);
+    }
+    return jsonReply({ ok: true });
+  };
+  try {
+    const nodes = await renderWorkSettled();
+    const all = whole(nodes);
+    assert.ok(all.includes('读取失败'));
+    assert.ok(all.includes('dependency_missing'));
+    assert.ok(all.includes('目标详情'), '头卡还在，详情可达');
+    assert.equal(
+      byClass(nodes, 'wk-col').filter((node) => node.props?.['data-col'] !== undefined).length,
+      0,
+      '失败时不摆假列',
+    );
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('工作页：切目标清掉就地编辑草稿，不把卡加到另一块看板', async () => {
+  reset();
+  const goalA = { ...workGoal(), id: 'goal_a', statement: '目标 A' };
+  const goalB = { ...workGoal(), id: 'goal_b', statement: '目标 B' };
+  const boards = {
+    goal_a: { goalId: 'goal_a', version: 1, columns: columnsFixture(false), updatedAt: '' },
+    goal_b: { goalId: 'goal_b', version: 1, columns: columnsFixture(false), updatedAt: '' },
+  };
+  fakeWindow.fetch = async (url, init = {}) => {
+    const path = String(url);
+    if (path.includes('/dsh-assistant/api/state')) {
+      return jsonReply({ ok: true, adapter: 'dsh', schedules: [], goals: [goalA, goalB] });
+    }
+    if (path.includes('/dsh-daily/api/boards') && (init.method ?? 'GET') === 'GET') {
+      const id = decodeURIComponent(path.split('goalId=')[1] ?? '');
+      return jsonReply({ ok: true, board: boards[id] ?? boards.goal_a, persisted: true });
+    }
+    if (path.includes('/dsh-daily/api/boards')) return jsonReply({ ok: true, board: boards.goal_a, created: false });
+    return jsonReply({ ok: true });
+  };
+  try {
+    let nodes = await renderWorkSettled();
+    assert.equal(byClass(nodes, 'wk-board-tab').length, 2);
+    const add = byClass(nodes, 'wk-add')[0];
+    click(add);
+    nodes = await renderWorkSettled();
+    const input = nodes.find((node) => node.type === 'input' && node.props?.placeholder === '这张卡片要做什么');
+    assert.ok(input);
+    input.props.onChange({ target: { value: '只属于目标 A 的草稿' } });
+    nodes = await renderWorkSettled();
+
+    const tabs = byClass(nodes, 'wk-board-tab');
+    click(tabs[1]);
+    nodes = await renderWorkSettled();
+    assert.equal(byClass(nodes, 'wk-add-form').length, 0, '切目标后不应残留加卡框');
+    assert.equal(
+      nodes.filter((node) => node.type === 'input' && node.props?.value === '只属于目标 A 的草稿').length,
+      0,
+      '草稿不能跟着切到另一块看板',
+    );
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+/* ── 工作看板 · 卡片视图（2026-12-10）────────────────────────────────────── */
+
+test('卡片视图排序：持久化 → 进行中 → 自定义 → 待办 → 已完成；同档保持原顺序', () => {
+  const { cardsOrderOf, isFoldableColumn } = mod.internals;
+  assert.deepEqual(
+    cardsOrderOf(cardsColumnsFixture()).map((column) => column.id),
+    ['col_persistent', 'col_doing', 'col_custom', 'col_todo', 'col_done'],
+  );
+  assert.deepEqual(cardsOrderOf([]), []);
+  assert.deepEqual(
+    cardsOrderOf([
+      { id: 'col_a', title: 'A', kind: 'custom', cards: [] },
+      { id: 'col_b', title: 'B', kind: 'custom', cards: [] },
+    ]).map((column) => column.id),
+    ['col_a', 'col_b'],
+    '同档按原列顺序，不重排',
+  );
+  assert.equal(isFoldableColumn({ kind: 'todo' }), true);
+  assert.equal(isFoldableColumn({ kind: 'done' }), true);
+  assert.equal(isFoldableColumn({ kind: 'doing' }), false);
+  assert.equal(isFoldableColumn({ kind: 'persistent' }), false);
+  assert.equal(isFoldableColumn({ kind: 'custom' }), false);
+});
+
+test('工作页：卡片视图纵向大卡按持久化/进行中/待办/已完成排，待办与已完成可收起', async () => {
+  reset();
+  stubWork(cardsColumnsFixture());
+  try {
+    const viewButton = (list, id) => list.find((node) => node.props?.id === id);
+    let nodes = await renderWorkSettled();
+    assert.equal(viewButton(nodes, 'btn-work-view-cards').props['aria-pressed'], 'false');
+
+    click(viewButton(nodes, 'btn-work-view-cards'));
+    nodes = await renderWorkSettled();
+
+    assert.equal(stored.get('dl.work.view'), 'cards', '视图选择要存本地');
+    assert.equal(viewButton(nodes, 'btn-work-view-cards').props['aria-pressed'], 'true');
+    assert.equal(viewButton(nodes, 'btn-work-view-board').props['aria-pressed'], 'false');
+
+    const sections = nodes.filter(
+      (node) => typeof node.props?.className === 'string' && node.props.className.includes('wk-col--cards'),
+    );
+    assert.deepEqual(
+      sections.map((node) => node.props['data-col']),
+      ['col_persistent', 'col_doing', 'col_custom', 'col_todo', 'col_done'],
+      '卡片视图按状态重排，不按存储列序',
+    );
+    assert.deepEqual(
+      nodes.filter((node) => node.props?.className === 'wk-col-title').map(textOf),
+      ['持久化', '进行中', '本周', '待办', '已完成'],
+    );
+    const bigCards = nodes.filter(
+      (node) => typeof node.props?.className === 'string' && node.props.className.includes('wk-card--lg'),
+    );
+    assert.equal(bigCards.length, 5, '五张卡都是大卡片');
+    assert.ok(whole(bigCards).includes('长期卡'));
+
+    /* 只有待办与已完成可收起。 */
+    const foldLabel = (prefix, title) => prefix + '「' + title + '」';
+    assert.ok(nodes.find((node) => node.props?.['aria-label'] === foldLabel('收起', '待办')));
+    assert.ok(nodes.find((node) => node.props?.['aria-label'] === foldLabel('收起', '已完成')));
+    assert.equal(nodes.some((node) => node.props?.['aria-label'] === foldLabel('收起', '进行中')), false);
+    assert.equal(nodes.some((node) => node.props?.['aria-label'] === foldLabel('收起', '本周')), false);
+
+    click(nodes.find((node) => node.props?.['aria-label'] === foldLabel('收起', '待办')));
+    nodes = await renderWorkSettled();
+    assert.equal(stored.get('dl.work.fold.col_todo'), '1');
+    assert.ok(nodes.find((node) => node.props?.['aria-label'] === foldLabel('展开', '待办')));
+    assert.equal(cardsSectionOf(nodes, 'col_todo').children[1].props.hidden, true, '收起后只留列头');
+
+    click(nodes.find((node) => node.props?.['aria-label'] === foldLabel('展开', '待办')));
+    nodes = await renderWorkSettled();
+    assert.equal(stored.get('dl.work.fold.col_todo'), '0');
+    assert.equal(cardsSectionOf(nodes, 'col_todo').children[1].props.hidden, false);
+
+    /* 切回看板：存储列序、无大卡类、无收起开关。 */
+    click(viewButton(nodes, 'btn-work-view-board'));
+    nodes = await renderWorkSettled();
+    assert.equal(stored.get('dl.work.view'), 'board');
+    assert.deepEqual(
+      byClass(nodes, 'wk-col-title').map(textOf),
+      ['待办', '进行中', '持久化', '已完成', '本周'],
+    );
+    assert.equal(
+      nodes.some((node) => typeof node.props?.className === 'string' && node.props.className.includes('wk-card--lg')),
+      false,
+    );
+    assert.equal(nodes.some((node) => node.props?.['aria-label'] === foldLabel('收起', '待办')), false);
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('工作页：卡片视图偏好与收起状态刷新后还在；「移列 →」按屏幕上看到的顺序走', async () => {
+  reset();
+  stored.set('dl.work.view', 'cards');
+  stored.set('dl.work.fold.col_done', '1');
+  const stub = stubWork(cardsColumnsFixture());
+  try {
+    let nodes = await renderWorkSettled();
+    assert.equal(
+      nodes.find((node) => node.props?.id === 'btn-work-view-cards').props['aria-pressed'],
+      'true',
+      '刷新后还停在卡片视图',
+    );
+    assert.ok(nodes.find((node) => node.props?.['aria-label'] === '展开「已完成」'), '已完成仍然收着');
+    assert.equal(cardsSectionOf(nodes, 'col_done').children[1].props.hidden, true);
+
+    /* 屏幕上持久化的下一档是进行中（存储序里它后面是已完成），移列要跟屏幕走。 */
+    const card = nodes.find((node) => node.props?.['data-card'] === 'card_persistent');
+    assert.ok(card);
+    click(card);
+    nodes = await renderWorkSettled();
+    click(findByText(nodes, '移列 →'));
+    nodes = await renderWorkSettled();
+
+    const body = JSON.parse(boardPosts(stub).at(-1).init.body);
+    assert.equal(
+      body.columns.find((column) => column.id === 'col_doing').cards.some((item) => item.id === 'card_persistent'),
+      true,
+    );
+    assert.equal(body.columns.find((column) => column.id === 'col_persistent').cards.length, 0);
+  } finally {
+    delete fakeWindow.fetch;
+  }
 });
