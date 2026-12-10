@@ -85,3 +85,6 @@
 [submodule "plugins/dsh-surfchannel"]
 	path = plugins/dsh-surfchannel
 	url = https://github.com/vivy-dsh/dsh-surfchannel.git
+[submodule "third-party/dsh-im"]
+	path = third-party/dsh-im
+	url = https://github.com/vivy-dsh/dsh-im

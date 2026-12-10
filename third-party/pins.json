@@ -10,6 +10,11 @@
       "tag": "v0.16.0",
       "upstream": "vivy-dsh/dsh-genui",
       "why": "GenUI structured UI: the model writes a dsh-ui fence and the browser renders interactive cards; replaces the temporary free-form html+iframe path (DV-UI-017). Fork of omdsh-dev/dsh-genui; the fork carries no tags, so the pin is the upstream v0.16.0 commit 9220925 that the fork also contains."
+    },
+    "dsh-im": {
+      "tag": "v5.12.0",
+      "upstream": "xmanrui/dsh-im",
+      "why": "IM channel layer (13 chat channels + AI Office): binds an IM conversation to a DSH Session and runs the turn itself. Source-level so the fork can be read and patched, pinned to the upstream v5.12.0 release commit c4b1aa1 that the fork contains; the fork carries no tags of its own, so this tag names the release the commit came from, not a ref in the fork."
     }
   }
 }

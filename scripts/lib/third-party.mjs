@@ -9,9 +9,9 @@
 //
 // Read-only: nothing here writes. Registration lives in `scripts/setup-third-party.mjs`.
 import { existsSync, readFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
+import { createRequire, findPackageJSON } from 'node:module'
 import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 export const ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 export const THIRD_PARTY_DIR = join(ROOT, 'third-party')
@@ -55,14 +55,21 @@ export function compareVersions(left, right) {
   return comparePrerelease(a.pre, b.pre)
 }
 
-/** `0.2.1-rc.2+` means ">= 0.2.1-rc.2"; an unknown constraint form throws rather than guessing. */
+/**
+ * `0.2.1-rc.2+` means ">= 0.2.1-rc.2"; a bare `0.2.2-rc.5` means exactly that
+ * release. Both forms are in the wild: dsh-context and genui write the floor,
+ * dsh-im writes an exact list of tested releases. Reading the bare form as a
+ * floor would claim compatibility with releases the plugin never tested, so an
+ * exact key is matched exactly. An unknown form throws rather than guessing.
+ */
 export function satisfiesRelease(version, constraint) {
-  if (!String(constraint).endsWith('+')) throw new Error(`Unsupported DSH release constraint: ${constraint}`)
-  const floor = parseVersion(constraint)
+  const text = String(constraint)
+  const isFloor = text.endsWith('+')
+  const declared = parseVersion(text)
   const current = parseVersion(version)
-  if (!floor) throw new Error(`Unparseable DSH release constraint: ${constraint}`)
+  if (!declared) throw new Error(`Unparseable DSH release constraint: ${constraint}`)
   if (!current) throw new Error(`Unparseable DSH version: ${version}`)
-  return compareVersions(current, floor) >= 0
+  return isFloor ? compareVersions(current, declared) >= 0 : compareVersions(current, declared) === 0
 }
 
 /** One comparator: ^x.y.z-pre, >=x.y.z, <=, >, <, or an exact version. */
@@ -192,10 +199,35 @@ export function inspectThirdPartyPlugin(root, name, pins = readPins(root)) {
   const dependencies = manifest.dependencies && typeof manifest.dependencies === 'object' && !Array.isArray(manifest.dependencies)
     ? Object.keys(manifest.dependencies)
     : []
-  const resolveFromPlugin = createRequire(join(dir, 'package.json'))
   for (const dependency of dependencies) {
-    try { resolveFromPlugin.resolve(dependency) }
-    catch { result.missing.push(`dependency: ${dependency} is not installed (run setup:third-party)`) }
+    if (!installedForPlugin(dir, dependency)) result.missing.push(`dependency: ${dependency} is not installed (run setup:third-party)`)
   }
   return result
+}
+
+/**
+ * Whether a declared dependency is installed for a plugin package.
+ *
+ * `createRequire().resolve` alone under-reports: it reads only the `require`
+ * condition, so an ESM-only package whose `exports` map has no CJS target —
+ * `@tencent-connect/qqbot-nodejs` in dsh-im — fails with
+ * ERR_PACKAGE_PATH_NOT_EXPORTED although the import side resolves fine. The
+ * package location lookup is what answers "is it installed", which is the
+ * question here; whether the export map is usable is the plugin's own runtime
+ * concern.
+ */
+function installedForPlugin(dir, dependency) {
+  const resolveFromPlugin = createRequire(join(dir, 'package.json'))
+  try {
+    resolveFromPlugin.resolve(dependency)
+    return true
+  } catch (error) {
+    if (error?.code !== 'ERR_PACKAGE_PATH_NOT_EXPORTED') return false
+  }
+  try {
+    findPackageJSON(dependency, pathToFileURL(join(dir, 'package.json')))
+    return true
+  } catch {
+    return false
+  }
 }

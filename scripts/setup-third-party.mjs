@@ -46,6 +46,30 @@ function runIn(directory, args, env) {
   if (result.status !== 0) throw new Error(`pnpm ${args.join(' ')} exited with ${result.status ?? result.signal}`)
 }
 
+/**
+ * Install one plugin's dependencies with the package manager its own lockfile
+ * names. `pnpm install --frozen-lockfile` cannot serve a plugin that ships only
+ * `package-lock.json` — dsh-im does — so choosing the lockfile first keeps the
+ * frozen guarantee (a pinned install, no silent upgrades) instead of falling
+ * back to an unpinned `install`.
+ */
+function installIn(entry, env) {
+  const lockfile = ['pnpm-lock.yaml', 'package-lock.json', 'yarn.lock']
+    .find(name => existsSync(join(entry.dir, name)))
+  if (lockfile === 'package-lock.json') {
+    const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
+    /** `--ignore-scripts` matches `npm run setup`: this repo never runs install hooks. */
+    const args = ['ci', '--ignore-scripts', '--no-audit', '--no-fund']
+    console.log(`$ npm ${args.join(' ')}`)
+    const result = spawnSync(npm, args, { cwd: entry.dir, env, stdio: 'inherit', shell: process.platform === 'win32' })
+    if (result.error) throw result.error
+    if (result.status !== 0) throw new Error(`npm ${args.join(' ')} exited with ${result.status ?? result.signal}`)
+    return
+  }
+  if (lockfile !== 'pnpm-lock.yaml') throw new Error(`${entry.name} ships no lockfile this setup knows how to install frozen from`)
+  runIn(entry.dir, ['install', '--frozen-lockfile'], env)
+}
+
 /** Run the deployment's own DSH CLI against this profile. */
 function dsh(args) {
   const invocation = sourceRuntimeInvocation(ROOT, args)
@@ -129,7 +153,7 @@ for (const entry of needsInstall) {
   if (!existsSync(pnpm)) throw new Error('The project-local package manager is missing; run "npm run setup" first.')
   step(`Install ${entry.name} at ${entry.pinnedTag}`)
   const env = { ...localEnvironment(ROOT), CI: 'true' }
-  runIn(entry.dir, ['install', '--frozen-lockfile'], env)
+  installIn(entry, env)
   if (needsBuild.includes(entry)) runIn(entry.dir, ['run', 'build'], env)
   const after = inspectThirdPartyPlugin(ROOT, entry.name, pins)
   if (after.missing.length) throw new Error(`${entry.name} is not ready after setup: ${after.missing.join('; ')}`)

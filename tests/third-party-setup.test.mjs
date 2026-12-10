@@ -20,7 +20,19 @@ test('a declared release floor is read as "this version or newer"', () => {
   assert.equal(satisfiesRelease('0.2.1-rc.5', '0.2.0-rc.2+'), true)
   assert.equal(satisfiesRelease('0.2.1-rc.5', '0.2.2-rc.1+'), false)
   assert.equal(satisfiesRelease('0.2.0-rc.1', '0.2.1-rc.2+'), false)
-  assert.throws(() => satisfiesRelease('0.2.1-rc.5', '0.2.1-rc.2'), /Unsupported DSH release constraint/)
+})
+
+/* dsh-context and genui declare floors (`0.2.1-rc.2+`); dsh-im declares the exact
+   list of releases it was tested against (`0.2.2-rc.5`, no `+`). Reading the bare
+   form as a floor would claim compatibility with untested releases, and throwing
+   on it would refuse a plugin that is in fact pinned to this very DSH version. */
+test('a bare release key is exact, not a floor', () => {
+  assert.equal(satisfiesRelease('0.2.2-rc.5', '0.2.2-rc.5'), true)
+  assert.equal(satisfiesRelease('0.2.2-rc.6', '0.2.2-rc.5'), false)
+  assert.equal(satisfiesRelease('0.2.3-alpha.1', '0.2.2-rc.5'), false)
+  /* Prereleases must not slide past an exact release: rc.5 < rc.6 but neither is 0.2.2. */
+  assert.equal(satisfiesRelease('0.2.2', '0.2.2-rc.5'), false)
+  assert.throws(() => satisfiesRelease('0.2.1-rc.5', 'next'), /Unparseable DSH release constraint/)
 })
 
 /* A pin key names the directory under `third-party/`, but the profile registers
@@ -55,6 +67,18 @@ test('the committed pin file is valid and pins every third-party plugin by tag',
   assert.match(pins.plugins['dsh-context'].tag, /^v\d+\.\d+\.\d+/)
   assert.ok(pins.plugins.genui, 'genui should be pinned')
   assert.match(pins.plugins.genui.tag, /^v\d+\.\d+\.\d+/)
+  assert.ok(pins.plugins['dsh-im'], 'dsh-im should be pinned')
+  assert.match(pins.plugins['dsh-im'].tag, /^v\d+\.\d+\.\d+/)
+})
+
+test('the pinned dsh-im checkout sits on its release and declares this DSH exactly', () => {
+  const root = resolve('.')
+  const entry = inspectThirdPartyPlugin(root, 'dsh-im', readPins(root))
+  assert.equal(entry.pinnedTag, `v${entry.version}`, 'the checkout must sit on the pinned release')
+  /* dsh-im's declaration is an exact list, not a floor: it must be read that way. */
+  assert.deepEqual(entry.releases, ['0.2.0-rc.2', '0.2.1-rc.2', '0.2.2-rc.5', '0.2.3-alpha.3'])
+  assert.deepEqual(entry.missing.filter(item => !item.startsWith('build:')), [])
+  assert.ok(entry.releases.some(key => satisfiesRelease(entry.dshVersion, key)))
 })
 
 test('the pinned dsh-context checkout declares compatibility with the DSH this repo runs', () => {
@@ -148,5 +172,36 @@ test('requires declared runtime dependencies to resolve from the plugin package'
   mkdirSync(yamlDir, { recursive: true })
   writeFileSync(join(yamlDir, 'package.json'), JSON.stringify({ name: 'yaml', version: '2.8.1', main: './index.js' }))
   writeFileSync(join(yamlDir, 'index.js'), 'module.exports = {}\n')
+  assert.deepEqual(inspectThirdPartyPlugin(root, 'demo', pins).missing, [])
+})
+
+/* dsh-im depends on `@tencent-connect/qqbot-nodejs`, whose exports map has an
+   `import` target and no `require` one. A plain createRequire().resolve reports
+   ERR_PACKAGE_PATH_NOT_EXPORTED for it — an ESM-only package is installed and
+   loadable, so that must not be reported as a missing dependency. */
+test('an ESM-only dependency counts as installed, not as missing', t => {
+  const root = mkdtempSync(join(tmpdir(), 'diva-third-party-esm-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  mkdirSync(join(root, 'deepseek-harness'), { recursive: true })
+  writeFileSync(join(root, 'deepseek-harness', 'package.json'), JSON.stringify({ name: 'dsh-root', version: '0.2.2-rc.5' }))
+  const dir = join(root, 'third-party', 'demo')
+  mkdirSync(join(dir, 'lib'), { recursive: true })
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({
+    name: 'demo', version: '5.12.0', main: './lib/index.js', exports: { './client': './lib/client.js' },
+    dependencies: { esmonly: '1.0.4' },
+    dsh: { compatibility: { dshReleases: { '0.2.2-rc.5': 'compatible' } } },
+  }))
+  for (const file of ['index.js', 'client.js']) writeFileSync(join(dir, 'lib', file), '')
+
+  const depDir = join(dir, 'node_modules', 'esmonly')
+  mkdirSync(depDir, { recursive: true })
+  writeFileSync(join(depDir, 'package.json'), JSON.stringify({
+    name: 'esmonly', version: '1.0.4', type: 'module',
+    exports: { '.': { import: './dist/index.js' } },
+  }))
+  mkdirSync(join(depDir, 'dist'), { recursive: true })
+  writeFileSync(join(depDir, 'dist', 'index.js'), 'export default {}\n')
+
+  const pins = { version: 1, plugins: { demo: { tag: 'v5.12.0' } } }
   assert.deepEqual(inspectThirdPartyPlugin(root, 'demo', pins).missing, [])
 })
