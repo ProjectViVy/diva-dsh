@@ -475,53 +475,6 @@ test('Bilibili session migration uses the pinned DSH working-directory and persi
   } finally { await reopened.close() }
 })
 
-test('purpose status explains when the QQ bridge is offline', async () => {
-  const client = renderHostSource(readFileSync(resolve('plugins/surfcore/plugins/surfcore/lib/index.js'), 'utf8'))
-  const body = client.match(/  async function handlePurpose\([\s\S]*?\n  }(?=\n\n)/)?.[0]
-  assert.ok(body)
-  let result
-  const handle = runInNewContext(`${body}\nhandlePurpose`, { API_PREFIX: '/dsh-surfcore/api', callBridge: async () => ({ ok: false, status: 0, error: 'fetch failed' }), json: (_res, status, value) => { result = { status, ...value } } })
-  await handle({ method: 'GET' }, {}, { pathname: '/dsh-surfcore/api/purpose/status' })
-  assert.equal(result.status, 503)
-  assert.match(result.error, /QQ 桥接/)
-})
-
-test('purpose material collection excludes independent memory when its plugin is offline', () => {
-  const source = renderBridgeSource(readFileSync(resolve('plugins/surfcore/src/bridge.js'), 'utf8'), 'file:///hooks.mjs', 'file:///memory.mjs')
-  const body = source.slice(source.indexOf('  function gatherPurposeMaterials('), source.indexOf('  function purposePersonaText()'))
-  let packet
-  const collect = runInNewContext(`${body}; gatherPurposeMaterials`, {
-    Date, cfg: { purpose: {} }, purposeOwnerId: () => '123', readRoleState: () => ({}),
-    purposeConversations: (include) => [{ activeTopics: include ? ['topic'] : [] }], readPurposeBiliEntries: () => ['bili'], readPurposeMemoryRecords: () => ['memory'],
-    collectMaterials: value => { packet = value; return value },
-  })
-  collect(10, false)
-  assert.equal(packet.biliEntries.length, 0); assert.equal(packet.memoryRecords.length, 0); assert.equal(packet.conversations[0].activeTopics.length, 0)
-  collect(10, true)
-  assert.equal(packet.biliEntries[0], 'bili'); assert.equal(packet.memoryRecords[0], 'memory'); assert.equal(packet.conversations[0].activeTopics[0], 'topic')
-})
-
-test('purpose memory availability is checked before preparing materials and again before delivery', () => {
-  const source = renderBridgeSource(readFileSync(resolve('plugins/surfcore/src/bridge.js'), 'utf8'), 'file:///hooks.mjs', 'file:///memory.mjs')
-  const body = source.slice(source.indexOf('  async function runPurposeOnce('), source.indexOf('  async function warmPurposeState()'))
-  const check = body.indexOf('await isIndependentMemoryAvailable()')
-  const prepare = body.indexOf('preparePurposeContext(now, st, includeMemory, key)')
-  const recheck = body.indexOf('await isIndependentMemoryAvailable()', check + 1)
-  const prompt = body.indexOf('const prompt = buildPurposePrompt(')
-  assert.ok(check >= 0 && prepare > check && recheck > prepare && prompt > recheck)
-})
-
-test('purpose context excludes memory blocks when the independent plugin is offline', () => {
-  const source = renderBridgeSource(readFileSync(resolve('plugins/surfcore/src/bridge.js'), 'utf8'), 'file:///hooks.mjs', 'file:///memory.mjs')
-  const body = source.slice(source.indexOf('  function purposeContextBlocks('), source.indexOf('  function purposeLogWait('))
-  const build = runInNewContext(`${body}; purposeContextBlocks`, { readRoleState: () => ({}), selfIdentityTextV2: () => 'identity', adminPromptLine: () => '', purposePersonaText: () => '',
-    cfg: { biliBridge: { enabled: true, memory: { enabled: true } } }, biliMemory: { briefBlock: () => 'bili-private-memory' }, memoryCardPromptBlock: () => 'memory-record',
-  })
-  const offline = build('', false).join('\n'), online = build('', true).join('\n')
-  assert.doesNotMatch(offline, /bili-private-memory|memory-record/)
-  assert.match(online, /bili-private-memory/); assert.match(online, /memory-record/)
-})
-
 test('QQ console does not advertise removed persona or voice management', () => {
   const html = renderSplitConsole(readFileSync(resolve('plugins/surfcore/public/console.html'), 'utf8'))
   assert.doesNotMatch(html, /<button data-view="persona"/)
@@ -721,8 +674,6 @@ test('QQ and Bilibili prompt paths wait for independent memory context', () => {
   assert.match(bridge, /await awaitMemoryContext\('qq', key\);\s*if \(req\.headers\['x-agent-token'\].*会话权限已变化/)
   assert.match(bridge, /const promptModeBeforeMemory = currentMode;\s*await awaitMemoryContext\('qq', key\);\s*if \(currentMode !== promptModeBeforeMemory/)
   assert.match(bridge, /function memoryCardPromptBlock\(key = ''\) \{ return memoryContextCached\('qq', key\); \}/)
-  assert.match(bridge, /function readPurposeMemoryRecords\(key = ''\) \{ return purposeMemoryRecords\(key\); \}/)
-  assert.match(bridge, /memoryRecords: includeMemory \? readPurposeMemoryRecords\(key\) : \[\]/)
   const scheduler = renderSchedulerSource(readFileSync(resolve('plugins/surfcore/plugins/surfcore/lib/scheduler.js'), 'utf8'), 'file:///hooks.mjs')
   assert.equal((scheduler.match(/await ensureSession\(\);?\s*await awaitMemoryContext\('bili'\)/g) || []).length, 8)
 })
@@ -747,9 +698,6 @@ test('bridge runtime removes role management and delegates memory and voice to i
   assert.match(result, /createRemoteBiliMemory as createBiliMemory/)
   assert.match(result, /from "file:\/\/\/local\/hooks\.mjs"/)
   assert.match(result, /readIndependentVoiceSettings\(\)/)
-  assert.match(result, /function purposeCarrierNow\(\) \{ return 'qq'; \}/)
-  assert.match(result, /function petFocusEnabled\(\) \{ return false; \}/)
-  assert.match(result, /function purposePersonaText\(\) \{ return ''; \}/)
   assert.doesNotMatch(result, /void biliMemory\.refresh/)
   const base = resolve('.artifacts/test-tmp'); mkdirSync(base, { recursive: true })
   const dir = mkdtempSync(join(base, 'bridge-transform-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
@@ -798,19 +746,14 @@ test('QQ proactive chat forwards a wake candidate instead of delivering a prompt
   assert.doesNotMatch(forwarded[0].text, /人格卡|角色卡|人设卡/)
 })
 
-test('purpose, social idle and reserved2 proactive all forward candidates to the orchestrator', () => {
+test('social idle and reserved2 proactive forward candidates to the orchestrator', () => {
   const source = renderBridgeSource(readFileSync(resolve('plugins/surfcore/src/bridge.js'), 'utf8'), 'file:///hooks.mjs', 'file:///engine.mjs')
-  assert.equal((source.match(/\bsubmitSurfcoreProactive\(/g) ?? []).length, 4,
-    'purpose, chat-idle, social-idle and proactive-check each forward one candidate')
+  assert.equal((source.match(/\bsubmitSurfcoreProactive\(/g) ?? []).length, 3,
+    'chat-idle, social-idle and proactive-check each forward one candidate')
   assert.equal((source.match(/^import \{[^}]*\bsubmitSurfcoreProactive\b/gm) ?? []).length, 1)
-  // 目的区间起点用转发后才存在的 markPurposeDelivered：原文的 `const runId = ` 已被替换掉。
-  const purposeRegion = source.slice(source.indexOf('    markPurposeDelivered(purposeState'), source.indexOf('  // 串行化：一次只允许一个目的回合在跑'))
-  assert.match(purposeRegion, /kind: 'purpose'/)
-  assert.doesNotMatch(purposeRegion, /deliverPrompt/)
   assert.match(source, /kind: 'social-idle', key, slot/)
   assert.match(source, /kind: 'proactive-check', key, slot: Math\.floor\(Date\.now\(\) \/ 60000\)/)
   assert.match(source, /text: buildWakePromptV2\(key, 'proactiveCheck'\)/)
-  assert.match(source, /prunePurposeState/)
   assert.doesNotMatch(source, /void sendWakePromptV2\(key, 'proactiveCheck'\)/)
   // 只校验观望期主动开话题这一段：其他正常回复路径仍会调用 scheduleSocialReply。
   const socialRegion = source.slice(source.indexOf('if (Math.random() < Number(cfg.social?.proactiveProbability'),
@@ -1013,7 +956,9 @@ test('SurfCore host removes old component routes, services and autonomous jobs',
     assert.equal(result.includes(fragment), false, fragment)
   }
   assert.match(result, /const LAUNCH_IDS = \['qq', 'bili', 'voice'\]/)
-  assert.match(result, /memory: createExtensionMemoryApi\(\{ home: DSH_HOME \}\)/)
+  // 2026-12-07：扩展宿主拆除后，补丁不再注入 createExtensionMemoryApi，也不再保留扩展路由。
+  assert.equal(result.includes('createExtensionMemoryApi'), false, 'extension memory api must be gone')
+  assert.equal(result.includes('ExtensionHost'), false, 'extension host must be gone')
   const base = resolve('.artifacts/test-tmp'); mkdirSync(base, { recursive: true })
   const dir = mkdtempSync(join(base, 'host-transform-')); t.after(() => rmSync(dir, { recursive: true, force: true }))
   const file = join(dir, 'host.mjs'); writeFileSync(file, result)

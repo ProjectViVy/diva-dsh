@@ -14,7 +14,6 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 
-import { surfcoreEnvironment } from './surfcore.mjs'
 
 /** Every environment name that carries proxy configuration, in both casings. */
 export const PROXY_NAMES = [
@@ -193,15 +192,14 @@ export function applyProxy(env, resolved) {
 }
 
 /**
- * The environment the DSH service runs with: the SurfCore isolation this launcher
- * always applies, then the proxy decision on top.
+ * Apply the selected proxy to the launcher's environment.
  * @param root - the deployment root.
  * @param parent - the launcher's own environment.
  * @param resolved - the decision from {@link resolveProxy}.
  * @returns the service environment.
  */
 export function serviceEnvironment(root, parent, resolved) {
-  return applyProxy(surfcoreEnvironment(root, parent, { splitComponents: true }), resolved)
+  return applyProxy(parent, resolved)
 }
 
 /**

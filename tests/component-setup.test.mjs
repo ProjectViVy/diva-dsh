@@ -16,6 +16,10 @@ test('default registration includes every local plugin bundle', () => {
     const manifestPath = join(target, 'package.json')
     if (!fs.existsSync(manifestPath)) continue
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    if (manifest.name === 'dsh-surfcore-adapter') {
+      assert.equal(registered.has(manifest.name), false)
+      continue
+    }
     if (manifest.dsh?.bundle) assert.equal(registered.get(manifest.name), target, `${manifest.name} must be registered by default`)
   }
 })

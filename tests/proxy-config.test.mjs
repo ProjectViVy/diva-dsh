@@ -141,16 +141,14 @@ test('none and invalid leave the environment untouched', () => {
   assert.deepEqual(applyProxy(env, { kind: 'invalid', error: 'x' }), env)
 })
 
-test('the service environment keeps the SurfCore isolation and adds the proxy', (t) => {
+test('the service environment sets the proxy without preloading SurfCore', (t) => {
   const root = fixture(t)
   const env = serviceEnvironment(root, { PATH: '/bin', NODE_OPTIONS: '--no-warnings' }, {
     kind: 'proxy', url: 'http://127.0.0.1:7897',
   })
-  assert.equal(env.SURFCORE_ROOT, join(root, 'plugins', 'surfcore'))
-  assert.equal(env.SURFCORE_COMPONENT_SPLIT, '1')
-  assert.equal(env.DSH_MEMORY_STATE_DIR, join(root, '.artifacts', 'dsh-home', 'memory'))
-  assert.match(String(env.NODE_OPTIONS), /--no-warnings/)
-  assert.match(String(env.NODE_OPTIONS), /surfcore-loader\.mjs/)
+  assert.equal(env.SURFCORE_ROOT, undefined)
+  assert.equal(env.SURFCORE_COMPONENT_SPLIT, undefined)
+  assert.equal(env.NODE_OPTIONS, '--no-warnings')
   assert.equal(env.HTTPS_PROXY, 'http://127.0.0.1:7897')
 })
 

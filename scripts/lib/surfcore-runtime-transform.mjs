@@ -30,9 +30,7 @@ export function renderBridgeSource(source, hooksUrl, memoryEngineUrl) {
   result = replaceOnce(result, "import { createVoicePacks } from './voice-packs.js';\n", '')
   result = replaceOnce(result, "import { ImportError } from './voice-pack-import.js';\n", '')
   result = replaceOnce(result, "import { synthesizeToFile } from './voice-tts.js';",
-    `import { synthesizeToFile, assertIndependentVoiceAvailable, isIndependentMemoryAvailable, appendMemoryInboxEvent, memoryContextCached, awaitMemoryContext, purposeMemoryRecords, readIndependentVoiceSettings, createRemoteBiliMemory as createBiliMemory, hydrateSession, editSession, commitSession, touchSessionTopics, sessionMemoryInitialized, renderSplitConsole, ingestSurfcoreEvent, submitSurfcoreProactive } from ${JSON.stringify(hooksUrl)};`)
-  result = replaceOnce(result, "import {\n  analyzePersona, applyPurposeOutcome, buildPurposePrompt, collectMaterials, deriveDrives,\n  ensurePurposeDay, ensurePurposeSchedule, evaluatePurposeTick, formGoalHypotheses,\n  markPurposeDelivered, markPurposeSkip, minePurposeSeeds, normalizePurposeConfig,\n  normalizePurposeState, parsePurposeMemo, planNextFire, selectPurpose, summarizePurposeState,\n} from './purpose-engine.js';",
-    "import {\n  analyzePersona, applyPurposeOutcome, buildPurposePrompt, collectMaterials, deriveDrives,\n  ensurePurposeDay, ensurePurposeSchedule, evaluatePurposeTick, formGoalHypotheses,\n  markPurposeDelivered, markPurposeSkip, minePurposeSeeds, normalizePurposeConfig,\n  normalizePurposeState, parsePurposeMemo, planNextFire, prunePurposeState, selectPurpose, summarizePurposeState,\n} from './purpose-engine.js';")
+    `import { synthesizeToFile, assertIndependentVoiceAvailable, isIndependentMemoryAvailable, appendMemoryInboxEvent, memoryContextCached, awaitMemoryContext, readIndependentVoiceSettings, createRemoteBiliMemory as createBiliMemory, hydrateSession, editSession, commitSession, touchSessionTopics, sessionMemoryInitialized, renderSplitConsole, ingestSurfcoreEvent, submitSurfcoreProactive } from ${JSON.stringify(hooksUrl)};`)
   // The forward sits after the bridge's own "don't deliver to the agent" branches (pending answer, silent mode), so
   // Superagent receives exactly the messages SurfCore would have answered, and nothing it deliberately swallows.
   result = replaceOnce(result, '      log(`静默模式，忽略群友消息 ${key}`);\n      return;\n    }',
@@ -44,11 +42,6 @@ export function renderBridgeSource(source, hooksUrl, memoryEngineUrl) {
   result = replaceOnce(result, 'const MEMORY_CARD_PATHS = resolveMemoryCardPaths(activeMemoryPaths().dir);',
     "const MEMORY_CARD_PATHS = resolveMemoryCardPaths(path.join(DSH_HOME, 'memory', 'data'));" )
   result = replaceOnce(result, 'const PLATFORM_STATE_DIR = activePlatformStateDir(STATE_DIR);', 'const PLATFORM_STATE_DIR = STATE_DIR;')
-  result = replaceRange(result, '  function purposeCarrierNow() {', '  // 桌宠「专注模式」', "  function purposeCarrierNow() { return 'qq'; }\n\n")
-  result = replaceRange(result, '  function petFocusEnabled() {', '  function logPetFocusSkip() {', '  function petFocusEnabled() { return false; }\n')
-  result = replaceRange(result, '  function purposePersonaText() {', '  function purposeContextBlocks(', "  function purposePersonaText() { return ''; }\n\n")
-  result = replaceRange(result, '  function readPurposeBiliEntries() {', '  function readPurposeMemoryRecords() {', '  function readPurposeBiliEntries() { return biliMemory.purposeEntries(); }\n\n')
-  result = replaceRange(result, '  function readPurposeMemoryRecords() {', '  function gatherPurposeMaterials(', "  function readPurposeMemoryRecords(key = '') { return purposeMemoryRecords(key); }\n\n")
   result = replaceRange(result, 'function readRoleState() {', 'function writeRoleState(role, mode) {',
     "function readRoleState() {\n  const base = readJsonSafe(ROLE_STATE_FILE, { mode: 'active' });\n  return { role: null, mode: base.mode || 'active' };\n}\n")
   result = replaceRange(result, "        if (req.method === 'POST' && url.pathname === '/api/role') {",
@@ -84,41 +77,6 @@ export function renderBridgeSource(source, hooksUrl, memoryEngineUrl) {
       if (wakeBlocked()) return skipWake();
       ${wakePromptAnchor.trim()}`)
   result = replaceOnce(result, '          const roleState = readRoleState();\n          const toolMap = {', "          await awaitMemoryContext('qq', key);\n          if (req.headers['x-agent-token'] && (!agentTokenOk(key, req.headers['x-agent-token']) || !v2SessionAllowed(key) || !v2ToolEnabled('getPrompt'))) { sendJson({ ok: false, error: '会话权限已变化，请重试' }, 403); return; }\n          const roleState = readRoleState();\n          const toolMap = {")
-  result = replaceOnce(result, '    const prompt = buildPurposePrompt({', "    await awaitMemoryContext('qq', `private:${owner}`);\n    if (includeMemory && !await isIndependentMemoryAvailable()) return { ok: false, reason: 'memory-unavailable', error: '记忆插件已停止，请稍后重试' };\n    if (currentMode !== 'reserved2' || !allowed('private', Number(owner), cfg)) return { ok: false, reason: 'mode-changed', error: '会话状态已变化，请重试' };\n    const prompt = buildPurposePrompt({")
-  result = replaceOnce(result, '  function purposeConversations() {', '  function purposeConversations(includeMemory = true) {')
-  const conversationsStart = result.indexOf('  function purposeConversations(includeMemory = true) {')
-  const conversationsEnd = result.indexOf('  function readPurposeBiliEntries()', conversationsStart)
-  if (conversationsStart < 0 || conversationsEnd < 0) throw new Error('The pinned purpose conversation mapping no longer matches')
-  let conversations = result.slice(conversationsStart, conversationsEnd)
-  conversations = replaceOnce(conversations, '        activeTopics: st.activeTopics,\n        pendingThoughts: st.pendingThoughts,', '        activeTopics: includeMemory ? st.activeTopics : [],\n        pendingThoughts: includeMemory ? st.pendingThoughts : [],')
-  result = result.slice(0, conversationsStart) + conversations + result.slice(conversationsEnd)
-  result = replaceOnce(result, '  function gatherPurposeMaterials(now = Date.now()) {', "  function gatherPurposeMaterials(now = Date.now(), includeMemory = true, key = '') {")
-  result = replaceOnce(result, '      conversations: purposeConversations(),\n      biliEntries: readPurposeBiliEntries(),\n      memoryRecords: readPurposeMemoryRecords(),', '      conversations: purposeConversations(includeMemory),\n      biliEntries: includeMemory ? readPurposeBiliEntries() : [],\n      memoryRecords: includeMemory ? readPurposeMemoryRecords(key) : [],')
-  const contextSignature = result.match(/^  function purposeContextBlocks\(([^)]*)\) \{/m)?.[0]
-  if (!contextSignature) throw new Error('The pinned purpose context signature no longer matches')
-  const preservesConversationKey = /\bkey\b/.test(contextSignature)
-  const contextPatchedSignature = preservesConversationKey
-    ? "  function purposeContextBlocks(key = '', includeMemory = true) {"
-    : '  function purposeContextBlocks(includeMemory = true) {'
-  result = replaceOnce(result, contextSignature, contextPatchedSignature)
-  const contextStart = result.indexOf(contextPatchedSignature)
-  const contextEnd = result.indexOf('  function purposeLogWait(', contextStart)
-  if (contextStart < 0 || contextEnd < 0) throw new Error('The pinned purpose context mapping no longer matches')
-  let context = result.slice(contextStart, contextEnd)
-  context = replaceOnce(context, '    const biliBrief = cfg.biliBridge?.enabled !== false && cfg.biliBridge?.memory?.enabled !== false\n      ? biliMemory.briefBlock()', '    const biliBrief = includeMemory && cfg.biliBridge?.enabled !== false && cfg.biliBridge?.memory?.enabled !== false\n      ? biliMemory.briefBlock()')
-  const memoryCardCall = context.includes('    const memoryCardText = memoryCardPromptBlock(key);')
-    ? '    const memoryCardText = memoryCardPromptBlock(key);'
-    : '    const memoryCardText = memoryCardPromptBlock();'
-  context = replaceOnce(context, memoryCardCall, `    const memoryCardText = includeMemory ? ${memoryCardCall.trim().replace(/^const memoryCardText = /, '').replace(/;$/, '')} : '';`)
-  result = result.slice(0, contextStart) + context + result.slice(contextEnd)
-  result = replaceOnce(result, '  function preparePurposeContext(now, st) {\n    const packet = gatherPurposeMaterials(now);', "  function preparePurposeContext(now, st, includeMemory = true, key = '') {\n    const packet = gatherPurposeMaterials(now, includeMemory, key);")
-  result = replaceOnce(result, '\n    const ctx = preparePurposeContext(now, st);', "\n    const includeMemory = await isIndependentMemoryAvailable();\n    if (currentMode !== 'reserved2' || !allowed('private', Number(owner), cfg)) return { ok: false, reason: 'mode-changed', error: '会话状态已变化，请重试' };\n    const ctx = preparePurposeContext(now, st, includeMemory, key);\n    if (includeMemory && !await isIndependentMemoryAvailable()) return { ok: false, reason: 'memory-unavailable', error: '记忆插件已停止，请稍后重试' };")
-  result = replaceOnce(result, '\n      const ctx = preparePurposeContext(now, st);', "\n      const includeMemory = await isIndependentMemoryAvailable();\n      if (currentMode !== 'reserved2') return;\n      const ctx = preparePurposeContext(now, st, includeMemory, key);\n      if (includeMemory && !await isIndependentMemoryAvailable()) return;")
-  if (result.includes('      contextBlocks: purposeContextBlocks(`private:${owner}`),')) {
-    result = replaceOnce(result, '      contextBlocks: purposeContextBlocks(`private:${owner}`),', '      contextBlocks: purposeContextBlocks(`private:${owner}`, includeMemory),')
-  } else {
-    result = replaceOnce(result, '      contextBlocks: purposeContextBlocks(),', '      contextBlocks: purposeContextBlocks(includeMemory),')
-  }
   result = replaceOnce(result, "    // 角色扮演提示注入（仅注入给 agent，不影响群友之间的正常对话语义）\n    const roleHint = currentRoleHint(key);", "    // 角色扮演提示注入（仅注入给 agent，不影响群友之间的正常对话语义）\n    const promptModeBeforeMemory = currentMode;\n    await awaitMemoryContext('qq', key);\n    if (currentMode !== promptModeBeforeMemory || !isSessionAllowedInCurrentMode(key)) return;\n    const roleHint = currentRoleHint(key);")
   result = replaceOnce(result, '    const v = cfg.socialV2?.voice ?? {};', '    const v = readIndependentVoiceSettings();')
   result = replaceOnce(result, "      err.hint = '设置 → SurfCore → 全部参数 → socialV2.voice.tts.enabled 打开';", "      err.hint = '打开侧栏「语音」，在语音规则中开启「允许语音合成」。';")
@@ -276,39 +234,6 @@ export function renderBridgeSource(source, hooksUrl, memoryEngineUrl) {
   result = replaceOnce(result, '    for (const t of st.activeTopics || []) {\n      if (!t || typeof t !== \'object\') continue;', '    const sessionTouched = [];\n    const mentionAt = Date.now();\n    for (const t of st.activeTopics || []) {\n      if (!t || typeof t !== \'object\') continue;')
   result = replaceOnce(result, '      if (topicHit || participantHit) t.lastMentionAt = Date.now();\n    }\n    saveSocialV2State();', "      if (topicHit || participantHit) { t.lastMentionAt = mentionAt; sessionTouched.push(String(t.text || '')); }\n    }\n    if (sessionTouched.length) void touchSessionTopics(key, sessionTouched, mentionAt).catch(error => log('会话记忆更新失败:', error?.message ?? error));\n    saveSocialV2State();")
   result = replaceOnce(result, "    if (cfg.biliBridge.memory.enabled) {\n      void biliMemory.refresh({ force: true });\n      const t = setInterval(() => { void biliMemory.refresh(); }, cfg.biliBridge.memory.refreshIntervalMs);\n      t.unref?.();\n    }\n", '')
-  // Proactive behaviour belongs to the orchestrator: the bridge only forwards a candidate it selected, and the
-  // Policy decides whether it becomes a Ticket. The bridge's own frequency and probability gates still decide when.
-  result = replaceRange(result, '    const runId = `${now}-', '  // 串行化：一次只允许一个目的回合在跑', `    const slot = Math.floor(now / 60000);
-    markPurposeDelivered(purposeState, { now, planned: selection.purpose });
-    purposeState.nextFireAt = 0;
-    savePurposeState();
-    try {
-      const forwarded = await submitSurfcoreProactive({
-        kind: 'purpose', key, slot, text: selection.purpose.text,
-        reason: String(selection.purpose.kind || ''),
-      });
-      if (!forwarded || forwarded.ok !== true || !['submitted', 'duplicate', 'remembered'].includes(String(forwarded.outcome))) {
-        throw new Error(forwarded?.error || \`主动候选未进入编排器（\${forwarded?.outcome || 'unknown'}）\`);
-      }
-    } catch (error) {
-      purposeState.countToday = Math.max(0, Number(purposeState.countToday || 0) - 1);
-      applyPurposeOutcome(purposeState, { now: Date.now(), config: cfg.purpose, outcome: 'delivery-failed', text: '', planned: selection.purpose });
-      savePurposeState();
-      log(\`[目的] 转发失败：\${error?.message ?? error}（\${Math.round(cfg.purpose.retryMs / 60000)} 分钟后重试）\`);
-      return { ok: false, reason: 'delivery-failed', error: String(error?.message ?? error) };
-    }
-    purposeState.lastOutcome = 'forwarded';
-    purposeState.attempts = 0;
-    purposeState.nextFireAt = planNextFire({ now, config: cfg.purpose, lastRunAt: now, countToday: purposeState.countToday });
-    purposeState.history = (Array.isArray(purposeState.history) ? purposeState.history : [])
-      .concat({ at: now, outcome: 'forwarded', kind: String(selection.purpose.kind || ''), purpose: String(selection.purpose.text || '').slice(0, 120) });
-    prunePurposeState(purposeState, { config: cfg.purpose, now });
-    savePurposeState();
-    log(\`[目的] 已转交 Superagent（\${selection.purpose.kind}），Ticket 由编排器建立\`);
-    return { ok: true, delivered: true, forwarded: true, key, selected: selection.purpose, state: summarizePurposeState(purposeState, { config: cfg.purpose, now }) };
-  }
-
-`)
   result = replaceOnce(result, "        await deliverPrompt(key, promptText);\n        log(`[搭话] 已投递 ${key}（由她自己决定要不要 @ 谁）`);", `        const forwarded = await submitSurfcoreProactive({
           kind: 'chat-idle', key, slot: Math.floor(Date.now() / 60000), text: promptText, reason: '主动搭话',
         });
@@ -620,7 +545,7 @@ export function renderHostSource(source) {
         },
         log: (message) => pluginLog(message),`)
   result = `import { createAlignmentScanner } from ${JSON.stringify(new URL('./alignment-scan.mjs', import.meta.url).href)};\n${result}`
-  result = `import { createSurfcoreComponentClient, createExtensionMemoryApi, collectSplitComponentDiagnostics } from ${JSON.stringify(new URL('./surfcore-component-client.mjs', import.meta.url).href)};\n${result}`
+  result = `import { createSurfcoreComponentClient, collectSplitComponentDiagnostics } from ${JSON.stringify(new URL('./surfcore-component-client.mjs', import.meta.url).href)};\n${result}`
   result = replaceOnce(result, '  addLink, approveCandidate, exportAlignments, importAlignments, listCandidates,', '  addCandidate, detectCandidatesFromText, addLink, approveCandidate, exportAlignments, importAlignments, listCandidates,')
   result = replaceOnce(result, '  async function handleAlign(req, res) {', `  const { scanQqFeedForCandidates, scanBiliFeedForCandidates } = createAlignmentScanner({
     qqFeedFile: path.join(QQ_STATE_DIR(), 'qq-public-feed.jsonl'), qqConfigFile: QQ_CONFIG, biliCredFile: BILI_CRED,
@@ -631,16 +556,10 @@ export function renderHostSource(source) {
   if (result.split(qqScan).length !== 3) throw new Error('The pinned SurfCore QQ candidate scan routes do not match')
   result = result.replaceAll(qqScan, 'const qq = await scanQqFeedForCandidates({ maxMessages: 1200 });')
   for (const line of [
-    "import { createPetService, detectElectronPath, installElectronRuntime, ELECTRON_VERSION, electronDownloadUrl } from './pet.js';\n",
-    "import { createPetChatService } from './pet-chat.js';\n",
-    "import { createPetPurposeService } from './pet-purpose.js';\n",
-    "import { createPetApiService } from './pet-api.js';\n",
     "import { createPersonaClassifier } from './persona-classify.js';\n",
     '  let syncTimer = null;\n', '  let memoryCardTimer = null;\n', '  let characterTimer = null;\n',
-    "  const petService = createPetService({ stateDir: STATE_DIR, pluginLog, getSubprocess: () => ctx.get('subprocess') });\n",
     '  const personaClassifier = createPersonaClassifier({ ctx, log: (message) => pluginLog(message), tokenBudget });\n',
   ]) result = replaceOnce(result, line, '')
-  result = replaceRange(result, '  const petChat = createPetChatService(', '  // ── 组件更新（2026-10-26 用户要求）', '')
   result = replaceOnce(result, '  const updates = createUpdatesService({', `  function fixedSourceUpdateReason(component) {
     if (component?.id === 'surfcore') return 'SurfCore 是固定版本的子模块，请在项目中管理版本';
     if (!component?.dir) return '';
@@ -658,13 +577,11 @@ export function renderHostSource(source) {
       const blocked = fixedSourceUpdateReason(component);
       if (blocked) { json(res, 409, { ok: false, code: 'pinned-source', reason: blocked, error: blocked }); return; }
       json(res, 200, await updates.rollback(target));`)
-  result = replaceRange(result, '      // 3) 桌宠：', '      // 4) 用户/未来扩展', '')
   result = replaceRange(result, '  // ── 角色人格：启动迁移', '  // 扩展：只加载显式启用的', '')
   result = replaceRange(result, '  async function handleCharacters(req, res, url) {', '  // ── 人设卡', '')
   result = replaceRange(result, '  async function handlePersonaClassify(req, res) {', '  async function handleLimitMute(req, res) {', '')
   result = replaceRange(result, '  async function handlePersona(req, res) {', '  // ── 身份对齐', '')
   result = replaceRange(result, '  async function handleVoice(req, res, url) {', '  // 原生「浏览目录 / 选择文件」', '')
-  result = replaceRange(result, '  async function handlePet(req, res, url) {', '  // ── 目的机制', '')
   result = replaceOnce(result, "  function openLocalUrl(url) {\n    if (process.env.SURFCORE_SKIP_AUTOSTART === '1') return false;", "  function openLocalUrl(url) {\n    if (process.platform !== 'win32') return false;")
   result = replaceOnce(result, "      spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'start', '\"\"', `\"${url}\"`], {\n        detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true,\n      }).unref();", "      const child = spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'start', '\"\"', `\"${url}\"`], {\n        detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true,\n      });\n      child.on('error', error => pluginLog('打开 SnowLuma 页面失败：', String(error?.message ?? error)));\n      child.unref();")
   result = replaceOnce(result, "    if (process.env.SURFCORE_SKIP_AUTOSTART === '1') {\n      return { ok: true, skipped: true, message: '测试环境：跳过打开 SnowLuma' };\n    }\n", '')
@@ -707,22 +624,8 @@ export function renderHostSource(source) {
   result = replaceOnce(result, "        pluginLog(`启动检查未通过：qq=", "        if (watchVersion !== startupWatchVersion) return;\n        pluginLog(`启动检查未通过：qq=")
   result = replaceOnce(result, '        startupWatcher = null;\n      }\n    })();', '        if (watchVersion === startupWatchVersion) startupWatcher = null;\n      }\n    })();')
   result = replaceOnce(result, '  ctx.effect(() => () => {\n    try { scheduler?.stop?.();', '  ctx.effect(() => () => {\n    cancelStartupWatch();\n    try { scheduler?.stop?.();')
-  result = replaceRange(result, '  async function purposeAvailability() {', '  // ── 一键启动 / 停止', `  async function handlePurpose(req, res, url) {
-    const suffix = url.pathname.slice(\`${'${API_PREFIX}'}/purpose\`.length) || '/status';
-    const allowed = (suffix === '/status' && req.method === 'GET') || (['/preview', '/run'].includes(suffix) && req.method === 'POST');
-    if (!allowed) { json(res, 404, { ok: false, error: '未知目的接口' }); return; }
-    const body = req.method === 'POST' ? JSON.parse((await readBody(req)) || '{}') : undefined;
-    const remote = await callBridge(\`/api/purpose${'${suffix}'}\`, { method: req.method, body, timeoutMs: 30000 });
-    if (!remote.ok) { json(res, remote.status || 503, { ok: false, error: remote.status ? (remote.data?.error || remote.error || 'QQ 桥接请求失败') : 'QQ 桥接未运行或无法连接', hint: '先启动 QQ 桥接' }); return; }
-    json(res, remote.status || 200, { ...(remote.data || {}), source: 'qq', carrier: 'qq' });
-  }
 
-`)
-  const expandedLaunchIdsAnchor = "  const LAUNCH_IDS = ['qq', 'bili', 'pet', 'voice', 'vector'];"
-  if (result.includes(expandedLaunchIdsAnchor)) {
-    result = replaceOnce(result, expandedLaunchIdsAnchor, "  const LAUNCH_IDS = ['qq', 'bili', 'pet', 'voice'];")
-  }
-  result = replaceRange(result, "  const LAUNCH_IDS = ['qq', 'bili', 'pet', 'voice'];", '  async function handleBridge(req, res) {', `  const LAUNCH_IDS = ['qq', 'bili', 'voice'];
+  result = replaceRange(result, "  const LAUNCH_IDS = ['qq', 'bili', 'voice', 'vector'];", '  async function handleBridge(req, res) {', `  const LAUNCH_IDS = ['qq', 'bili', 'voice'];
   const LAUNCH_LABELS = { qq: 'QQ（含 SnowLuma）', bili: 'B站', voice: '语音' };
   async function launchStatus() {
     const bridge = await bridgeStatus().catch(error => ({ running: false, error: String(error?.message ?? error) }));
@@ -824,18 +727,14 @@ export function renderHostSource(source) {
     "    if (pathname === `${API_PREFIX}/memory-card/full`) { await handleMemoryCardFull(req, res, url); return; }\n",
     "    if (pathname === `${API_PREFIX}/memory-card`) { await handleMemoryCard(req, res); return; }\n",
     "    if (pathname.startsWith(`${API_PREFIX}/voice`)) { await handleVoice(req, res, url); return; }\n",
-    "    if (pathname.startsWith(`${API_PREFIX}/pet`)) { await handlePet(req, res, url); return; }\n",
   ]) result = replaceOnce(result, line, '')
-  result = replaceRange(result, '  // 桌宠专用本地接口：', "  route('exact', '/dsh-surfcore/health'", '')
-  result = replaceRange(result, '  // 桌宠发现文件（', '  // 启动后异步做的事', '')
   for (const line of [
-    '\n  startSyncTimer();\n', '    try { petPurpose.stop?.(); } catch {}\n', '    if (petHostTimer) clearInterval(petHostTimer);\n',
+    '\n  startSyncTimer();\n',
     '    try { memoryCardTimer?.stop?.(); } catch {}\n', '    if (characterTimer) clearInterval(characterTimer);\n', '    if (syncTimer) clearInterval(syncTimer);\n',
   ]) result = replaceOnce(result, line, '')
   result = replaceRange(result, '    // 角色名校验：tts.character', "    if (body.unified && typeof body.unified === 'object') {", '')
   result = replaceRange(result, '      // 切了语音路由就要当场告诉用户', '      try { writeAlignmentBriefs();', '')
   result = replaceRange(result, '      startSyncTimer();', '    // 平台启动开关的副作用：', '    }\n')
-  result = replaceRange(result, '    // 目的载体同理：切到桌宠后', '    const afterPlatformStart = platformStartState();', '')
   result = replaceOnce(result, "import { resolvePersonaFile } from './persona.js';\n", '')
   result = replaceOnce(result, "import { VOICE_PORTS, readPackCharacters, validateCharacter } from './voice-health.js';\n", '')
   result = replaceRange(result, 'import {\n  autoSnapshot, beforeSwitchSnapshot, characterDetail', "import { activeMemoryPaths, activePersonaLayers", '')
@@ -865,7 +764,8 @@ export function renderHostSource(source) {
     }`)
   result = replaceOnce(result, "        spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore', windowsHide: false }).unref();", "        const child = spawn('explorer.exe', [dir], { detached: true, stdio: 'ignore', windowsHide: false });\n        await new Promise((resolve, reject) => { child.once('spawn', resolve); child.once('error', reject); });\n        child.unref();")
   result = replaceOnce(result, "      json(res, result.status || 200, result.data ?? { ok: false, error: result.error || '桥接不可用' });", "      if (!result.ok) { json(res, result.status >= 400 ? result.status : 503, { ok: false, error: 'QQ 桥接不可用：' + (result.data?.error || result.error || '无法连接') }); return; }\n      json(res, result.status || 200, result.data ?? { ok: false, error: '桥接返回空响应' });")
-  result = replaceOnce(result, '    memory: { memoryStatus, previewQqForBili, syncQqToBili, refreshBiliToQq, biliToQqStatus, auditTail },\n', '    memory: createExtensionMemoryApi({ home: DSH_HOME }),\n')
+  // 2026-12-07：扩展宿主（ExtensionHost）已拆除，概览不再往它里面挂 memory 服务。
+  // 这一行原本把 memory:{...} 换成 createExtensionMemoryApi(...)；宿主没了，锚点也删了。
   result = replaceRange(result, '    const [bridge, bili, memory] = await Promise.all([', '    // SnowLuma 只报',
     "    const bridge = await bridgeStatus().catch(error => ({ ok: false, error: String(error?.message ?? error) }));\n    const bili = schedulerStatus;\n")
   result = replaceOnce(result, '    const personaText = readTextFile(resolvePersonaFile());\n', '')

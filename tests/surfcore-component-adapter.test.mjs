@@ -333,7 +333,7 @@ test('Bilibili memory refresh and share records are delegated to the memory plug
   assert.equal(bili.briefBlock(), '')
 })
 
-test('purpose materials use the independent Bilibili memory view and respect its switch', t => {
+test('Bilibili memory view respects the independent plugin switch', t => {
   const parent = resolve('.artifacts/test-tmp'); mkdirSync(parent, { recursive: true })
   const home = mkdtempSync(join(parent, 'purpose-memory-')); t.after(() => rmSync(home, { recursive: true, force: true }))
   mkdirSync(join(home, 'memory/data'), { recursive: true }); mkdirSync(join(home, 'surfcore'), { recursive: true })
@@ -342,8 +342,6 @@ test('purpose materials use the independent Bilibili memory view and respect its
   writeFileSync(join(home, 'memory/data/bili-memory.json'), JSON.stringify({ entries: [{ id: 'dynamic:1', type: 'dynamic', text: '一条旧角色称呼的公开动态' }] }))
   writeFileSync(join(home, 'memory/data/bili-role-free.json'), '{"version":2}')
   const bili = createBridgeHooks({ home }).createRemoteBiliMemory()
-  const transformed = renderBridgeSource(readFileSync('plugins/surfcore/src/bridge.js', 'utf8'), 'file:///hooks.mjs', 'file:///memory.mjs')
-  assert.match(transformed, /function readPurposeBiliEntries\(\) \{ return biliMemory\.purposeEntries\(\); \}/)
   assert.match(bili.purposeEntries()[0].text, /管理员/)
   writeFileSync(join(home, 'memory/data/bili-role-free.json'), '{"version":1}')
   assert.deepEqual(bili.purposeEntries(), [])
@@ -354,7 +352,7 @@ test('purpose materials use the independent Bilibili memory view and respect its
   assert.deepEqual(bili.purposeEntries(), [])
 })
 
-test('Bilibili purpose and share selection skip unsafe legacy records while retaining safe alternatives', t => {
+test('Bilibili share selection skips unsafe legacy records while retaining safe alternatives', t => {
   const parent = resolve('.artifacts/test-tmp'); mkdirSync(parent, { recursive: true })
   const home = mkdtempSync(join(parent, 'bili-share-privacy-')); t.after(() => rmSync(home, { recursive: true, force: true }))
   const data = join(home, 'memory/data'); mkdirSync(data, { recursive: true }); mkdirSync(join(home, 'surfcore'), { recursive: true })
@@ -421,7 +419,7 @@ test('QQ public feed flows through the memory plugin to Bilibili and is revoked 
   } finally { dispose(); await new Promise(resolve => server.close(resolve)) }
 })
 
-test('purpose memory cards respect plugin availability and platform settings', t => {
+test('memory card records respect plugin availability and platform settings', t => {
   const parent = resolve('.artifacts/test-tmp'); mkdirSync(parent, { recursive: true })
   const home = mkdtempSync(join(parent, 'purpose-cards-')); t.after(() => rmSync(home, { recursive: true, force: true }))
   mkdirSync(join(home, 'memory/data'), { recursive: true }); mkdirSync(join(home, 'surfcore'), { recursive: true })
@@ -430,8 +428,6 @@ test('purpose memory cards respect plugin availability and platform settings', t
   writeFileSync(join(home, 'memory/data/memory-card.json'), JSON.stringify({ records: [{ id: 'qq', scope: 'qq', platform: 'qq', source: 'qq-group', conversationKey: 'group:123', groupId: '123', text: 'QQ 记忆' }, { id: 'bili', scope: 'bili', text: '旧角色称呼的B站记忆' }] }))
   writeFileSync(join(home, 'surfcore/config.json'), JSON.stringify({ allow: { groups: ['123'] } }))
   const hooks = createBridgeHooks({ home })
-  const transformed = renderBridgeSource(readFileSync('plugins/surfcore/src/bridge.js', 'utf8'), 'file:///hooks.mjs', 'file:///memory.mjs')
-  assert.ok(transformed.includes("function readPurposeMemoryRecords(key = '') { return purposeMemoryRecords(key); }"))
   assert.deepEqual(hooks.purposeMemoryRecords('group:123').map(record => record.id), ['qq', 'bili'])
   assert.match(hooks.purposeMemoryRecords('group:123')[1].text, /管理员/)
   writeFileSync(join(home, 'memory/config.json'), JSON.stringify({ memoryCard: { includeBiliInQq: false } }))

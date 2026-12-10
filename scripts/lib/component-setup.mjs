@@ -185,7 +185,6 @@ export function componentPackages(root) {
     ['dsh-laputa', join(root, 'plugins', 'dsh-laputa')],
     ['dsh-actmem-recap', join(root, 'plugins', 'dsh-actmem-recap')],
     ['dsh-capability-hub', join(root, 'plugins', 'capability-hub')],
-    ['dsh-surfcore-adapter', join(root, 'plugins', 'dsh-surfcore-adapter')],
     ['dsh-vivy-studio', join(root, 'plugins', 'dsh-vivy-studio')],
     ['dsh-skin-manager', join(root, 'plugins', 'dsh-skin-manager')],
     ['dsh-vivy-tone', join(root, 'plugins', 'dsh-vivy-tone')],
@@ -196,5 +195,12 @@ export function componentPackages(root) {
     ['dsh-assistant', join(root, 'plugins', 'dsh-assistant')],
     ['dsh-ui-scope', join(root, 'plugins', 'dsh-ui-scope')],
     ['dsh-superagent-reset', join(root, 'plugins', 'dsh-superagent-reset')],
+    /* 心流：独立心跳。默认关闭（enabled: false），装上不等于会跳。 */
+    ['dsh-heartflow', join(root, 'plugins', 'dsh-heartflow')],
+    /* 汐频道：surfcore 的渠道层（观看历史 / 身份对齐 / B站 工具链 / QQ 访问工具）。
+       第一批**不挂 cordis 插件**：本包当前只有可 import 的纯能力与 CLI，
+       没有 index.js/cordis.patch.yml，所以登记在这里只是让 setup 认得它的依赖，
+       不会往宿主里插任何运行时行为。接线批次再补那三件事。 */
+    ['dsh-surfchannel', join(root, 'plugins', 'dsh-surfchannel')],
   ]
 }
