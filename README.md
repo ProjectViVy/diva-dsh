@@ -38,10 +38,8 @@ QQ 群：**788599177**
 
 ```mermaid
 flowchart LR
-  A["QQ / B 站"] --> B["SurfCore 传输层"]
-  B --> C["dsh-surfcore-adapter"]
-  C --> D["Superagent 编排内核"]
-  E["DSH 面板"] --> D
+  E["DSH 面板"] --> D["Superagent 编排内核"]
+  E --> P["SurfCore 静态面板"]
   D --> F["模型"]
   D --> G["人格 / 记忆 / 语音 / 进化 插件"]
   D --> H["dsh-live2d 工具桥"]
@@ -50,7 +48,7 @@ flowchart LR
 
 三条边界值得先记住：
 
-1. **传输与编排分开。** SurfCore 只做 QQ / B 站的收发与会话环境；进内核的是 Input，出内核的是带账本的 Effect 回执。
+1. **输入与投递各有记录。** 进内核的是 Input，出内核的是带账本的 Effect 回执。
 2. **呈现与具身可替换。** 角色舞台（`stage-app`）是一个独立进程，agent 只发**语义动作**（`nod`、`smile`、`gesture`…），具体写哪个参数、怎么补间，由舞台自己决定。
 3. **每一份数据都有所有者。** 跨模块调用必须走所有者公开的接口，有账本、有版本、有拒绝。
 
@@ -83,7 +81,8 @@ diva-dsh/
 
 ### 模块仓库
 
-本仓库共 25 个 submodule：3 个上游源码 + 20 个自有模块 + 2 个第三方社区插件。自有模块各自建仓在 <https://github.com/vivy-dsh> 下，
+本仓库共 29 个 submodule：2 个上游源码（deepseek-ai）+ 1 个桌面外壳（ProjectViVy/pens）+ 1 个外部社区插件（bowenliang123/dsh-context）
++ 25 个 `vivy-dsh/*` 仓（自有模块、fork 的社区插件与 surfcore）。自有模块各自建仓在 <https://github.com/vivy-dsh> 下，
 **移植类模块的版权归上游原作者**，本仓库只做 DeepSeek Harness / 本项目的移植与适配。
 
 克隆时用 `git clone --recurse-submodules <仓库地址>`；已有目录里用 `git submodule update --init --recursive`。
@@ -114,6 +113,7 @@ diva-dsh/
 | `plugins/dsh-ui-scope` | `dsh-ui-scope` | 本项目原创；genui 会话范围限制 | — | MIT |
 | `third-party/dsh-context` | bowenliang123/dsh-context | 第三方社区插件 | 见模块许可 | 见模块许可 |
 | `third-party/genui` | vivy-dsh/dsh-genui | omdsh-dev/dsh-genui | dsh-external | MIT |
+| `third-party/dsh-im` | vivy-dsh/dsh-im | xmanrui/dsh-im @ `v5.12.0` | xmanrui | MIT |
 | `stage-app` | `dsh-stage-app` | 本项目原创；`demo/` 为 Live2D 官方示例模型 | Live2D Inc.（仅 `demo/`、`vendor/`） | 专有 |
 
 ### 公开分发前的授权注意事项
@@ -179,7 +179,7 @@ npm run proxy -- off        # 关闭出站代理（即使 shell 导出过代理�
 npm run proxy -- status     # 查看配置值、已启动值与是否需重启
 npm run stop              # 停止
 npm run restart           # 重启
-npm run setup:surfcore    # 服务停止时重新安装并注册 SurfCore
+npm run setup:surfcore    # 服务停止时重新注册 SurfCore 静态面板
 npm run setup:components  # 服务停止时迁移并注册本地组件（含 DIVA 皮肤与皮肤管理），生成 SurfCore 组件补丁
 npm run setup:third-party # 服务停止时按 third-party/pins.json 构建、安装并注册第三方插件
 npm run setup:third-party -- --check # 只检查 pin、构建产物、运行时依赖与 profile 注册
@@ -216,7 +216,7 @@ npm test                  # 全量单测：本地路径、迁移、组件边界�
 
 ## 组件与运行细节
 
-SurfCore 可通过 DSH 左侧与 Superagent 同级的 **SurfCore** 入口直接打开。DSH rc.5 与上游注册方式有冲突，项目在 `.artifacts/surfcore-adapter/` 生成本地兼容文件和界面产物，源码仍从固定的 submodule 加载。启动器把已发现的旧 `.dsh` 路径指向项目数据目录，并关闭 QQ、B 站、扩展、自动更新及相关自动任务的启动；这些进程级设置不会写入系统环境。
+DSH 左侧的 **SurfCore** 入口打开静态面板。启动器首次运行时备份旧配置，并撤掉 SurfCore 宿主、QQ 模式、MCP 工具和旧适配器的注册。
 
 手动启用的 SurfCore 扩展可以通过 `api.memory` 访问独立记忆插件：`memoryStatus()`、`previewQqForBili()`、`syncQqToBili()`、`refreshBiliToQq()`、`biliToQqStatus()` 和 `auditTail()` 均为异步方法，需要 `await`。状态和审计以独立插件的数据格式为准；审计最多返回最近 40 条。`memoryStatus()` 在单个方向失败时保留另一方向的结果，并在失败方向返回 `ok: false` 和错误信息；两侧都失败时抛错。插件不可用时调用报错，QQ 公开群同步仍受独立插件的开关与群白名单限制。
 
@@ -230,7 +230,7 @@ SurfCore 可通过 DSH 左侧与 Superagent 同级的 **SurfCore** 入口直接�
 
 - `dsh-local-memory`：记忆卡、完整会话记忆、QQ 公开消息同步、B 站公开记忆、会话映射去重、对话收尾、黑话学习、上线补历史和上下文快照。配置、数据、收件箱和备份都在 `.artifacts/dsh-home/memory/`，公开消息流由 SurfCore 写入、插件读取。
 - `dsh-local-voice`：TTS、语音包安装与导入、音频库、ffprobe/ffmpeg 处理、触发规则、分钟/小时限流、发送审计、`prepare-send` / `commit-send` / `abort-send` 发送编排，以及「设置 → 语音」的客户端页面。发送经 Superagent `voice` Effect 记录回执；同一 token 重复 commit 复用回执，结果未知时不自动重投，abort 拒绝在途或终态。配置、语音包、语音库、限流账本和审计在 `.artifacts/dsh-home/voice/`。
-- SurfCore 适配层在 `.artifacts/surfcore-adapter/patches/` 生成构建期补丁并记录 `patched-manifest.json`。每个改动有具名锚点和源码 sha256；上游源码变化导致锚点或哈希不匹配时，构建和启动会报 `SURFCORE_PATCH_DRIFT`，不会静默使用半成品。不要直接修改 `plugins/surfcore/`。
+- SurfCore 静态面板由 `scripts/lib/surfcore-static.client.js` 提供，生成的本地包在 `.artifacts/surfcore-adapter/bundle/`。
 
 人格、角色和桌宠不迁移，新代码不得 import 这些模块；`tests/component-boundaries.test.mjs` 会对此做守卫。配置字段、状态文件、HTTP 与组件 IPC 详见 [记忆插件](plugins/memory/README.md)、[语音插件](plugins/voice/README.md) 和 [语音识别插件](plugins/asr/README.md)。
 
@@ -270,7 +270,7 @@ npm start
 
 之后在侧边栏「人格」面板直接查看和编辑，或在会话内使用 `/laputa status`、`/laputa validate`、`/laputa reload`、`/laputa init`。人格段与引导段只注入顶层 agent，子 agent 不包含；原文中的 `{{...}}` 保持字面量，且会附带“人格不改变工具权限、审批和安全规则”的固定说明。用 `--no-enable` 只创建文件不启用，也可在“设置 → 人格”中随时启停，无需重启。自动提案、改写已有内容的工具、SOUL.md 与审批不在当前功能范围内。详见 `plugins/dsh-laputa/README.md`。
 
-SurfCore 上游主要面向 Windows，QQ 所需的 SnowLuma 和 B 站完整功能尚未在 macOS 上验证；现有语音包也只提供 Windows 启动脚本。插件可以按配置启动外部程序或访问网络；本项目不是操作系统沙箱，手动启用这些功能前请先检查其设置和路径。详见 `plugins/surfcore/README.md`。
+现有语音包只提供 Windows 启动脚本。
 
 `patches/superagent-windows.patch` 保留原模板对 Windows 绝对路径的兼容修改，`patches/superagent-personal.patch` 让 GitHub 成为可选来源并在未配置时以个人模式运行，`patches/superagent-subject.patch` 持久化稳定的主体身份并提供本机主体 API，`patches/superagent-input.patch` 统一输入为 InputEnvelope、持久化去重键并提供本机输入源与提交 API，`patches/superagent-effects.patch` 为外部副作用记录 Effect/Receipt 显式关联、把“结果未知”作为一等状态并在重试前先查询远程，同时提供对账查询与 Ticket 详情展示，`patches/superagent-surfcore.patch` 让提交的 InputEnvelope 可携带可选 `channel`（`source`、`thread`、`address`，且 `source` 必须等于提交的 `sourceId`）并把它写入 Trigger，使受信任的外部边缘适配器（如 `plugins/dsh-surfcore-adapter` 的 QQ/B站通道）能把回复送回原会话，`patches/superagent-voice.patch` 增加 `voice` Effect 与 `VoiceEffectHost`：语音 `commit-send` 经 Effect 投递并记录 `externalId` 回执，`retryUnknown: false` 使未知结果不自动重投，`abort-send` 拒绝在途或终态。`patches/superagent-context.patch` 为每个 Assignment 保存不可变 ContextSnapshot（schema 13），记录提示词 revision 与 skills/policy/section/环境摘要而不复制记忆或知识正文，并新增 `GET assignments/:id/snapshot` 与 Ticket 详情页内的只读“执行追踪”节。`patches/superagent-schedule.patch` 增加 `settings.schedule` 规则块、`Schedules` 服务与 `orchestrator_evolution_request` 工具：到期槽位在既有 pass 循环内提交一次本地 trusted Input，显式进化请求在一次工具调用内创建并接受 Ticket。`patches/superagent-schedule-panel.patch` 在面板设置中增加“定时”分组，可增删改规则并“立即运行”已保存规则；手动运行走同一条输入提交路径并消费当前槽位，不新增定时器或 HTTP 端点之外的后台执行。构建时按 `patches/superagent-patches.json` 的顺序临时应用补丁，结束后逆序还原；若用户已自行应用某个补丁，脚本会保留用户的修改。补丁与本地编辑冲突时，构建会停止并保留文件。
 
@@ -314,7 +314,7 @@ Laputa 的每个 revision manifest 可带可选 `source: { actor, note? }`，记
 
 ## 主动行为归属
 
-SurfCore 只生成主动候选，不再自行投递主动 prompt：目的投递、chat 模式主动搭话、社交观望期主动开话题、reserved2 `proactiveCheck` 四条路径统一经组件 IPC 转发到 `dsh-surfcore-adapter` 的 `/proactive`，封装为 `layer: 'wake'`、`human: false`（inferred 强度）的 Input，由 Superagent Policy 决定是否成为 Ticket；被 Policy 忽略的候选只留下 Decision。候选携带 QQ 地址（`channel.thread` 与 `channel.address`），去重键为 `proactive:<kind>:<key>:<slot>:<hash16>`。外部发送仍由 Effect 承担，晨间问候是固定日程问候而非主动聊天，保留在 SurfCore 侧。SurfCore 的频率与概率配置继续生效；本批只改转发路径，不改变运行时重渲染时机。
+SurfCore 主动候选与 QQ/B 站投递已退役。既有 Input、Decision 和 Effect 回执仍可从原来的记录位置查询。
 
 个人助手的产品设计分为每日简报、用户交办、持续了解用户、最新消息与未交办的发现。当前每日作业已有内部注意事项扫描；跨日目标的自主排期、真实外部来源与推荐编辑分别跟踪。组件分工、实施状态和验收场景见[个人助手功能与架构设计](docs/personal-assistant-design.md)。
 

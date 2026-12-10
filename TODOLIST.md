@@ -451,7 +451,7 @@
 ## 活跃
 
 - [ ] **DV-EVO-023 人格提案「追加变成删除」：重放锚点是整份文件、批准不合草稿、面板显示假删除** `sev-P1`
-  状态: **waiting-user（诊断 + 方案已出，零代码改动）**｜ owner: lead ｜ 开始: 2026-12-08 15:52 ｜ 完成(诊断与方案): 2026-12-08 16:2x ｜ Scope: `docs/persona-candidate-merge.md`（新建，本轮唯一交付）、TODOLIST.md
+  状态: **waiting-user（代码 + 测试 + 构建完成；未提交，未重启 3082）**｜ owner: lead ｜ 开始: 2026-12-08 15:52 ｜ 完成(诊断与方案): 2026-12-08 16:2x ｜ 完成(实现): 2026-12-09 08:25 ｜ Scope: `plugins/dsh-laputa/src/{revision,candidates,client}.{ts,js}`、其 `tests/{revision,candidates}.spec.ts`、`docs/persona-candidate-merge.md`、`docs/logs/2026-12-persona-merge/v0.1.0-line-merge/`、TODOLIST.md
   来源：主人 2026-12-08「修一个有关于 autodream 的 bug：最近一次审批发现，按道理应该追加的内容会变成删除。假设审批 a 修改了第 66 行，审批 b 还没审的话，如果原来的锚点也位于 66 行，则会触发删除……另外探索：单轮 llm 实现审批整理 / laputa 人格目录本身采用 git 管理。」
   **本轮无代码交付**，只出复现 + 根因 + 方案。全部实测在**真实状态的副本**上跑（`mkdtemp` + `cpSync`），原目录未动。
   **结论：没有「锚点」这个东西，锚点就是整份文件的字节。** `replayOneLineAppend`（`revision.ts:967`）拿「候选暂存时的整份 base」去今天的文件里找位置，找到就整段换成 `proposed`。一个根因，两层症状：
@@ -459,13 +459,16 @@
   ② **真丢数据**：批准只改 live，**草稿不跟**。`syncDraft()`（`candidates.ts:208`）只在「草稿 == 候选 base」或「== 候选本身」时写，否则静默 `false`；下一次任何人按「发布草稿」，旧草稿就把新批准的句子整行删掉。现场状态：`RELATIONSHIP.MD` 已到 r4（9 行）而**草稿还是 r2（7 行）**，对副本调 `publishDraft` → 成功产生 r5、**9 行变 7 行**，两行逐字丢失。`assertDraftNotStale()`（`revision.ts:603`）拦不住：它只判「草稿恰好等于某个旧版本」，而草稿 = r2 的 5 个文件 + 主人改过的 `REDLINE.MD`，不等于任何版本 → **主人动过一个字就永久失效**。面板此时只弹「草稿里有未发布的人工编辑」（`client.js:240`），把「草稿落后」误诊成「你有未保存的编辑」，给的补救（回滚草稿）恰恰会把已批准的句子回滚掉。
   ③ **不相交改动也被拒（过严那一面）**：12 行文件、A 改第 3 行、B 改第 9 行，先 A 后 B → `revision_conflict`（整文件锚点找不到）。④ 真该拒的（同改一行）确实拒了，要保住。⑤ 无内容去重：两条候选逐字节相同但 `requestId` 不同 → 两个 id 并存，先后批准 → **同一行进两遍**（已复现；现在只有 `dream.mjs:384` 在判定时刻挡）。
   **方案 A（推荐）**：把「候选改了什么」从「两份整文件」提成**行级编辑脚本**——新增 `mergeLineChange(base, proposed, target)`（约 70 行，复用现有 `lineDiff` 的 LCS，段间按锚行唯一命中落位，命中 0 或 >1 次才判冲突）；批准改用它并把 `merged[]` 修成真的（现在恒空：`revision.ts:580` 比较对象就是 target 自己）；`syncDraft` 改成**合并而非相等才写**；`publish()` 闸门从「整份等于某版本」改成**逐文件**判定；`detail()` 的 diff 改成 **head → 合并结果** 并渲染 `rebased/merged`；`stage()` 加逐字节去重。约 +130 行、+8~10 测试，零新依赖零新状态文件。
-  **方案 C（最小止血，建议作为 A 的失败语义）**：`syncDraft` 失败即**禁止发布草稿**，约 15 行。
+  **方案 C（最小止血）**：`syncDraft` 失败即**禁止发布草稿**。已随 A 一起落地——合不动就记 `draftSynced:false` 且不写，加上 `publish()` 的逐文件闸门，旧草稿再也删不掉新内容。
   **git 化（你的第二个提议）判为第二方案**：技术成立，但 `.gitignore:3` 整棵忽略 `.artifacts/`，且 `RevisionStore` 仍是回滚/候选提交/contentDigest/retention 的权威——git 只能当**镜像**，两套真源要写对账，比修 R1 贵。判据：故障不是「缺合并算法」（diff3 用 70 行拿得到），而是「草稿被当真源且没人在合并」。
   **单轮 LLM 整理：v1 不做**。纯追加这一档合并是**确定性**的，代码合成即可（并 `evidenceIds`、保留各自 quote），零模型零幻觉；**同改一行这一档不该合并，该并列展示**——让模型写合并稿等于替你改人格正文，还丢掉「哪句出自哪次梦」。面板层面做**分组**（同文件同 base 归一组、组头写「2 条改同一行，选一条」），不调模型。
-  **一处要你知道的**：现有测试 `tests/candidates.spec.ts:82` 把「并发追加被重排到末尾」写成了期望（断言尾部 `第一条\n\n- 第二条\n`），它测的正是要修的 bug，改的时候要一起更新。
-  下一步：你拍 A / A+C / 只要 C，我再动手；动手前会给 V1–V8 验收清单（含反向对照：换回 `replayOneLineAppend` 新测试必须红）。
-  未验证：只在副本上跑，未在运行宿主点过面板；`client.js` 改动需重启 3082 才可见；行级合并对「一个梦写整段正文」的旧契约未测；合并复杂度未做性能测量。**现场那两行没有真的丢**（我只在副本上发布过）。
-  日志：无（纯诊断 + 方案，按 AGENTS §2「无交付 → 本轮无交付」精神记于本条）
+  **一处要你知道的**：现有测试 `tests/candidates.spec.ts:82` 把「并发追加被重排到末尾」写成了期望（断言尾部 `第一条\n\n- 第二条\n`），它测的正是要修的 bug——已改为 `第一条\n- 第二条\n`（相邻、不多空行）。
+  **已实现（2026-12-09 08:25，主人拍板「方案 a，同意，实施」+「a+c」）**：`lineHunks()` 把「base → other」提成替换区间（复用 `lineDiff` 的 LCS，自带「截断/重建不回原文本即返回 null」两条自检），`mergeLineChange()` 只在**区间真正重叠**时判冲突——零宽插入永不重叠，所以并发追加都保留；`replayOneLineAppend` 删除。`syncDraft()` 从「整份相等才写」改成**逐文件合并**（新增 `subsumedBy()` 防止落后的草稿被再追加一遍）；`assertDraftNotStale()` 改成**逐文件比对历史 manifest**；`detail()` 新增 `plan()` 离线算出批准会写什么，diff 改成「head → 合并结果」并给出 `rebased/merged/conflict`；`client.js` 新增 `mergeNote()` 把三种情况写成中文，并改掉「草稿里有未发布的人工编辑……用回滚恢复」这条会把已批准句子滚掉的误导文案；`stage()` 新增 `pendingDuplicate()` 逐字节去重。
+  **顺手修了一个方案里没有的真 bug**：人格文件被手改丢掉结尾 `\n` 后，「追加一行」在行模型里会退化成「改写最后一行」，从而和任何别的改动冲突（测试暴露，非推断）。修法是 `withFinalNewline()`——三个文本都按「补一个结尾换行」比较，合并输出统一带结尾换行。
+  **验证**：laputa **302/302**（290 + 12 新）；**反向对照**换回整文件语义后 **6 条新测试转红**（既抓「该合却拒」，也抓合并语义本身：换行、截断、同基追加），恢复后全绿。真实状态副本实测：**V1 现场那句「发布草稿」现在被拒**（`persona_draft_stale`，消息点名 `RELATIONSHIP.MD` 停在 r2），head 仍 r4、9 行不变——旧代码会成功并删成 7 行；**V4** 那条 pending 候选 diff 从 `+1 -1` 变 **`+1 -0`**；**V5** 批准后 `draftSynced:true`、草稿与 live 一致、10 行零丢失；再发布一次六个文件**零丢失行**。`tsc` 干净、`lint` 仅剩既有警告、`npm run build` 通过。根仓 `npm test` 2118 项 / 45 失败，**去重后 46 条与回退本次改动后的基线逐字相同**（`comm` 双向为空），全部落在其他会话在做的 surfcore/QQ/B站 拆除。
+  下一步：主人重启 3082（`npm run stop && npm start`）→ 按 `acceptance.md` 走 A1–A4（A2 是核心：点「发布草稿」必须被拒而不是删行）、B1–B3（候选卡片显示「将合并」而非假删除、批准后草稿自动跟上）。
+  未验证：**没在运行宿主里点过面板**（重启不在会话内做），`client.js` 的观感需重启后才可见；行级合并对「一个梦写整段正文」的旧契约未测（旧提示词契约已退役）；合并复杂度未测量（有 64k 单元格上限，人格文件 1–2 KB）。**现场真实人格目录一次都没被写过**（全部在 `mkdtemp` 副本上验证），仍是 head r4 + 草稿停在 r2。
+  日志：docs/logs/2026-12-persona-merge/v0.1.0-line-merge/
 
 - [ ] **DV-MEM-011 MemPalace 召回失效三连：中文检索恒空 / 覆盖度稀释 / 关键词命中在 hybrid 下永不过阈** `sev-P1`
   状态: **delivered（代码 + 测试完成；未重启 3082，未在运行宿主里打点）**｜ owner: lead ｜ 开始: 2026-12-08 13:27 ｜ 完成: 2026-12-08 14:1x ｜ Scope: `plugins/dsh-mempalace/src/{store/memory_store.mjs,store/embeddings.mjs,recall/score.mjs,recall/terms.mjs(新建),recall/inject.mjs,config.mjs,service.mjs,tools.mjs,client.js}`、`tests/mempalace-recall.test.mjs`、`docs/logs/2026-12-mempalace/v0.1.0-recall-中文检索/`、TODOLIST.md

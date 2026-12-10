@@ -23,3 +23,6 @@ third-party/dsh-oil-ui/
 # 私人插件源码（第三档源码级安装）：只有说明书进仓库，规则见 user-plugins/README.md
 user-plugins/*
 !user-plugins/README.md
+
+# 本地代码理解工具的产物（.ua/）：指纹、知识图谱与中间缓存，不入库
+.ua/

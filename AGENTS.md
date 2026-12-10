@@ -9,7 +9,7 @@
 ## 0. 这个仓库是什么
 
 - **源码级启动器**：在一个目录里构建并运行 DSH、Superagent 和 20 个自有插件，不装全局 `dsh`/`pnpm`，不改 shell 配置。
-- **27 个 submodule**：3 个上游（`deepseek-harness/`、`superagent/`、`plugins/surfcore/`）+ 21 个自有仓（`vivy-dsh/*`，含 `plugins/capability-hub` → `word-gateway`）+ 2 个第三方社区插件（`third-party/dsh-context`、`third-party/genui`）+ 1 个桌面外壳（`desktop-shell/pens`），每个插件都是独立 git 仓。
+- **29 个 submodule**：2 个上游（`deepseek-harness/`、`superagent/`）+ 25 个 `vivy-dsh/*` 仓（21 个自有 + fork 的 `plugins/surfcore`、`third-party/genui`、`third-party/dsh-im` + `plugins/capability-hub` → `word-gateway`）+ 外部各 1 个（`third-party/dsh-context` ← `bowenliang123`、`desktop-shell/pens` ← `ProjectViVy`），每个插件都是独立 git 仓。
   （`third-party/dsh-oil-ui` 已不是 submodule：gitignore 里只留本地检出，它的 oil-ui 技能由 profile 的 `link:` 依赖提供。）
 - 根仓库自己只有：`scripts/`（安装/启停/接线）、`tests/`（启动器与插件行为）、`patches/`（Superagent 补丁）、`docs/`、`skills/`、`stage-app/`、`third-party/`（第三方插件锚定与 pin），以及 submodule 指针。
 
