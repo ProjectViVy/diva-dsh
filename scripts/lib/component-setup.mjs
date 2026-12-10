@@ -196,5 +196,8 @@ export function componentPackages(root) {
     ['dsh-assistant', join(root, 'plugins', 'dsh-assistant')],
     ['dsh-ui-scope', join(root, 'plugins', 'dsh-ui-scope')],
     ['dsh-superagent-reset', join(root, 'plugins', 'dsh-superagent-reset')],
+    /* 2026-12-04 从 `user-plugins/daydream-badge` 收编：长期维护的插件进 `plugins/`，
+       读新的进化读模型（`/dsh-evolution/api/daydream` + `/approvals`）。 */
+    ['dsh-daydream-badge', join(root, 'plugins', 'dsh-daydream-badge')],
   ]
 }
