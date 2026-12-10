@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>进化 · 审批（现状）</title>
+<style>html,body{margin:0;height:100%;background:var(--dsw-alias-bg-base,#f6f7f9);color-scheme:light}
+#root{height:100%}</style>
+<style>
+      .evolution-panel{--evo-line:var(--dsw-alias-border-l2,rgba(127,127,127,.24));--evo-line-strong:var(--dsw-alias-border-l3,rgba(127,127,127,.4));--evo-brand:var(--dsw-alias-brand-primary,#2f6fed);--evo-ok:var(--dsw-alias-state-success-primary,#1a7f4b);--evo-warn:var(--dsw-alias-state-warn-primary,#a86a00);--evo-bad:var(--dsw-alias-state-error-primary,#c43b3b);--evo-fg:var(--dsw-alias-label-primary,#1f2329);--evo-fg2:var(--dsw-alias-label-secondary,rgba(0,0,0,.64));--evo-fg3:var(--dsw-alias-label-tertiary,rgba(0,0,0,.46));--evo-bg:var(--dsw-alias-bg-base,#fff);--evo-bg1:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.04));--evo-bg2:var(--dsw-alias-bg-layer-2,rgba(127,127,127,.08));height:100%;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box;background:var(--evo-bg);color:var(--evo-fg);font:13.5px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+      .evolution-panel *{box-sizing:border-box}
+      .evolution-panel.evo-embedded{display:block;height:auto;overflow:visible;padding:12px;background:transparent/* embedded in a conversation tab: fill nothing, scroll with the page */}
+      .evolution-panel h1,.evolution-panel h2,.evolution-panel h3,.evolution-panel p{margin:0}
+      .evolution-panel a{color:var(--evo-brand)}
+      .evo-head{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:15px 22px 13px;border-bottom:1px solid var(--evo-line);background:linear-gradient(135deg,color-mix(in srgb,var(--evo-brand) 10%,transparent),color-mix(in srgb,var(--evo-brand) 5%,transparent) 58%,transparent)}
+      .evo-head-main{min-width:0}
+      .evo-kicker{margin:0 0 2px;font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--evo-fg3)}
+      .evo-head h1{font-size:19px;font-weight:660;letter-spacing:.01em}
+      .evo-sub{margin-top:3px;font-size:12px;color:var(--evo-fg2);max-width:660px}
+      .evo-head-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 12px;padding-top:2px}
+      .evo-dots{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px 12px;max-width:100%}
+      .evo-dot{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--evo-fg2);white-space:nowrap}
+      .evo-dot::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--evo-fg3);box-shadow:0 0 0 3px rgba(127,127,127,.12);flex:none}
+      .evo-dot.ok::before{background:var(--evo-ok);box-shadow:0 0 0 3px rgba(26,127,75,.16)}
+      .evo-dot.warn::before{background:var(--evo-warn);box-shadow:0 0 0 3px rgba(168,106,0,.16)}
+      .evo-dot.bad::before{background:var(--evo-bad);box-shadow:0 0 0 3px rgba(196,59,59,.16)}
+      .evo-chip{display:inline-flex;align-items:center;gap:4px;padding:1px 7px;border-radius:999px;border:1px solid var(--evo-line-strong);font-size:11px;line-height:1.6;color:var(--evo-fg2);background:rgba(127,127,127,.06);white-space:nowrap}
+      .evo-chip.ok{color:var(--evo-ok);border-color:rgba(26,127,75,.35);background:rgba(26,127,75,.1)}
+      .evo-chip.warn{color:var(--evo-warn);border-color:rgba(168,106,0,.35);background:rgba(168,106,0,.1)}
+      .evo-chip.bad{color:var(--evo-bad);border-color:rgba(196,59,59,.35);background:rgba(196,59,59,.1)}
+      .evolution-panel button.evo-chip{appearance:none;font:inherit;font-size:11px;cursor:pointer}
+      .evo-alerts{flex:none;display:flex;flex-direction:column;gap:6px;padding:8px 22px 0}
+      .evo-alerts:empty{display:none;padding:0}
+      .evo-alert{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:8px 11px;border-radius:9px;border:1px solid var(--evo-line-strong);background:var(--evo-bg2);font-size:12px;color:var(--evo-fg2)}
+      .evo-alert.block{flex-direction:column;align-items:stretch;gap:6px}
+      .evo-alert.danger{border-color:rgba(196,59,59,.35);background:rgba(196,59,59,.08);color:var(--evo-bad)}
+      .evo-alert.warn{border-color:rgba(168,106,0,.35);background:rgba(168,106,0,.08);color:var(--evo-warn)}
+      .evo-tabs{flex:none;display:flex;gap:2px;padding:0 14px;margin-top:8px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;border-bottom:1px solid var(--evo-line);background:var(--evo-bg1)}
+      .evo-tabs::-webkit-scrollbar{display:none}
+      .evo-tab{flex:none;appearance:none;background:none;border:0;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;margin:0;padding:9px 12px 7px;font:inherit;font-size:12.5px;font-weight:500;color:var(--evo-fg2);cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+      .evo-tab:hover{background:rgba(127,127,127,.08);color:var(--evo-fg)}
+      .evo-tab.on{color:var(--evo-brand);border-bottom-color:var(--evo-brand);font-weight:650}
+      .evo-tab:focus-visible{outline:2px solid var(--evo-brand);outline-offset:-2px}
+      .evo-body{flex:1;min-height:0;overflow:auto;padding:14px 20px 26px;scrollbar-gutter:stable}
+      .evo-stack{display:flex;flex-direction:column;gap:13px;width:100%;max-width:1060px;margin:0 auto;outline:0}
+      .evo-card{margin:0;padding:13px 15px 15px;border:1px solid var(--evo-line);border-radius:12px;background:var(--evo-bg1);box-shadow:0 1px 2px rgba(16,24,40,.04);min-width:0}
+      .evo-card-title{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;font-weight:660;margin-bottom:6px}
+      .evo-card-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+      .evo-card-body{display:flex;flex-direction:column;gap:8px;min-width:0}
+      .evo-card-body>p{font-size:12px;color:var(--evo-fg2);word-break:break-word}
+      .evo-card-body>.evo-btn,.evo-card-body>.evo-linkbtn{align-self:flex-start}
+      .evo-card-subtitle{font-size:12.5px;font-weight:650}
+      .evo-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:9px 12px}
+      .evo-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:9px 12px}
+      .evo-metric{font-size:22px;font-weight:650;line-height:1.15;letter-spacing:-.01em;font-variant-numeric:tabular-nums;word-break:break-word}
+      .evo-metric-label{display:block;margin-top:2px;font-size:11px;font-weight:400;letter-spacing:0;color:var(--evo-fg3)}
+      .evo-field{display:flex;flex-direction:column;gap:4px;margin:0;font-size:11.5px;color:var(--evo-fg3);min-width:140px;flex:1 1 160px}
+      .evo-field>span{font-size:11.5px;color:var(--evo-fg3)}
+      .evo-field>input,.evo-field>select,.evo-field>textarea{width:100%}
+      .evo-field>.evo-btn{align-self:flex-start}
+      .evo-check{display:inline-flex;align-items:flex-start;gap:7px;margin:2px 0;font-size:12.5px;color:var(--evo-fg);cursor:pointer}
+      .evo-check input{width:15px;height:15px;margin:2px 0 0;accent-color:var(--evo-brand);flex:none}
+      .evolution-panel input[type=text],.evolution-panel input[type=number],.evolution-panel input:not([type]),.evolution-panel select,.evolution-panel textarea{font:inherit;font-size:12.5px;color:var(--evo-fg);background:var(--evo-bg);border:1px solid var(--evo-line-strong);border-radius:8px;padding:5px 9px;height:31px;outline:none;transition:border-color .15s,box-shadow .15s}
+      .evolution-panel textarea{height:auto;min-height:76px;padding:8px 10px;resize:vertical;line-height:1.55}
+      .evolution-panel input[type=checkbox]{accent-color:var(--evo-brand)}
+      .evolution-panel input[type=text]:focus,.evolution-panel input[type=number]:focus,.evolution-panel input:not([type]):focus,.evolution-panel select:focus,.evolution-panel textarea:focus{border-color:var(--evo-brand);box-shadow:0 0 0 3px color-mix(in srgb,var(--evo-brand) 16%,transparent)}
+      .evolution-panel input:disabled,.evolution-panel select:disabled,.evolution-panel textarea:disabled{opacity:.55;cursor:not-allowed}
+      .evo-btn{appearance:none;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:31px;margin:0;padding:0 12px;border-radius:8px;border:1px solid var(--evo-line-strong);background:var(--evo-bg);color:var(--evo-fg);font:inherit;font-size:12px;font-weight:550;white-space:nowrap;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+      .evo-btn:hover:not(:disabled){background:var(--evo-bg2);border-color:var(--evo-fg3)}
+      .evo-btn:focus-visible{outline:2px solid var(--evo-brand);outline-offset:1px}
+      .evo-btn:disabled{opacity:.45;cursor:not-allowed}
+      .evo-btn-primary{background:var(--evo-brand);border-color:var(--evo-brand);color:var(--evo-bg)}
+      .evo-btn-primary:hover:not(:disabled){background:var(--evo-brand);border-color:var(--evo-brand);filter:brightness(1.07)}
+      .evo-btn-danger{color:var(--evo-bad);border-color:rgba(196,59,59,.42);background:rgba(196,59,59,.07)}
+      .evo-btn-danger:hover:not(:disabled){background:rgba(196,59,59,.14);border-color:var(--evo-bad)}
+      .evo-btn-quiet{border-style:dashed;color:var(--evo-fg2)}
+      .evo-linkbtn{appearance:none;display:inline-flex;align-items:center;gap:4px;margin:0;padding:2px 5px;border:0;border-radius:6px;background:transparent;color:var(--evo-brand);font:inherit;font-size:12px;cursor:pointer}
+      .evo-linkbtn:hover:not(:disabled){background:rgba(127,127,127,.1);text-decoration:underline}
+      .evo-linkbtn:focus-visible{outline:2px solid var(--evo-brand);outline-offset:1px}
+      .evo-linkbtn.danger{color:var(--evo-bad)}
+      .evo-linkbtn:disabled{opacity:.45;cursor:not-allowed}
+      .evo-row{display:flex;flex-wrap:wrap;align-items:center;gap:7px;min-width:0}
+      .evo-row.between{justify-content:space-between;row-gap:6px}
+      .evo-rec{padding:11px 12px;border:1px solid var(--evo-line);border-radius:10px;background:var(--evo-bg);display:flex;flex-direction:column;gap:5px;min-width:0}
+      .evo-list{display:flex;flex-direction:column;gap:8px}
+      .evo-rec strong{font-size:13px;font-weight:620;word-break:break-word}
+      .evo-rec p{font-size:12.5px;color:var(--evo-fg2);white-space:pre-wrap;word-break:break-word}
+      .evo-text{margin:0;font-size:12.5px;color:var(--evo-fg2);white-space:pre-wrap;word-break:break-word}
+      .evo-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:11px;color:var(--evo-fg3);word-break:break-word}
+      .evo-mono{font:11.5px/17px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--evo-fg3);word-break:break-all}
+      .evo-col{display:flex;flex-direction:column;gap:3px}
+      .evo-pre{margin:0;padding:9px 11px;max-height:280px;overflow:auto;border:1px solid var(--evo-line);border-radius:9px;background:var(--evo-bg2);color:var(--evo-fg);font:11.5px/17px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+      .evo-hint{font-size:11.5px;color:var(--evo-fg3);word-break:break-word}
+      .evo-empty{padding:14px;text-align:center;font-size:12px;color:var(--evo-fg3);border:1px dashed var(--evo-line-strong);border-radius:10px}
+      .evo-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+      .evo-table{width:100%;border-collapse:collapse;font-size:12px}
+      .evo-table th{text-align:left;padding:6px 8px;border-bottom:1px solid var(--evo-line);color:var(--evo-fg3);font-weight:500;white-space:nowrap}
+      .evo-table td{padding:6px 8px;border-bottom:1px solid var(--evo-line);vertical-align:top;word-break:break-word}
+      .evo-table tr:last-child td{border-bottom:0}
+      .evo-table tbody tr.clickable{cursor:pointer}
+      .evo-table tbody tr.clickable:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.08))}
+      .evo-table tbody tr.on{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.08))}
+      .evo-bar{display:flex;height:6px;flex:1 1 80px;min-width:60px;max-width:100%;border-radius:999px;background:rgba(127,127,127,.18);overflow:hidden}
+      .evo-bar-fill{height:100%;border-radius:999px;background:var(--evo-brand);transition:width .3s ease}
+      .evo-bar-label{flex:0 1 110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--evo-fg3)}
+      .evo-bar-count{min-width:28px;text-align:right;font-size:11.5px;color:var(--evo-fg3);font-variant-numeric:tabular-nums}
+      .evo-toast{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:8px;max-width:min(560px,92vw);padding:9px 14px;border-radius:10px;border:1px solid var(--evo-line-strong);background:var(--evo-bg);color:var(--evo-fg);font-size:12.5px;box-shadow:0 8px 28px rgba(16,24,40,.18);animation:evo-in .18s ease}
+      .evo-toast::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--evo-ok);flex:none}
+      .evo-toast.danger::before{background:var(--evo-bad);box-shadow:0 0 0 3px rgba(196,59,59,.16)}
+      .evo-toast-text{flex:1 1 auto;min-width:0;word-break:break-word}
+      @keyframes evo-in{from{opacity:0;transform:translate(-50%,-6px)}to{opacity:1;transform:translate(-50%,0)}}
+      @media(max-width:760px){.evo-head{flex-direction:column;gap:8px;padding:13px 14px 11px}.evo-head-actions{justify-content:flex-start}.evo-dots{max-width:100%;justify-content:flex-start}.evo-alerts{padding:7px 14px 0}.evo-tabs{padding:0 8px;margin-top:7px}.evo-body{padding:11px 12px 20px}.evo-grid,.evo-metrics{grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}.evo-card-body>.evo-row>.evo-field{flex:1 1 100%}.evo-btn{height:30px;padding:0 10px}.evo-bar-label{flex:1 1 90px}}
+      @media(prefers-reduced-motion:reduce){.evolution-panel *{transition:none!important;animation:none!important}}
+    </style>
+<style>
+      .evo-settings-row{display:flex;align-items:center;justify-content:space-between;gap:24px;padding:16px 0;border-bottom:.5px solid var(--dsw-alias-border-l2)}
+      .evo-settings-main{min-width:0}
+      .evo-settings-title{font-size:14px;line-height:20px}
+      .evo-settings-desc{margin-top:4px;color:var(--dsw-alias-label-secondary);font-size:12px;line-height:18px}
+      .evo-settings-right{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:10px}
+      .evo-settings-chip{display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l2);font-size:11px;line-height:1.7;color:var(--dsw-alias-label-secondary);background:rgba(127,127,127,.06);white-space:nowrap}
+      .evo-settings-chip.ok{color:var(--dsw-alias-state-success-primary,#1a7f4b);border-color:rgba(26,127,75,.35);background:rgba(26,127,75,.1)}
+      .evo-settings-chip.warn{color:var(--dsw-alias-state-warn-primary,#a86a00);border-color:rgba(168,106,0,.35);background:rgba(168,106,0,.1)}
+      .evo-settings-chip.bad{color:var(--dsw-alias-state-error-primary,#c43b3b);border-color:rgba(196,59,59,.35);background:rgba(196,59,59,.1)}
+      .evo-settings-error{margin-top:5px;color:var(--dsw-alias-state-error-primary,#c43b3b);font-size:11.5px;word-break:break-word}
+      .evo-settings-check{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--dsw-alias-label-secondary)}
+      @media(max-width:760px){.evo-settings-row{flex-direction:column;align-items:flex-start;gap:10px}.evo-settings-right{justify-content:flex-start}}
+    </style>
+</head><body><div id="root"><main class="evolution-panel"><header class="evo-head"><div class="evo-head-main"><p class="evo-kicker">DSH · 持续进化</p><h1>进化</h1><p class="evo-sub">经验条目 · 复审 · 基准回归</p></div><div class="evo-head-actions"><div class="evo-dots"><span class="evo-dot ok">进化运行中</span><span class="evo-dot">经验 0 条</span><span class="evo-dot">条目只读</span></div><button type="button" class="evo-btn">刷新</button></div></header><div class="evo-alerts"></div><div class="evo-tabs" role="tablist" aria-label="进化导航"><button id="evo-tab-overview" type="button" role="tab" aria-controls="evo-panel-overview" tabindex="-1" class="evo-tab">概览</button><button id="evo-tab-daydream" type="button" role="tab" aria-controls="evo-panel-daydream" tabindex="-1" class="evo-tab">白日梦</button><button id="evo-tab-approvals" type="button" role="tab" aria-selected aria-controls="evo-panel-approvals" tabindex="0" class="evo-tab on">审批</button><button id="evo-tab-entries" type="button" role="tab" aria-controls="evo-panel-entries" tabindex="-1" class="evo-tab">条目</button><button id="evo-tab-benchmark" type="button" role="tab" aria-controls="evo-panel-benchmark" tabindex="-1" class="evo-tab">基准</button><button id="evo-tab-settings" type="button" role="tab" aria-controls="evo-panel-settings" tabindex="-1" class="evo-tab">设置</button></div><div class="evo-body" ref="[object Object]"><div id="evo-panel-approvals" role="tabpanel" aria-labelledby="evo-tab-approvals" tabindex="0" class="evo-stack"><section class="evo-card"><div class="evo-card-title"><span>全部待批事项</span><div class="evo-card-actions"><button type="button" class="evo-btn evo-btn-quiet">刷新</button></div></div><div class="evo-card-body"><div class="evo-list"><div class="evo-rec"><div class="evo-row between"><strong>人格 · default</strong><span class="evo-chip">手动</span></div><div class="evo-meta"><span>人格：RELATIONSHIP · 他把「正确的做法」亲口讲出来并要求照做，说明他对同一问题的重复是在给做法本身，不是在表达不满。</span><span>+0 / −0</span><span>62 条证据</span><span>—</span></div><div class="evo-row"><button type="button" class="evo-btn evo-btn-quiet">看差异</button></div></div></div></div></section></div></div></main></div></body></html>

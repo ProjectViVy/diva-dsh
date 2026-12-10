@@ -17,12 +17,14 @@
 | 想改的东西 | 落点 | 不要 |
 | --- | --- | --- |
 | Superagent 行为 | `patches/superagent-*.patch`（清单在 `patches/superagent-patches.json`） | 直接改 `superagent/` |
+| Superagent preset / 组合层配置 | `patches/superagent-*.patch.yml` overlay，启动器用 `dsh --patch <文件>` 叠加（样子见 `docs/superagent-router-delegation.md`）；`--patch` 必须排在 app 参数之前 | 把 YAML 改动写成 `patches/*.patch`：git patch 只在构建期生效、构建完撤销，而 preset 是启动时从包目录读的 |
 | SurfCore 行为 | `scripts/lib/surfcore-*.mjs` 的锚点补丁（内存打补丁 + `sourceSha256` 漂移校验） | 直接改 `plugins/surfcore/`：子模块只读，`setup` 重渲染会覆盖 |
 | DSH 本体行为 | 优先用插件实现；确实要改才进 `patches/` | 直接改 `deepseek-harness/` |
 | 新插件 / 新能力 | `plugins/<name>`（独立仓）+ 根 `scripts/setup-<name>.mjs` 接线；只给自己用的私有插件 → `user-plugins/`（规则见该目录 README，`npm run setup:user-plugins`） | 把实现塞进根仓库 |
 | 第三方社区插件 | `third-party/<name>`（submodule）+ `third-party/pins.json` 锚定 tag + `scripts/setup-third-party.mjs` | 混进 `plugins/`（那是我们自己的仓）；把构建产物 `lib/` 提交进子模块 |
 | 启动器 / 安装 / 编排 | `scripts/*.mjs` + `tests/*.test.mjs` | — |
 | 设计文档 | `docs/`（架构正家 `docs/architecture.md`） | 散落在根目录 |
+| 模块 UI / 左栏分组 | 执行面 `skills/vivy-module-dev/SKILL.md`（骨架、字号、token、order 区间、checklist）；新面板先 `node scripts/new-panel.mjs`；缘由与决策在 `docs/research/vivy-module-ui-and-sidebar-standard.md` | 自己另造一套版式；把整块样式写成 JS `style` 对象；注册了 `sidebar.panellist` 却不登记分组 |
 
 ## 2. 开工 / 认领 / 收工
 
@@ -90,3 +92,6 @@
 
 **principles-before-dev**：改代码前必须读 `more-faster-better-economical`。
 　正例：先读 skill，再给「最简方案 + 一个备选 + 取舍依据」。　反例：直接开写，事后补一句「符合多快好省」。　执行：动手前一句话说明读了、准备用哪条原则。
+
+**module-standard**：动 `main` 面板或左栏入口前先加载 `vivy-module-dev`；版式、字号、token、三态、order 区间照它写，不自己发明。
+　正例：`node scripts/new-panel.mjs foo --title "…" --group tools` 后在生成骨架上改；左栏标签进 `sidebar-core.js` 的 `TOOL`，或落在心核 order 10–16。　反例：把整块样式写成 JS `style` 对象（MSP 的 10 条反例）；注册了 `sidebar.panellist` 却不登记分组。　执行：`tests/vivy-module-standard.test.mjs` 挡「漏登记」与「无骨架的新面板」；改 `sidebar-core.js` 要同步 `tests/vivy-sidebar-core.test.mjs` 的 fixture 并重跑它。

@@ -1,0 +1,140 @@
+[
+  {
+    "file": "motion-end.jpg",
+    "state": null,
+    "size": "560x300",
+    "zoom": 1,
+    "issues": [],
+    "frames": {
+      "start": {
+        "file": "motion-start.jpg",
+        "source": "Page.screencastFrame",
+        "timeMs": 0
+      },
+      "mid": {
+        "file": "motion-mid.jpg",
+        "source": "Page.screencastFrame",
+        "timeMs": 0
+      },
+      "end": {
+        "file": "motion-end.jpg",
+        "source": "Page.screencastFrame",
+        "timeMs": 0
+      }
+    },
+    "sampling": {
+      "mode": "recording"
+    },
+    "durationMs": 1705,
+    "sequence": {
+      "file": "motion-sequence.png",
+      "width": 2336,
+      "height": 380,
+      "columns": 4,
+      "items": [
+        {
+          "naturalWidth": 560,
+          "naturalHeight": 300,
+          "scale": 1,
+          "renderScale": 1,
+          "sourceCrop": {
+            "x": 0,
+            "y": 0,
+            "width": 560,
+            "height": 300
+          },
+          "width": 560,
+          "height": 300,
+          "labelHeight": 32,
+          "x": 24,
+          "y": 24,
+          "label": "0.000 s",
+          "labelY": 332
+        },
+        {
+          "naturalWidth": 560,
+          "naturalHeight": 300,
+          "scale": 1,
+          "renderScale": 1,
+          "sourceCrop": {
+            "x": 0,
+            "y": 0,
+            "width": 560,
+            "height": 300
+          },
+          "width": 560,
+          "height": 300,
+          "labelHeight": 32,
+          "x": 600,
+          "y": 24,
+          "label": "0.568 s",
+          "labelY": 332
+        },
+        {
+          "naturalWidth": 560,
+          "naturalHeight": 300,
+          "scale": 1,
+          "renderScale": 1,
+          "sourceCrop": {
+            "x": 0,
+            "y": 0,
+            "width": 560,
+            "height": 300
+          },
+          "width": 560,
+          "height": 300,
+          "labelHeight": 32,
+          "x": 1176,
+          "y": 24,
+          "label": "1.137 s",
+          "labelY": 332
+        },
+        {
+          "naturalWidth": 560,
+          "naturalHeight": 300,
+          "scale": 1,
+          "renderScale": 1,
+          "sourceCrop": {
+            "x": 0,
+            "y": 0,
+            "width": 560,
+            "height": 300
+          },
+          "width": 560,
+          "height": 300,
+          "labelHeight": 32,
+          "x": 1752,
+          "y": 24,
+          "label": "1.705 s",
+          "labelY": 332
+        }
+      ],
+      "frames": [
+        {
+          "timeMs": 0,
+          "sourceTimeMs": 0
+        },
+        {
+          "timeMs": 568,
+          "sourceTimeMs": 0
+        },
+        {
+          "timeMs": 1137,
+          "sourceTimeMs": 0
+        },
+        {
+          "timeMs": 1705,
+          "sourceTimeMs": 0
+        }
+      ]
+    },
+    "consistency": {
+      "status": "matched",
+      "reference": "motion-end.jpg",
+      "different": false,
+      "changedPixels": 0,
+      "maxTilePixels": 0,
+      "pixelRatio": 0
+    }
+  }
+]

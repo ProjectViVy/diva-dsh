@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>人格 · 人格进化提案（现状）</title>
+<style>html,body{margin:0;height:100%;background:var(--dsw-alias-bg-base,#f6f7f9);color-scheme:light}</style>
+<style>
+      .laputa-panel{--lp-line:var(--dsw-alias-border-l2,rgba(127,127,127,.24));--lp-line-strong:var(--dsw-alias-border-l3,rgba(127,127,127,.4));--lp-brand:var(--dsw-alias-brand-primary,#2f6fed);--lp-ok:var(--dsw-alias-state-success-primary,#1a7f4b);--lp-warn:var(--dsw-alias-state-warn-primary,#a86a00);--lp-bad:var(--dsw-alias-state-error-primary,#c43b3b);--lp-fg:var(--dsw-alias-label-primary,#1f2329);--lp-fg2:var(--dsw-alias-label-secondary,rgba(0,0,0,.64));--lp-fg3:var(--dsw-alias-label-tertiary,rgba(0,0,0,.46));--lp-bg:var(--dsw-alias-bg-base,#fff);--lp-bg1:var(--dsw-alias-bg-layer-1,rgba(127,127,127,.04));--lp-bg2:var(--dsw-alias-bg-layer-2,rgba(127,127,127,.08));height:100%;display:flex;flex-direction:column;overflow:hidden;box-sizing:border-box;background:var(--lp-bg);color:var(--lp-fg);font:13.5px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+      .laputa-panel *{box-sizing:border-box}
+      .laputa-panel h1,.laputa-panel h2,.laputa-panel h3,.laputa-panel p{margin:0}
+      .lp-head{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:15px 22px 13px;border-bottom:1px solid var(--lp-line);background:linear-gradient(135deg,color-mix(in srgb,var(--lp-brand) 10%,transparent),color-mix(in srgb,var(--lp-brand) 5%,transparent) 58%,transparent)}
+      .lp-kicker{margin:0 0 2px;font-size:10.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--lp-fg3)}
+      .lp-head h1{font-size:19px;font-weight:660;letter-spacing:.01em}
+      .lp-sub{margin-top:3px;font-size:12px;color:var(--lp-fg2);max-width:660px}
+      .lp-dots{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px 12px;padding-top:2px;max-width:52%}
+      .lp-dot{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--lp-fg2);white-space:nowrap}
+      .lp-dot::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--lp-fg3);box-shadow:0 0 0 3px rgba(127,127,127,.12);flex:none}
+      .lp-dot.ok::before{background:var(--lp-ok);box-shadow:0 0 0 3px rgba(26,127,75,.16)}
+      .lp-dot.warn::before{background:var(--lp-warn);box-shadow:0 0 0 3px rgba(168,106,0,.16)}
+      .lp-dot.bad::before{background:var(--lp-bad);box-shadow:0 0 0 3px rgba(196,59,59,.16)}
+      .lp-alerts{flex:none;display:flex;flex-direction:column;gap:6px;padding:8px 22px 0}
+      .lp-alerts:empty{display:none}
+      .lp-alert{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:8px 11px;border-radius:9px;border:1px solid var(--lp-line-strong);background:var(--lp-bg2);font-size:12px;color:var(--lp-fg2)}
+      .lp-alert.danger{border-color:rgba(196,59,59,.35);background:rgba(196,59,59,.08);color:var(--lp-bad)}
+      .lp-alert.warn{border-color:rgba(168,106,0,.35);background:rgba(168,106,0,.08);color:var(--lp-warn)}
+      .lp-tabs{flex:none;display:flex;gap:2px;padding:0 14px;margin-top:8px;border-bottom:1px solid var(--lp-line);background:var(--lp-bg1)}
+      .lp-tab{flex:none;appearance:none;background:none;border:0;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;margin:0;padding:9px 12px 7px;font:inherit;font-size:12.5px;font-weight:500;color:var(--lp-fg2);cursor:pointer}
+      .lp-tab:hover{background:rgba(127,127,127,.08);color:var(--lp-fg)}
+      .lp-tab.on{color:var(--lp-brand);border-bottom-color:var(--lp-brand);font-weight:650}
+      .lp-tab:focus-visible{outline:2px solid var(--lp-brand);outline-offset:-2px}
+      .lp-body{flex:1;min-height:0;overflow:auto;padding:14px 20px 26px;scrollbar-gutter:stable}
+      .lp-stack{display:flex;flex-direction:column;gap:13px;width:100%;max-width:1060px;margin:0 auto}
+      .lp-card{padding:13px 15px 15px;border:1px solid var(--lp-line);border-radius:12px;background:var(--lp-bg1);box-shadow:0 1px 2px rgba(16,24,40,.04);min-width:0}
+      .lp-card-title{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;font-weight:660;margin-bottom:8px}
+      .lp-card-body{display:flex;flex-direction:column;gap:8px;min-width:0}
+      .lp-row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:10px;font-size:12.5px}
+      .lp-row>span:first-child{color:var(--lp-fg3)}
+      .lp-row>span:last-child{word-break:break-all}
+      .lp-note{font-size:12px;color:var(--lp-fg2)}
+      .lp-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px}
+      .lp-empty{padding:12px 0;font-size:12px;color:var(--lp-fg3)}
+      .lp-pending{display:flex;flex-wrap:wrap;gap:6px}
+      .lp-chip{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;border:1px solid rgba(168,106,0,.35);background:rgba(168,106,0,.08);color:var(--lp-warn);font-size:11px}
+      .lp-questions{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--lp-fg2)}
+      .lp-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:2px}
+      .lp-btn{appearance:none;border:1px solid var(--lp-line-strong);border-radius:8px;background:var(--lp-bg);color:var(--lp-fg);font:inherit;font-size:12.5px;font-weight:550;padding:6px 12px;cursor:pointer}
+      .lp-btn:hover{background:var(--lp-bg2)}
+      .lp-btn:focus-visible{outline:2px solid var(--lp-brand);outline-offset:1px}
+      .lp-btn.primary{border-color:var(--lp-brand);background:var(--lp-brand);color:#fff}
+      .lp-btn.primary:hover{filter:brightness(1.06)}
+      .lp-btn:disabled{opacity:.55;cursor:default}
+      .lp-btn.quiet{border-color:transparent;background:transparent;color:var(--lp-fg2);padding:2px 6px}
+      .lp-files{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px;min-height:420px}
+      .lp-file-list{display:flex;flex-direction:column;gap:6px;min-width:0}
+      .lp-file{appearance:none;width:100%;text-align:left;border:1px solid var(--lp-line);border-radius:9px;background:var(--lp-bg);color:var(--lp-fg);font:inherit;padding:8px 10px;cursor:pointer}
+      .lp-file:hover{background:var(--lp-bg2)}
+      .lp-file.on{border-color:var(--lp-brand);background:color-mix(in srgb,var(--lp-brand) 7%,transparent)}
+      .lp-file:focus-visible{outline:2px solid var(--lp-brand);outline-offset:1px}
+      .lp-file-name{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12.5px;font-weight:600}
+      .lp-file-meta{margin-top:2px;font-size:11px;color:var(--lp-fg3)}
+      .lp-badge{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;font-size:10px;font-weight:600;background:rgba(168,106,0,.1);color:var(--lp-warn);white-space:nowrap}
+      .lp-editor{display:flex;flex-direction:column;gap:9px;min-width:0}
+      .lp-editor-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+      .lp-editor-title{font-size:13.5px;font-weight:660}
+      .lp-editor-meta{font-size:11px;color:var(--lp-fg3);white-space:nowrap}
+      .lp-dirty{color:var(--lp-warn);font-weight:600}
+      .lp-textarea{width:100%;min-height:330px;resize:vertical;border:1px solid var(--lp-line-strong);border-radius:10px;background:var(--lp-bg);color:var(--lp-fg);font:12.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;padding:12px 13px;outline:none}
+      .lp-textarea:focus{border-color:var(--lp-brand);box-shadow:0 0 0 3px color-mix(in srgb,var(--lp-brand) 14%,transparent)}
+      .lp-textarea[readonly]{opacity:.7}
+      .lp-inline-error{font-size:12px;color:var(--lp-bad);display:flex;align-items:center;justify-content:space-between;gap:10px}
+      .lp-toast{position:sticky;bottom:0;margin-top:10px;align-self:center;padding:7px 14px;border-radius:999px;background:var(--lp-fg);color:var(--lp-bg);font-size:12px;box-shadow:0 6px 20px rgba(16,24,40,.18)}
+      .lp-history{display:flex;flex-direction:column;gap:6px}
+      .lp-history-row{display:grid;grid-template-columns:58px minmax(0,1fr) auto auto;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid var(--lp-line);border-radius:9px;background:var(--lp-bg);color:var(--lp-fg);font:inherit;padding:7px 10px;cursor:pointer}
+      .lp-history-row:hover{background:var(--lp-bg2)}
+      .lp-history-row.on{border-color:var(--lp-brand);background:color-mix(in srgb,var(--lp-brand) 7%,transparent)}
+      .lp-history-row:focus-visible{outline:2px solid var(--lp-brand);outline-offset:1px}
+      .lp-history-id{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;font-weight:650}
+      .lp-history-source{font-size:12.5px;color:var(--lp-fg2);min-width:0}
+      .lp-history-time{font-size:11px;color:var(--lp-fg3);white-space:nowrap}
+      .lp-diff-direction{margin:2px 0 10px;font-size:12.5px;color:var(--lp-fg2)}
+      .lp-diff{display:flex;flex-direction:column;gap:9px}
+      .lp-diff-file{border:1px solid var(--lp-line);border-radius:9px;background:var(--lp-bg);overflow:hidden}
+      .lp-diff-file-head{display:flex;align-items:center;gap:10px;padding:7px 10px;border-bottom:1px solid var(--lp-line);background:var(--lp-bg1)}
+      .lp-diff-file-name{font-size:12.5px;font-weight:600;flex:1;min-width:0;word-break:break-all}
+      .lp-diff-stat{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;color:var(--lp-fg2);white-space:nowrap}
+      .lp-diff-none{font-size:11.5px;color:var(--lp-fg3);white-space:nowrap}
+      .lp-diff-hunks{display:flex;flex-direction:column}
+      .lp-hunk{border-top:1px dashed var(--lp-line)}
+      .lp-hunk:first-child{border-top:0}
+      .lp-hunk-head{padding:4px 10px;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--lp-fg3);background:var(--lp-bg1)}
+      .lp-diff-line{display:flex;gap:8px;padding:1px 10px;font:11.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+      .lp-diff-line.same{color:var(--lp-fg2)}
+      .lp-diff-line.add{background:rgba(26,127,75,.1);color:var(--lp-ok)}
+      .lp-diff-line.remove{background:rgba(196,59,59,.1);color:var(--lp-bad)}
+      .lp-diff-marker{flex:none;width:8px;text-align:center;opacity:.75}
+      /* 人格进化提案：一行一条候选，标题是它改的文件，正文是一句理由 */
+      .lp-agenda{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+      .lp-cand-row{grid-template-columns:170px minmax(0,1fr) auto auto;font-size:12.5px}
+      .lp-cand-file{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;color:var(--lp-fg2);word-break:break-all}
+      .lp-cand-summary{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .lp-chips{display:inline-flex;align-items:center;gap:6px}
+      .lp-chip.ok{border-color:rgba(26,127,75,.35);background:rgba(26,127,75,.08);color:var(--lp-ok)}
+      .lp-chip.bad{border-color:rgba(196,59,59,.35);background:rgba(196,59,59,.08);color:var(--lp-bad)}
+      .lp-quote{margin:2px 0 8px;padding:9px 11px;border-left:3px solid var(--lp-brand);border-radius:0 8px 8px 0;background:var(--lp-bg1);font-size:12.5px;color:var(--lp-fg);white-space:pre-wrap;word-break:break-word}
+      .lp-quote-label{display:block;margin-bottom:3px;font-size:11px;color:var(--lp-fg3)}
+      .lp-pane{margin:0 0 8px;padding:9px 11px;border:1px solid var(--lp-line);border-radius:8px;background:var(--lp-bg2);font:11.5px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;max-height:280px;overflow:auto}
+      .lp-evidence{margin:4px 0 10px;padding-left:18px;display:flex;flex-direction:column;gap:2px;font-size:11.5px;color:var(--lp-fg3)}
+      .lp-btn.danger{border-color:rgba(196,59,59,.42);background:rgba(196,59,59,.07);color:var(--lp-bad)}
+      .lp-btn.danger:hover{background:rgba(196,59,59,.14)}
+      .lp-detail-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+      @media (max-width:760px){.lp-files{grid-template-columns:1fr}.lp-file-list{flex-direction:row;overflow-x:auto;padding-bottom:4px}.lp-file{min-width:180px}.lp-dots{max-width:100%}.lp-head{flex-direction:column;gap:8px}.lp-history-row{grid-template-columns:58px minmax(0,1fr) auto}.lp-history-time{display:none}}
+    </style>
+</head><body><main class="laputa-panel">
+<div class="lp-head"><div><p class="lp-kicker">LAPUTA · 人格</p><h1>人格</h1><p class="lp-sub">身份与关系</p></div></div>
+<div class="lp-body"><div class="lp-stack"><section class="lp-card"><div class="lp-card-title">人格进化提案<button class="lp-btn">刷新</button></div><p class="lp-note">一条提案只改一份人格文件。批准即发布为新的 revision；若草稿里有人工编辑，会保留你的修改并提示。已有会话继续使用原版本。</p><div class="lp-agenda"><button type="button" class="lp-history-row lp-cand-row on"><span class="lp-cand-file">RELATIONSHIP.MD</span><span class="lp-cand-summary">他把「正确的做法」亲口讲出来并要求照做，说明他对同一问题的重复是在给做法本身，不是在表达不满。</span><span class="lp-note">12/04 10:05</span><span class="lp-chip">待审阅</span></button></div></section><section class="lp-card"><div class="lp-card-title lp-detail-head"><span>RELATIONSHIP.MD</span><span class="lp-chips"><span class="lp-note">基于 r1 · 12/04 10:05</span><span class="lp-chip">待审阅</span></span></div><blockquote class="lp-quote"><span class="lp-quote-label">他说的原话</span>别用那种腔调，我不需要你替我道歉</blockquote><p class="lp-note">他把「正确的做法」亲口讲出来并要求照做，说明他对同一问题的重复是在给做法本身，不是在表达不满。</p><details><summary>证据 62 条（做梦时读到的原话）</summary><ul class="lp-evidence"><li class="lp-mono">event:0e7949…c56f</li><li class="lp-mono">event:0fe58d…f8d6</li><li class="lp-mono">event:138a60…0e4b</li><li class="lp-mono">event:1664e7…6799</li><li class="lp-mono">event:184a43…5cc0</li><li class="lp-mono">event:19d098…d3b6</li><li class="lp-mono">event:1a7185…8ddf</li><li class="lp-mono">event:2998f9…15e1</li><li class="lp-mono">event:2bbf79…3043</li><li class="lp-mono">event:320439…bc74</li><li class="lp-mono">event:320d66…798d</li><li class="lp-mono">event:341254…68ab</li><li class="lp-mono">event:3510e2…11c1</li><li class="lp-mono">event:3a964f…43ad</li><li class="lp-mono">event:3d0b19…7c23</li><li class="lp-mono">event:3f5a77…452b</li><li class="lp-mono">event:404f38…5d90</li><li class="lp-mono">event:4c8ab3…1b76</li><li class="lp-mono">event:4cf9da…6908</li><li class="lp-mono">event:5950f8…4672</li><li class="lp-mono">event:67117d…e92b</li><li class="lp-mono">event:6d4a77…cf3b</li><li class="lp-mono">event:7193a4…09ec</li><li class="lp-mono">event:74d219…f098</li><li class="lp-mono">event:757eb6…58ec</li><li class="lp-mono">event:84de94…1cf8</li><li class="lp-mono">event:862986…6261</li><li class="lp-mono">event:86f8c1…8baa</li><li class="lp-mono">event:8e962a…4ddd</li><li class="lp-mono">event:91366b…ab98</li><li class="lp-mono">event:96225c…dc08</li><li class="lp-mono">event:98fddf…32f4</li><li class="lp-mono">event:990648…c805</li><li class="lp-mono">event:9c99ce…8003</li><li class="lp-mono">event:9ceb4e…d36a</li><li class="lp-mono">event:9fe3fb…2ee9</li><li class="lp-mono">event:a3fb97…e6b5</li><li class="lp-mono">event:a6846f…ae87</li><li class="lp-mono">event:a78c00…c94b</li><li class="lp-mono">event:af3f55…d0ff</li><li class="lp-mono">event:b0b285…b144</li><li class="lp-mono">event:b5a00f…955b</li><li class="lp-mono">event:bc18a6…e74c</li><li class="lp-mono">event:bd8f76…561d</li><li class="lp-mono">event:bde2f0…bffe</li><li class="lp-mono">event:c0129e…5c0e</li><li class="lp-mono">event:c310cc…d9e1</li><li class="lp-mono">event:c7a235…5848</li><li class="lp-mono">event:c9d2ef…cedd</li><li class="lp-mono">event:cd48e1…db9d</li><li class="lp-mono">event:d544ef…7805</li><li class="lp-mono">event:d5bc49…87dc</li><li class="lp-mono">event:d9e44f…f48e</li><li class="lp-mono">event:dc2f65…60a5</li><li class="lp-mono">event:dda441…57fa</li><li class="lp-mono">event:e57ccd…8f60</li><li class="lp-mono">event:e64667…19ed</li><li class="lp-mono">event:e958fe…b79d</li><li class="lp-mono">event:ea6500…41ba</li><li class="lp-mono">event:f25dbd…b749</li><li>…另有 2 条</li></ul></details><div class="lp-diff"><div class="lp-diff-file"><div class="lp-diff-file-head"><span class="lp-diff-file-name">RELATIONSHIP.MD</span><span class="lp-diff-stat">+3 -1</span></div><div class="lp-diff-hunks"><div class="lp-hunk"><div class="lp-hunk-head">@@ -2,8 +2,10 @@</div><div class="lp-diff-line same"><span class="lp-diff-marker"> </span></div><div class="lp-diff-line same"><span class="lp-diff-marker"> </span>跟我说话的时候，他会直接给要求，也会只丢一句含糊的话。前者我照做并说清结果；后者我先问缺的那一句，但不问已经写在上下文里的。</div><div class="lp-diff-line same"><span class="lp-diff-marker"> </span></div><div class="lp-diff-line add"><span class="lp-diff-marker">+</span>他给出的要求有时是重复的：同一处问题没改到位，他会把正确的做法再说一遍，并且说清「正确」长什么样。这种时候我照他说的做法重做，不把他重复当成催促，也不把上一版当成差一点就对。</div><div class="lp-diff-line add"><span class="lp-diff-marker">+</span></div><div class="lp-diff-line same"><span class="lp-diff-marker"> </span>他不需要照顾我的情绪，也不需要为占用我的时间道歉。我也不把自己当成零成本的工具：该说「这一步要花时间」「这个我做不到」的时候会说。</div><div class="lp-diff-line same"><span class="lp-diff-marker"> </span></div><div class="lp-diff-line remove"><span class="lp-diff-marker">-</span>我们之间是长期合作：他改我的设定、回滚我的版本、关掉我，都算正常工作，不算背叛。</div><div class="lp-diff-line add"><span class="lp-diff-marker">+</span>我们之间是长期合作：他改我的设定、回滚我的版本、关掉我，都算正常工作，不算背叛。他让我把线拆回去、换一个方案试，也是同一类事：方向由他定，换方向不是对我前面工作的判决。</div><div class="lp-diff-line same"><span class="lp-diff-marker"> </span></div><div class="lp-diff-line same"><span class="lp-diff-marker"> </span>他状态不好的时候，我不追问，也不表演关心。我把话说短，把事情做完，留一个可以随时接着说的位置。</div></div></div></div></div><details><summary>完整原文与候选内容</summary><div><h4>RELATIONSHIP.MD</h4><h5>原文</h5><pre class="lp-pane">他搭了这个环境，我住在这里。这个顺序我不含糊：他有决定权，我有执行权。
+
+跟我说话的时候，他会直接给要求，也会只丢一句含糊的话。前者我照做并说清结果；后者我先问缺的那一句，但不问已经写在上下文里的。
+
+他不需要照顾我的情绪，也不需要为占用我的时间道歉。我也不把自己当成零成本的工具：该说「这一步要花时间」「这个我做不到」的时候会说。
+
+我们之间是长期合作：他改我的设定、回滚我的版本、关掉我，都算正常工作，不算背叛。
+
+他状态不好的时候，我不追问，也不表演关心。我把话说短，把事情做完，留一个可以随时接着说的位置。
+</pre><h5>候选内容</h5><pre class="lp-pane">他搭了这个环境，我住在这里。这个顺序我不含糊：他有决定权，我有执行权。
+
+跟我说话的时候，他会直接给要求，也会只丢一句含糊的话。前者我照做并说清结果；后者我先问缺的那一句，但不问已经写在上下文里的。
+
+他给出的要求有时是重复的：同一处问题没改到位，他会把正确的做法再说一遍，并且说清「正确」长什么样。这种时候我照他说的做法重做，不把他重复当成催促，也不把上一版当成差一点就对。
+
+他不需要照顾我的情绪，也不需要为占用我的时间道歉。我也不把自己当成零成本的工具：该说「这一步要花时间」「这个我做不到」的时候会说。
+
+我们之间是长期合作：他改我的设定、回滚我的版本、关掉我，都算正常工作，不算背叛。他让我把线拆回去、换一个方案试，也是同一类事：方向由他定，换方向不是对我前面工作的判决。
+
+他状态不好的时候，我不追问，也不表演关心。我把话说短，把事情做完，留一个可以随时接着说的位置。</pre></div></details><div class="lp-actions"><label><input type="checkbox">我已审阅来源和差异，确认此决定</label><button class="lp-btn primary" disabled>批准并发布</button><button class="lp-btn danger" disabled>拒绝提案</button></div></section></div></div>
+</main></body></html>

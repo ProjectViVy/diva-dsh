@@ -53,7 +53,7 @@ $DSH_HOME/assistant/
 
 | 服务 | 方法 | 备注 |
 | --- | --- | --- |
-| `assistantScheduler` | `list(query)`、`upsert(input)`、`pause(cmd)`、`resume(cmd)`、`cancel(cmd)`、`subscribeDue(handler)`、`resolveDue(event)`、`get(id)` | 见 §4 |
+| `assistantScheduler` | `list(query)`、`upsert(input)`、`pause(cmd)`、`resume(cmd)`、`cancel(cmd)`、`remove(cmd)`、`runNow(cmd)`、`subscribeDue(handler)`、`resolveDue(event)`、`get(id)` | 见 §4 |
 | `assistantWork` | `list(query)`、`get(id)`、`upsert(input)`、`pause(cmd)`、`resume(cmd)`、`complete(cmd)`、`advance(cmd)` | 见 §5 |
 | `assistantWhisper` | `list(query)`、`get(id)`、`propose(input)`、`accept(cmd)`、`ignore(cmd)` | 见 §6 |
 | `assistantTrace` | `trace(ref)` | 见 §7，只读 |
@@ -115,6 +115,8 @@ type ScheduleRecord = {
 - `pause`：`status='paused'`、清 `nextRunAt`、删底层 DSH 任务（若存在）、保留记录与映射（`adapter.scheduleId` 置空但留痕）。
 - `resume`：必须给 `at` 或可重算的 `nextRunAt`；重建底层任务、`version+1`、`status='active'`。
 - `cancel`：`status='cancelled'`，删底层任务，保留记录供追溯。
+- `remove(cmd)`：先卸底层任务，再把记录从库里摘掉（**不留档**，owner 2026-11-27 追加）；已经不在是幂等成功 `{ok:true, deleted:false}`；底层卸不掉就不删记录。
+- `runNow(cmd)`（owner 2026-12-09 追加）：把**当前** `nextRunAt` 那一个槽位立刻派工一次。只做校验并返回 `{item, event}`，**不写盘**；结算仍由派工器调 `resolveDue`（所以「手动跑」与「到点跑」是一条路）。条件：`status='active'`、`kind≠reminder`、`nextRunAt` 存在、`expectedVersion` 对得上，否则回冻结错误码。一次性安排结算为 `completed`；周期安排的下一次按规则从此刻重算（原本未到的那次仍在原地，会照常再跑）。
 - `subscribeDue(handler)`：返回 `unsubscribe`。**错过槽位**：超过 `missedWindowHours`（默认 24）的错过槽位只标 `missed` 不进事件；窗口内最多补发**最近一个**，不连发。
 - 换实现：`adapter.kind='memory'` 的假适配器必须与 DSH 适配器跑同一组契约测试（`tests/assistant-contract.test.mjs`），证明调用方只依赖本契约。
 
@@ -185,7 +187,7 @@ type WhisperRecord = {
 
 ```
 /dsh-assistant/api/state           GET    一次读全量投影（schedules/goals/whispers/来源状态）
-/dsh-assistant/api/schedules       GET / POST(upsert|pause|resume|cancel)
+/dsh-assistant/api/schedules       GET / POST(upsert|pause|resume|cancel|remove|runNow)
 /dsh-assistant/api/goals           GET / POST(upsert|pause|resume|complete|advance)
 /dsh-assistant/api/whispers        GET / POST(accept|ignore|propose)
 /dsh-assistant/api/trace?type&id   GET
@@ -194,17 +196,18 @@ type WhisperRecord = {
 与 `dsh-daily` 同款护栏：只认本机 host、非 GET 要求同源、过 `connection.requestRejection`；POST 体上限 64 KB。
 
 **POST 信封（冻结）**：`/schedules` 与 `/goals` 用 `{action, id?, expectedVersion?, at?, input?}`：
-`{"action":"upsert","input":{…}}` / `{"action":"pause"|"resume"|"cancel","id":"sch_…","expectedVersion":3,"at?":"ISO"}`；
+`{"action":"upsert","input":{…}}` / `{"action":"pause"|"resume"|"cancel"|"remove"|"runNow","id":"sch_…","expectedVersion":3,"at?":"ISO"}`；
 目标额外允许顶层 `{satisfied?: string[], note?: string}`（`complete` 必带 `satisfied` 覆盖全部成功条件，`advance` 带 `note`）。
 `/whispers` 用 `{"action":"accept"|"ignore"|"propose","id":"whisper_…","idempotencyKey":"…","scope?":"once"|"always"}`。
 响应就是服务结果本身（`{ok,…}`）加对应 HTTP 状态码（400/404/409/502/503 由 `code` 决定）。
+**`runNow` 的响应（owner 2026-12-09 追加）**：路由把事件交给派工器、等队列排空后重读记录再回包——`200 {ok:true, item}` 里的 `item` 是**结算之后**的投影（带 `lastRun`/`delivery`），不是「已提交」的猜测；版本没变（被别的改动抢先）回 `409 version_conflict`。
 
 **GET 响应形状（冻结）**：`/state` → `{ok:true, adapter:'dsh'|'memory'|'none', schedules:[ScheduleRecord], goals:[GoalRecord], whispers:[WhisperRecord], problems?:[]}`；
 `/schedules` → `{ok:true, items:[ScheduleRecord]}`；`/goals` → `{ok:true, goals:[GoalRecord]}`；`/whispers` → `{ok:true, whispers:[WhisperRecord]}`；
 `/trace` → 服务结果（§7 五键必在）再叠 `subject?`、`delivery?`（schedule 入口）、`chain{source?,decision?,ticket?,retries[],receipts[],artifacts[]}`、`recover[]`（既有面板操作的路径描述）、`upstream`（面板可达性自检）；不带 `type/id` = 自检。
 **契约不符（缺数组/缺 §7 五键/非对象）在页面层按失败算，不按空算**。
 
-页面归属（`client.js` 内的页签/容器由集成人接）：**工作**（固定目标列表 + 自由详情）、**任务**（固定时间/状态/操作）、**悄悄话**（固定消息流与操作）、**追溯**（从任意一条打开）。
+页面归属（`client.js` 内的页签/容器由集成人接）：**工作**（每个目标一块看板 + 目标详情；看板数据在 `$DSH_HOME/daily/boards/<goalId>.json`，不进 `GoalRecord`，由 dsh-daily 自己的 `/boards` 路由读写，主会话另可经 `daily_board` 工具按动作改同一份数据）、**任务**（固定时间/状态/操作）、**悄悄话**（固定消息流与操作；**2026-12-10 起挂在「个人助手」面板**——工作/任务在「日常」右栏，悄悄话在 `VIVY工具 › 个人助手` 的总览与「了解用户」之间，日常的悄悄话页签只留一句指路）、**追溯**（从任意一条打开；悄悄话的追溯在「个人助手」面板里）。
 按钮的可用性读 §9 状态映射；页面**不缓存结果当真相**，每次打开重读。
 
 ## 9. 状态词表与动作映射（E1 用真实样本填满，词表先冻结）
@@ -217,13 +220,14 @@ type WhisperRecord = {
 2. **安排态**（`ScheduleRecord.status` 的投影，用在任务页/工作页的安排行上）：
    `scheduled`（active 且有 nextRunAt）、`paused`、`cancelled`、`succeeded`（一次性已执行完 → 记录的 completed）、`missed`（错过窗口已标记）。
 
-动作矩阵（冻结，页面按它渲染，**不支持的按钮不渲染**）：
+动作矩阵（冻结；`remove`（2026-11-27）与 `run`（2026-12-09）是 owner 追加的页入口，其余保持冻结）：
 
 | 安排态 | 允许动作 |
 | --- | --- |
-| scheduled | pause、cancel、reschedule（仅 `rule.type==='at'`） |
-| paused | resume、cancel |
-| cancelled / succeeded / missed | 无（只读；追溯另开） |
+| scheduled | run（仅 `kind∈{routine,autonomous}`；`reminder` 走原生投递，不给）、pause、cancel、reschedule（仅 `rule.type==='at'`）、remove |
+| paused | resume、cancel、remove |
+| missed | run（仅 `kind∈{routine,autonomous}`）、remove |
+| cancelled / succeeded / unknown | remove |
 
 **安排态派生规则（冻结，调度层自己投影，不许让页面猜）**：存储态只有 `active|paused|cancelled|completed`；
 `active` 且 `nextRunAt>now` → `scheduled`；`active` 且 `nextRunAt<=now`（仍在 missed 窗口内）→ `scheduled` + `overdue:true`（页面显示「已到期，等待投递」，**不要用 `running`**）；`paused`→`paused`；`cancelled`→`cancelled`；`completed`→`succeeded`。
@@ -233,7 +237,8 @@ type WhisperRecord = {
 **悄悄话动作矩阵（冻结）**：`new` → accept / ignore(once) / ignore(always)；`blocked` → ignore(once) / ignore(always)（依赖没满足，接受不产生动作，所以不给接受）；`accepted` / `ignored` → 无（只读，追溯另开）。
 `/api/whispers` 的 GET 由宿主按 `createdAt` 倒序返回（最新在前），页面不重排。
 
-允许动作词表：`open_source`、`inspect`、`retry`、`reschedule`、`pause`、`resume`、`cancel`、`accept`、`ignore`。
+允许动作词表：`open_source`、`inspect`、`retry`、`run`、`reschedule`、`pause`、`resume`、`cancel`、`remove`、`accept`、`ignore`。
+`run` 只对走派工链的安排有意义（`reminder` 只由 DSH 原生投递，页面不摆这个键）；不支持的动作不渲染，不摆点了没用的按钮。
 
 ## 10. 验收挂钩（E7）
 

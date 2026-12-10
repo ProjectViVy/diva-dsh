@@ -1,0 +1,24 @@
+[
+  {
+    "file": "page.png",
+    "state": null,
+    "size": "1440x900",
+    "zoom": 1,
+    "animationWaitMs": 51,
+    "issues": [
+      "控制台错误：[deepseek-account] account read failed Object",
+      "控制台错误：[deepseek-account] account read failed Object"
+    ],
+    "lint": [
+      {
+        "rule": "smallText",
+        "label": "文字小于 11px",
+        "count": 2,
+        "examples": [
+          "span._3dS5Fa_time._3dS5Fa_timestamp「6分钟」（10px）",
+          "kbd.kbd-hint「⌘K」（10.5px）"
+        ]
+      }
+    ]
+  }
+]
