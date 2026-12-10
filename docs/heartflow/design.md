@@ -6,7 +6,7 @@
 >
 > **v0.2 相对 v0.1 的改动**（据 [`复审-综合架构设计.md`](复审-综合架构设计.md) 复核）：
 > C1 收缩 `purpose.mjs` 职责（不搬评分选择）、C5 补双写契约、C7 改闸门措辞、C9 删示例里多余的 `result`、
-> C11 补参数口径、新增 §8「原版行为环：吸收什么、不吸收什么」。逐条对照见 `README.md`「关于复审文档」。
+> C11 补参数口径、新增「原版行为环：吸收什么、不吸收什么」（现 §9）。逐条对照见 `README.md`「关于复审文档」。
 
 ## 1. 产品契约
 
@@ -52,7 +52,9 @@
    **已知窗口**：用户开始并结束一个回合后 status 会回到 `idle`，旧选择仍可能投递。`Agent` 只暴露 `status` 两态，**没有 `activityVersion` / `turnSeq`**，要消除这个窗口只能改上游或写 patch（撞红线 1）。所以这是我们**主动接受**的语义，不是遗漏；验收按「排队」而非「失效」判。
 4. **安静时段必须继承**。`quietStart 23:30 / quietEnd 08:30` 是实战参数，不重新发明。
 5. **退避**：连续 N 拍 `idle` → 60s → 2m → 5m → 15m；任何动作重置。参数口径见 §2.1。
-6. **默认关闭 + `timer.unref()`**。仓里已有 7 处常驻 `setInterval`，不加第 8 个不 unref 的。
+6. **默认关闭 + `timer.unref()`**。实测仓里已有 **11 处**常驻 `setInterval`（`dsh-assistant` 30s 日程轮询、
+   Superagent 2s 推队列、`dsh-evolution` 15m 做梦、`dsh-actmem-recap` 空闲扫描、`memory` 维护等）。
+   心流是第 12 个，必须 `.unref()`；但更重要的一条是 D15：**它必须是唯一决定「现在该不该说话」的时钟**。
 
 ### 2.1 参数口径（v0 取值，可在实验里调）
 
@@ -68,8 +70,10 @@
 | 今日计数 | **决策次数**，不含跳过 | 计「问了她几次」，因为花钱的是决策。日上限 v0 = **96**（约等于每 15 分钟一次跑满一天） |
 | 最小间隔 | = 当前退避档位 | 不另设一个数，避免两套节流打架 |
 | 安静时段 | 23:30–08:30 | 继承 `purpose-engine` 的实战值；时区按宿主本地时区，跨时区行为待验 |
+| 决策的 `maxTokens` | **下限 512，建议 1024** | 实测：256 档 15 次里 1 次**根本吐不出正文**（思考块吃光预算），512 档 0/15；实际正文只要 ~108 token。见 [`measurement.md`](measurement.md) §3 |
+| 决策延迟 | p95 **3.1s**（实测） | 远小于 60s，**不约束间隔**；`max(60s, 3.1s + 余量)` = 60s，所以下面的间隔值不用改 |
 
-**未验证**：以上全部是设计取值，没有一条经过真实运行。第一轮实验的目的之一就是看这些数字是否需要改。
+**未验证**：除最后两行（实测）外，以上全部是设计取值，没有一条经过真实运行。第一轮实验的目的之一就是看这些数字是否需要改。
 
 
 ## 3. 世界池
@@ -203,7 +207,30 @@ choices   候选表：idle / 本地动作 / free_turn
 
 第二行必须有——否则模型会把自主唤醒当成用户说的话。
 
-## 5. 会话归属
+## 5. 世界池是唯一的入口（D15）
+
+别人的时钟不能绕开心跳。日程到期、外部事件、任何「到点了要提醒」——**一律写进世界池**，等下一拍她
+自己看到。理由不是省事，是定义：心流是心脏，心跳就是它活着这件事（D14）。若允许别的定时器直接开回合，
+那就不是一个有节律的人，而是一堆各自计时的任务。
+
+这条也顺手解掉了一个真实的排障问题：`dsh-assistant` 现在每 30s 轮询日程（`scheduler.js:339`，
+`DEFAULT_POLL_MS = 30_000`）、Superagent 每 2s 推一次队列（`passes.ts:32`）。再加一个心流时钟，
+全仓就有三个互不同步的节拍，出事时说不清是哪条路径发的话。现在：**节拍源只有心流一个**。
+
+| 来源 | 怎么进来 | 最坏延迟 |
+| --- | --- | --- |
+| QQ / B站 消息 | surfchannel 已写 `rooms/*.jsonl`，切片进世界池 | 一拍（≤ 15m） |
+| 日程到期 | 由 `dsh-assistant` 改线为写世界池（D16） | 一拍（≤ 15m） |
+| 摄像头 / MC | 直接写 `world/` | 一拍 |
+| 她自己的动作回执 | `act.mjs` 双写（§3.3） | 下一拍 |
+
+**已知代价**：紧急日程最多晚 15 分钟。这是**主动接受**的取舍——若将来确认需要，正确做法是给心跳一个
+「被敲门提前醒来」的模式（`wake` 一次，不新增节拍源），而不是让日程自己开回合。v0 不做。
+
+**注意这一节与后面的 Superagent 无关**：心流因此也**不走 Ticket**（D17）——Ticket 是
+`worker-<id>` 一次性执行容器（`superagent/src/executor/dsh.ts:24`），而她是常驻的一个人。
+
+## 6. 会话归属
 
 | 用途 | 会话 | 为什么 |
 | --- | --- | --- |
@@ -215,14 +242,14 @@ choices   候选表：idle / 本地动作 / free_turn
 主会话解析复用 `dsh-assistant` 的 `mainSessionId(agents)`（`orchestrator-` 前缀且无 `parentSession`）。
 **找不到就跳过本拍并记 health 警告，绝不自己造会话。**
 
-## 6. 模型
+## 7. 模型
 
 - **默认**：世界网关 `decision` 插槽（`capability-hub` 的 `decision` 能力，默认 `decision-model-preview`）。
 - **降级**：`ctx.get('agentDefaultModel').currentSelection()`，即当前使用模型。
 - **未接**：`capability-hub` 目前只有 `asr` / `tts` 两个 adapter，**没有 `decision` 的实现与 `/decision` 路由**。
-  所以在网关就绪前，实际走降级路径。这不是设计缺陷，是现状，见 §10。
+  所以在网关就绪前，实际走降级路径。这不是设计缺陷，是现状，见 §11。
 
-## 7. 模块形状
+## 8. 模块形状
 
 ```
 plugins/dsh-heartflow/
@@ -232,16 +259,24 @@ plugins/dsh-heartflow/
   src/world/pool.mjs    读池 / 追加 / TTL / 渲染（纯函数，fs 可注入）
   src/flow/gate.mjs     免费闸门（安静时段 / 日上限 / 退避 / busy）
   src/flow/purpose.mjs  ← kernel/purpose/ 的**数据结构**，不搬选择逻辑（见下）
-  src/flow/decide.mjs   题面组装 + parseDecisionReply（纯函数）
+  src/flow/prompt.mjs   题面措辞与预算（纯函数，不含人格）
+  src/flow/decide.mjs   parseDecisionReply（纯函数）
+  src/flow/measure.mjs  合法率分类与阈值（纯函数，测量用）
   src/flow/act.mjs      分发 + 双写回执（§3.3）+ state.json
+  src/flow/state.mjs    一拍的状态：今日计数 / 连续 idle / 失败分账
   src/absorbed/turn-guard.mjs   ← attention/turn-guard.js（64 行，纯节流）
   src/absorbed/conversation.mjs ← kernel/conversation/（293 行，剥掉 session-prompts 依赖）
   PROVENANCE.md          e0c591e + 每文件 sha256 + 已核实的许可差异
 ```
 
-**状态**：`entry.mjs` / `ledger.mjs` / `pool.mjs` / `decide.mjs`（解析半边）已落地并通过单测
-（69 个用例）；其余仍是设计。已落地的四个模块**没有 `index.js` 与 `cordis.patch.yml`**，
-所以不会被 `npm run setup` 注册进 profile——接线批次才补齐。
+**状态**：除 `purpose.mjs`、`act.mjs`、`absorbed/*` 外已全部落地，**157 个用例**。
+`index.js`（装配：时钟 + 闸门 + 决策 + 分发）与 `cordis.patch.yml` 已在，且已登记进
+`componentPackages()`——但要跑 `npm run setup` 才会进 profile，**且默认 `enabled: false`，
+装上不等于会跳**（D13）。
+
+`src/flow/purpose.mjs` 仍是设计：它要的是「驱动向量 / 目标假设 / 观察账本 / 闭环反馈」四个数据结构，
+而当前没有一个消费者需要它们（§8.1）。**没有消费者就不提前搬**——这条判例在阶段 A 的
+`senses/schema.js` 上已经用过一次。
 
 `src/world/contract.mjs ← senses/schema.js`（47 行）**推迟**：那 47 行里约 40 行是媒体与帧
 请求校验（`senseInput` / `validJob` / `matchesSenseSelection`），只有 `senseKey` 一类形状
@@ -253,7 +288,7 @@ plugins/dsh-heartflow/
 v0.2 之前写的「约 800 行」是估计值，以 725 为准。全部零渠道名。判例：`kernel/conversation/index.js`
 第 11 行原话「铁律：本文件不认识任何渠道名；channel 只是不透明字符串」——这条要继承。
 
-### 7.1 `purpose.mjs` 只吸收数据结构，不吸收选择逻辑
+### 8.1 `purpose.mjs` 只吸收数据结构，不吸收选择逻辑
 
 原版 `kernel/purpose/index.js` 里有这一句：
 
@@ -278,7 +313,7 @@ return { g, score }
 
 一句话：**保留「她此刻处在什么状态」，删掉「所以她应该做什么」。** 前者喂给模型当材料，后者必须由模型自己走完。
 
-### 7.2 需要核实才能吸收的三处
+### 8.2 需要核实才能吸收的三处
 
 | 模块 | 已核实 | 待核实 |
 | --- | --- | --- |
@@ -286,66 +321,69 @@ return { g, score }
 | `closure/index.js` | 有 `CLOSING_RE = /(晚安|拜拜|bye+|先这样|回头聊|明天见|睡了|下线|溜了|吃饭去了)/i`，**是词表判断** | 词表只用于「判断要不要收尾」，若新版把收尾交给模型，则整个模块不需要；吸收前先确认消费者 |
 | `conversation/index.js` | `channel` 是不透明字符串，零渠道语义 | 是否需要摘要（依赖 `session-prompts.js` 的 `summaryInstruction`）；若只做有界窗口，可只用前 200 行，摘掉 `summary.js` |
 
-## 8. 原版行为环：吸收什么、不吸收什么
+## 9. 原版行为环：吸收什么、不吸收什么
 
 上游 `e0c591e` 有两套粒度完全不同的自主机制。这一段来自复审调研 + 我对照源码核实（文件行数已核）。
 
-### 8.1 两套机制
+### 9.1 两套机制
 
 | | `kernel/purpose/index.js` | `kernel/nexus/ring/` |
 | --- | --- | --- |
 | 定位 | 轻量主动表达 | 目的形成 → 阶段计划 → 实践 → 验收 → 复查 |
 | 规模 | 221 行（实测） | driver 626 + index 906 + plan-purpose 138 + plan-stages 26 ≈ **1,700 行**（估计） |
 | 流程 | `canFire → tickDrives → formGoals/select → fire → applyOutcome` | 读观察与记忆 → 形成目的 → 选已登记效果 → 逐阶段实践 → 真实验收 → 重规划或撤回 |
-| 我们的处置 | 只取数据结构（§7.1） | **整体不取** |
+| 我们的处置 | 只取数据结构（§9.1） | **整体不取** |
 
 **`nexus/ring` 不取，因为它是长期目标状态机。** 心流的契约是「一拍一次选择」，复杂目标交给普通 Agent 回合——普通 Agent 本来就带工具、规划和多轮。再造一套阶段状态机，等于在宿主里塞第二个 agent。
 
-### 8.2 `reflex/policy.js` 也不取
+### 9.2 `reflex/policy.js` 也不取
 
 53 行的有限条件策略解释器：只匹配 `scope` / `parameters`，支持 `eq` / `in` / `range`，输出 `allow` / `deny` / `fault`，未匹配默认 `deny`，缺字段算 `fault`。不调模型、不执行动作。
 
 它设计得不错，但**我们要的是 DivaDSH 已有的授权链**（`approval` 服务 + `permissionPresets`）。再引入一套策略语言，就变成两套授权并存的局面——排查时没人说得清是哪一条拒了。
 
-### 8.3 唯一值得继承的思想
+### 9.3 唯一值得继承的思想
 
 `ring/index.js` 的 result / receipt 语义：每一步关联 `stepId`、效果、时间、授权、去重，判阶段结果；**明确未执行**与**结果未知**严格区分。
 
 这一条已经体现在 §3.2 的 `result: ok | failed | unknown` 和 §3.3 的双写契约里。**思想吸收了，实现没搬。**
 
-### 8.4 一句话
+### 9.4 一句话
 
 > 原版的强保证来自**可信边界与实际证据**，不是来自那套概念本身。
 > 我们把「可信边界」交给宿主，「实际证据」交给 `result` 三态，中间那套状态机不要。
 
 
-## 9. 明确不做
+## 10. 明确不做
 
 - **不建传感器插件协议**。目录总线已经统一了「观测」这个形状。
 - **不建事件流**。轮询就够；事件流要背去重、顺序、重放，首版只需要「这一拍世界长什么样」。
+  **注意**：这里的「轮询」指**世界池的轮询**，不是「很多个定时器各自轮询」。节拍源有且只有心流心跳一个（§5）。
 - **不搬 `attention/index.js` 的 `fishDensity` / `isSpamCommand` / `tierOf`**：表面是「群」「鱼」，实质是 QQ/B站 语义，留在渠道层。
 - **不搬 `session-prompts.js`**（58 行里 90% 是别人的产品提示词）。只把 `summaryInstruction` 一句内联。
-- **不搬 `nexus/ring`**（约 1,700 行的长期目标状态机，见 §8.1）：复杂目标交给普通 Agent 回合。
-- **不搬 `reflex/policy.js`**（见 §8.2）：复用 DivaDSH 已有授权链，不引入第二套策略语言。
+- **不搬 `nexus/ring`**（约 1,700 行的长期目标状态机，见 §9.1）：复杂目标交给普通 Agent 回合。
+- **不搬 `reflex/policy.js`**（见 §9.2）：复用 DivaDSH 已有授权链，不引入第二套策略语言。
 - **不在 v0 做 MC 写动作**：读观测零成本，写动作需要它自己有回执。
 
-## 10. 风险与未验证
+## 11. 风险与未验证
 
 | 风险 | 说明 |
 | --- | --- |
 | **决策模型不存在** | `capability-hub` 有 `decision` 插槽的**声明**，无 adapter、无 `/decision` 路由、无调用方。要么补 adapter，要么长期走降级。 |
-| **普通 LLM 的 JSON 合法率未知** | `GenerateOptions` 没有 jsonSchema / response_format（`packages/llm/llm/src/types.ts:564-606` 全部字段已核）。解析容错是唯一防线，必须先离线测出合法率再接线。 |
+| **JSON 合法率：已测，100%**（45/45） | `GenerateOptions` 没有 jsonSchema / response_format（`packages/llm/llm/src/types.ts:564-606` 全部字段已核），解析容错是唯一防线。2026-12-07 实测 `deepseek-v4.1-flash` 45/45 合法、p95 3.1s，结论 `proceed`。**边界**：单模型单温度单次快照，短题面；阶段 C 须加 `no-text` 自检。见 [`measurement.md`](measurement.md)。 |
+| **题面措辞会决定行为分布** | 实测：加一句「安静是完整的选择，不是欠账」，`idle` 从 30% 涨到 **98%**（n=40）。一句安抚就是一次替模型做决定，与 D1 冲突。**改题面必须重测选择分布，不能只看合法率**；`measure.mjs` 的退化判定（单一选择 ≥95%）就是为此设的。 |
+| **`no-text` 是静默失败** | 预算被思考块吃光时，提供方返回 `content: []` 但 `stop_reason` 仍报 `end_turn`。任何信 `stop_reason` 的健康检查都会把它算成成功。见 `measurement.md` §3。 |
 | **主动开新话题不可撤回** | D2 允许，但发出去收不回。需要外发账本对账（surfcore egress 有现成实现：`['attempting','uncertain','sent']`）。 |
 | **心跳烧 token 不进账本** | `tokenMeter` 面向会话；后台调用需自行 `recordExternalUsage`（surfcore 的做法）。不记就看不见账单。 |
 | **压缩策略未定** | D8 让 `idle` 不进会话，已大幅降低噪音，但心流会话的长期压缩仍需专门策略。 |
 | **排队窗口（已接受）** | 用户回合开始又结束后 status 回 `idle`，旧选择仍可能投递。`Agent` 无 `activityVersion`，消除它要改上游（红线 1）。**这是主动接受，不是遗漏**；验收按「排队」判。 |
-| **本地动作与用户回合并发** | 直接动作不走 `agent.send()` 的队列，与用户回合无互斥。首版动作限定为「只写本地文件」这类无竞争操作，见 §11。 |
+| **本地动作与用户回合并发** | 直接动作不走 `agent.send()` 的队列，与用户回合无互斥。首版动作限定为「只写本地文件」这类无竞争操作，见 §12。 |
 
-## 11. 验收（首版）
+## 12. 验收（首版）
 
 确定性场景用替身固定选择，验宿主执行；真实模型用真实样本观察，允许多种合理答案。
 
-### 11.1 硬性场景
+### 12.1 硬性场景
 
 | 场景 | 应观察到 |
 | --- | --- |
@@ -359,7 +397,7 @@ return { g, score }
 | 主会话找不到 | 记 health 警告；不新造会话；无副作用 |
 | 停用 / 重启 | 不启动新拍；不补旧拍；原提醒与普通回合正常 |
 
-### 11.2 复审新增（C2 / C5 / C12 相关）
+### 12.2 复审新增（C2 / C5 / C12 相关）
 
 | 场景 | 应观察到 | 关联 |
 | --- | --- | --- |
@@ -370,7 +408,7 @@ return { g, score }
 | 停用/换角色后旧结果晚到 | 不对新主体产生动作 | C12 |
 | 摄像头离线 / 旧帧 | 标 `stale` 与时间，或标不可用；不伪造新帧 | — |
 
-### 11.3 体验复核
+### 12.3 体验复核
 
 取三组小样：同一画面配不同前情、同一前情配不同人格、同一场景移除具体动作。
 逐组问「她知道刚刚发生了什么吗」「安静是否真是可选项」「没有合适候选时能否自己展开」。

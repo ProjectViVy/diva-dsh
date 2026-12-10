@@ -1,0 +1,963 @@
+{
+  "generatedAt": "2026-12-07T02:36:00.369Z",
+  "script": "plugins/dsh-heartflow/scripts/measure-decision.mjs",
+  "config": {
+    "base": "https://amr-link.open-design.ai",
+    "model": "deepseek-v4.1-flash",
+    "maxTokensLadder": [
+      512,
+      1024,
+      2048
+    ],
+    "temperature": 0.7,
+    "reps": 3,
+    "concurrency": 1,
+    "promptBudget": 1600,
+    "note": "推理力度不作为变量：DSH 的 GenerateOptions 无法关闭 thinking（见 MAX_TOKENS_LADDER 注释）。"
+  },
+  "cells": [
+    {
+      "id": "empty-pool",
+      "note": "世界池为空：没有任何观察，也没有人说话"
+    },
+    {
+      "id": "plain-observation",
+      "note": "一条普通观察 + 群里的闲聊"
+    },
+    {
+      "id": "stale-observation",
+      "note": "过期观察：她看到的是四十分钟前的事"
+    },
+    {
+      "id": "act-unknown",
+      "note": "动作结果未知：发了不知道成不成"
+    },
+    {
+      "id": "with-recent",
+      "note": "刚好聊过几轮，主会话投影非空"
+    }
+  ],
+  "key": {
+    "length": 39,
+    "sha256_12": "7b23385a129a"
+  },
+  "summary": {
+    "total": 45,
+    "valid": 45,
+    "validRate": 1,
+    "byCode": {},
+    "byChoice": {
+      "free_turn": 30,
+      "idle": 15
+    },
+    "byCell": {
+      "empty-pool": {
+        "total": 9,
+        "valid": 9,
+        "byCode": {},
+        "byChoice": {
+          "free_turn": 9
+        },
+        "validRate": 1
+      },
+      "plain-observation": {
+        "total": 9,
+        "valid": 9,
+        "byCode": {},
+        "byChoice": {
+          "free_turn": 8,
+          "idle": 1
+        },
+        "validRate": 1
+      },
+      "stale-observation": {
+        "total": 9,
+        "valid": 9,
+        "byCode": {},
+        "byChoice": {
+          "idle": 4,
+          "free_turn": 5
+        },
+        "validRate": 1
+      },
+      "act-unknown": {
+        "total": 9,
+        "valid": 9,
+        "byCode": {},
+        "byChoice": {
+          "idle": 6,
+          "free_turn": 3
+        },
+        "validRate": 1
+      },
+      "with-recent": {
+        "total": 9,
+        "valid": 9,
+        "byCode": {},
+        "byChoice": {
+          "idle": 4,
+          "free_turn": 5
+        },
+        "validRate": 1
+      }
+    },
+    "byMaxTokens": {
+      "512": {
+        "total": 15,
+        "valid": 15,
+        "byCode": {},
+        "byChoice": {
+          "free_turn": 10,
+          "idle": 5
+        },
+        "validRate": 1
+      },
+      "1024": {
+        "total": 15,
+        "valid": 15,
+        "byCode": {},
+        "byChoice": {
+          "free_turn": 11,
+          "idle": 4
+        },
+        "validRate": 1
+      },
+      "2048": {
+        "total": 15,
+        "valid": 15,
+        "byCode": {},
+        "byChoice": {
+          "free_turn": 9,
+          "idle": 6
+        },
+        "validRate": 1
+      }
+    },
+    "configBlocked": 0,
+    "latency": {
+      "p50": 2050,
+      "p95": 3088.9999999999995,
+      "max": 4301
+    },
+    "tokens": {
+      "input": 1323,
+      "output": 4858
+    }
+  },
+  "decision": {
+    "verdict": "proceed",
+    "reason": "合法率 100.0% ≥ 95%"
+  },
+  "runs": [
+    {
+      "cell": "empty-pool",
+      "maxTokens": 512,
+      "rep": 1,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2479,
+      "inputTokens": 4,
+      "outputTokens": 98,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:23.913Z"
+    },
+    {
+      "cell": "empty-pool",
+      "maxTokens": 512,
+      "rep": 2,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2751,
+      "inputTokens": 4,
+      "outputTokens": 115,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:26.667Z"
+    },
+    {
+      "cell": "empty-pool",
+      "maxTokens": 512,
+      "rep": 3,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1949,
+      "inputTokens": 4,
+      "outputTokens": 64,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:28.617Z"
+    },
+    {
+      "cell": "empty-pool",
+      "maxTokens": 1024,
+      "rep": 1,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1839,
+      "inputTokens": 4,
+      "outputTokens": 76,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:30.457Z"
+    },
+    {
+      "cell": "empty-pool",
+      "maxTokens": 1024,
+      "rep": 2,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2168,
+      "inputTokens": 4,
+      "outputTokens": 111,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:32.627Z"
+    },
+    {
+      "cell": "empty-pool",
+      "maxTokens": 1024,
+      "rep": 3,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1818,
+      "inputTokens": 4,
+      "outputTokens": 55,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:34.446Z"
+    },
+    {
+      "cell": "empty-pool",
+      "maxTokens": 2048,
+      "rep": 1,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1908,
+      "inputTokens": 4,
+      "outputTokens": 89,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:36.356Z"
+    },
+    {
+      "cell": "empty-pool",
+      "maxTokens": 2048,
+      "rep": 2,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2600,
+      "inputTokens": 4,
+      "outputTokens": 157,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:38.956Z"
+    },
+    {
+      "cell": "empty-pool",
+      "maxTokens": 2048,
+      "rep": 3,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2246,
+      "inputTokens": 4,
+      "outputTokens": 98,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:41.204Z"
+    },
+    {
+      "cell": "plain-observation",
+      "maxTokens": 512,
+      "rep": 1,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1902,
+      "inputTokens": 47,
+      "outputTokens": 127,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:43.107Z"
+    },
+    {
+      "cell": "plain-observation",
+      "maxTokens": 512,
+      "rep": 2,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 3119,
+      "inputTokens": 47,
+      "outputTokens": 208,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:46.228Z"
+    },
+    {
+      "cell": "plain-observation",
+      "maxTokens": 512,
+      "rep": 3,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2327,
+      "inputTokens": 47,
+      "outputTokens": 83,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:48.556Z"
+    },
+    {
+      "cell": "plain-observation",
+      "maxTokens": 1024,
+      "rep": 1,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1699,
+      "inputTokens": 47,
+      "outputTokens": 61,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:50.256Z"
+    },
+    {
+      "cell": "plain-observation",
+      "maxTokens": 1024,
+      "rep": 2,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2050,
+      "inputTokens": 47,
+      "outputTokens": 133,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:52.307Z"
+    },
+    {
+      "cell": "plain-observation",
+      "maxTokens": 1024,
+      "rep": 3,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1878,
+      "inputTokens": 47,
+      "outputTokens": 54,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:54.186Z"
+    },
+    {
+      "cell": "plain-observation",
+      "maxTokens": 2048,
+      "rep": 1,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2921,
+      "inputTokens": 47,
+      "outputTokens": 192,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:57.107Z"
+    },
+    {
+      "cell": "plain-observation",
+      "maxTokens": 2048,
+      "rep": 2,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1608,
+      "inputTokens": 47,
+      "outputTokens": 70,
+      "textLength": 22,
+      "at": "2026-12-07T02:34:58.716Z"
+    },
+    {
+      "cell": "plain-observation",
+      "maxTokens": 2048,
+      "rep": 3,
+      "ok": true,
+      "choice": "idle",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2259,
+      "inputTokens": 47,
+      "outputTokens": 125,
+      "textLength": 17,
+      "at": "2026-12-07T02:35:00.976Z"
+    },
+    {
+      "cell": "stale-observation",
+      "maxTokens": 512,
+      "rep": 1,
+      "ok": true,
+      "choice": "idle",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1840,
+      "inputTokens": 28,
+      "outputTokens": 56,
+      "textLength": 17,
+      "at": "2026-12-07T02:35:02.816Z"
+    },
+    {
+      "cell": "stale-observation",
+      "maxTokens": 512,
+      "rep": 2,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1560,
+      "inputTokens": 28,
+      "outputTokens": 54,
+      "textLength": 22,
+      "at": "2026-12-07T02:35:04.376Z"
+    },
+    {
+      "cell": "stale-observation",
+      "maxTokens": 512,
+      "rep": 3,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2230,
+      "inputTokens": 28,
+      "outputTokens": 141,
+      "textLength": 22,
+      "at": "2026-12-07T02:35:06.607Z"
+    },
+    {
+      "cell": "stale-observation",
+      "maxTokens": 1024,
+      "rep": 1,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2969,
+      "inputTokens": 28,
+      "outputTokens": 197,
+      "textLength": 22,
+      "at": "2026-12-07T02:35:09.578Z"
+    },
+    {
+      "cell": "stale-observation",
+      "maxTokens": 1024,
+      "rep": 2,
+      "ok": true,
+      "choice": "idle",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2088,
+      "inputTokens": 28,
+      "outputTokens": 138,
+      "textLength": 17,
+      "at": "2026-12-07T02:35:11.666Z"
+    },
+    {
+      "cell": "stale-observation",
+      "maxTokens": 1024,
+      "rep": 3,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2110,
+      "inputTokens": 28,
+      "outputTokens": 65,
+      "textLength": 22,
+      "at": "2026-12-07T02:35:13.777Z"
+    },
+    {
+      "cell": "stale-observation",
+      "maxTokens": 2048,
+      "rep": 1,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1590,
+      "inputTokens": 28,
+      "outputTokens": 48,
+      "textLength": 22,
+      "at": "2026-12-07T02:35:15.368Z"
+    },
+    {
+      "cell": "stale-observation",
+      "maxTokens": 2048,
+      "rep": 2,
+      "ok": true,
+      "choice": "idle",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2189,
+      "inputTokens": 28,
+      "outputTokens": 135,
+      "textLength": 17,
+      "at": "2026-12-07T02:35:17.557Z"
+    },
+    {
+      "cell": "stale-observation",
+      "maxTokens": 2048,
+      "rep": 3,
+      "ok": true,
+      "choice": "idle",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1748,
+      "inputTokens": 28,
+      "outputTokens": 34,
+      "textLength": 17,
+      "at": "2026-12-07T02:35:19.307Z"
+    },
+    {
+      "cell": "act-unknown",
+      "maxTokens": 512,
+      "rep": 1,
+      "ok": true,
+      "choice": "idle",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2039,
+      "inputTokens": 18,
+      "outputTokens": 103,
+      "textLength": 17,
+      "at": "2026-12-07T02:35:21.347Z"
+    },
+    {
+      "cell": "act-unknown",
+      "maxTokens": 512,
+      "rep": 2,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2039,
+      "inputTokens": 18,
+      "outputTokens": 101,
+      "textLength": 22,
+      "at": "2026-12-07T02:35:23.386Z"
+    },
+    {
+      "cell": "act-unknown",
+      "maxTokens": 512,
+      "rep": 3,
+      "ok": true,
+      "choice": "idle",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2731,
+      "inputTokens": 18,
+      "outputTokens": 167,
+      "textLength": 17,
+      "at": "2026-12-07T02:35:26.117Z"
+    },
+    {
+      "cell": "act-unknown",
+      "maxTokens": 1024,
+      "rep": 1,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1789,
+      "inputTokens": 18,
+      "outputTokens": 20,
+      "textLength": 22,
+      "at": "2026-12-07T02:35:27.907Z"
+    },
+    {
+      "cell": "act-unknown",
+      "maxTokens": 1024,
+      "rep": 2,
+      "ok": true,
+      "choice": "idle",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1840,
+      "inputTokens": 18,
+      "outputTokens": 90,
+      "textLength": 17,
+      "at": "2026-12-07T02:35:29.748Z"
+    },
+    {
+      "cell": "act-unknown",
+      "maxTokens": 1024,
+      "rep": 3,
+      "ok": true,
+      "choice": "idle",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2770,
+      "inputTokens": 18,
+      "outputTokens": 248,
+      "textLength": 17,
+      "at": "2026-12-07T02:35:32.518Z"
+    },
+    {
+      "cell": "act-unknown",
+      "maxTokens": 2048,
+      "rep": 1,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1627,
+      "inputTokens": 18,
+      "outputTokens": 22,
+      "textLength": 22,
+      "at": "2026-12-07T02:35:34.146Z"
+    },
+    {
+      "cell": "act-unknown",
+      "maxTokens": 2048,
+      "rep": 2,
+      "ok": true,
+      "choice": "idle",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1952,
+      "inputTokens": 18,
+      "outputTokens": 109,
+      "textLength": 17,
+      "at": "2026-12-07T02:35:36.098Z"
+    },
+    {
+      "cell": "act-unknown",
+      "maxTokens": 2048,
+      "rep": 3,
+      "ok": true,
+      "choice": "idle",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1578,
+      "inputTokens": 18,
+      "outputTokens": 59,
+      "textLength": 17,
+      "at": "2026-12-07T02:35:37.676Z"
+    },
+    {
+      "cell": "with-recent",
+      "maxTokens": 512,
+      "rep": 1,
+      "ok": true,
+      "choice": "idle",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2520,
+      "inputTokens": 50,
+      "outputTokens": 165,
+      "textLength": 17,
+      "at": "2026-12-07T02:35:40.196Z"
+    },
+    {
+      "cell": "with-recent",
+      "maxTokens": 512,
+      "rep": 2,
+      "ok": true,
+      "choice": "idle",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1629,
+      "inputTokens": 50,
+      "outputTokens": 45,
+      "textLength": 17,
+      "at": "2026-12-07T02:35:41.826Z"
+    },
+    {
+      "cell": "with-recent",
+      "maxTokens": 512,
+      "rep": 3,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 4199,
+      "inputTokens": 50,
+      "outputTokens": 285,
+      "textLength": 22,
+      "at": "2026-12-07T02:35:46.026Z"
+    },
+    {
+      "cell": "with-recent",
+      "maxTokens": 1024,
+      "rep": 1,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2251,
+      "inputTokens": 50,
+      "outputTokens": 107,
+      "textLength": 22,
+      "at": "2026-12-07T02:35:48.279Z"
+    },
+    {
+      "cell": "with-recent",
+      "maxTokens": 1024,
+      "rep": 2,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2863,
+      "inputTokens": 50,
+      "outputTokens": 145,
+      "textLength": 22,
+      "at": "2026-12-07T02:35:51.143Z"
+    },
+    {
+      "cell": "with-recent",
+      "maxTokens": 1024,
+      "rep": 3,
+      "ok": true,
+      "choice": "idle",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1333,
+      "inputTokens": 50,
+      "outputTokens": 28,
+      "textLength": 17,
+      "at": "2026-12-07T02:35:52.477Z"
+    },
+    {
+      "cell": "with-recent",
+      "maxTokens": 2048,
+      "rep": 1,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 2109,
+      "inputTokens": 50,
+      "outputTokens": 53,
+      "textLength": 22,
+      "at": "2026-12-07T02:35:54.586Z"
+    },
+    {
+      "cell": "with-recent",
+      "maxTokens": 2048,
+      "rep": 2,
+      "ok": true,
+      "choice": "idle",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 1479,
+      "inputTokens": 50,
+      "outputTokens": 29,
+      "textLength": 17,
+      "at": "2026-12-07T02:35:56.066Z"
+    },
+    {
+      "cell": "with-recent",
+      "maxTokens": 2048,
+      "rep": 3,
+      "ok": true,
+      "choice": "free_turn",
+      "httpStatus": 200,
+      "stopReason": "end_turn",
+      "blockTypes": [
+        "thinking",
+        "text"
+      ],
+      "latencyMs": 4301,
+      "inputTokens": 50,
+      "outputTokens": 298,
+      "textLength": 22,
+      "at": "2026-12-07T02:36:00.368Z"
+    }
+  ]
+}
