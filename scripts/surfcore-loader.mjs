@@ -12,6 +12,38 @@ const sourceRoot = resolve(process.env.SURFCORE_LOCAL_SOURCE || '.')
 const projectRoot = resolve(sourceRoot, '..', '..')
 const patchRoot = process.env.SURFCORE_PATCH_DIR || join(projectRoot, '.artifacts', 'surfcore-adapter', 'patches')
 
+/**
+ * The guard the rewrite below inserts: prefer the project-local `DSH_HOME`.
+ * Kept as one constant so the idempotence check and the rewrite cannot drift apart.
+ */
+const DSH_HOME_GUARD = 'process.env.DSH_HOME || '
+
+/** The home half of `path.join(<home>, '.dsh', ...)`, in every spelling the pinned sources use. */
+const HOME_EXPRESSION = String.raw`os\.homedir\(\)|HOME|home|String\(home\s*\|\|\s*['"]{2}\)|process\.env\.USERPROFILE\s*\|\|\s*os\.homedir\(\)`
+
+/**
+ * A fresh matcher for one unguarded `<home>/.dsh` join.
+ * Group 1 is the home expression, group 2 the quote character.
+ * A factory, not a shared constant: the `g` flag keeps `lastIndex` on the object.
+ */
+export function legacyDshHomePattern() {
+  return new RegExp(String.raw`path\.join\(\s*(` + HOME_EXPRESSION + String.raw`)\s*,\s*(['"])\.dsh\2(?=\s*[,\)])`, 'g')
+}
+
+/**
+ * Rewrite every legacy `<home>/.dsh` join in one module's source to prefer `DSH_HOME`.
+ * @param source - the module source handed back by `nextLoad`.
+ * @returns the rewritten source; unchanged when the module has no such join.
+ */
+export function redirectLegacyDshHome(source) {
+  return source.replace(legacyDshHomePattern(), (match, home, quote, offset) => {
+    // Generated patches ship already guarded; wrapping those again would nest the guard.
+    const guardedAt = offset - DSH_HOME_GUARD.length
+    if (guardedAt >= 0 && source.startsWith(DSH_HOME_GUARD, guardedAt)) return match
+    return `path.join((${DSH_HOME_GUARD}path.join(${home}, ${quote}.dsh${quote}))`
+  })
+}
+
 let manifest
 function patchedManifest() {
   if (manifest === undefined) {
@@ -84,8 +116,13 @@ registerHooks({
       }
     }
     // A handful of upstream modules use ~/.dsh even when DSH_HOME is set.
-    source = source.replace(/path\.join\((os\.homedir\(\)|HOME|home),\s*(['"])\.dsh\2(?=\s*[,\)])/g,
-      (_all, home, quote) => `path.join((process.env.DSH_HOME || path.join(${home}, ${quote}.dsh${quote}))`)
+    //
+    // The home half of that call is spelled five ways across the pinned sources:
+    // `os.homedir()`, `HOME`, `home`, `String(home || '')` and
+    // `process.env.USERPROFILE || os.homedir()`. Matching only the first three let
+    // dsh-health keep auditing `~/.dsh/profiles` and let the embedding runtime point its
+    // discovery file at the real user home. The regression test pins all five shapes.
+    source = redirectLegacyDshHome(source)
     if (['bili-watch.mjs', 'subtitles.mjs', 'debrief.mjs'].some(name => relativeFile === join('plugins', 'surfcore', 'tools', 'commands', name))) {
       const legacyShotsPath = "path.join((process.env.USERPROFILE || process.env.HOME || '/'), '.dsh', 'shots'"
       if (source.includes(legacyShotsPath)) source = replaceOnce(source, legacyShotsPath, "path.join(process.env.DSH_HOME, 'shots'")

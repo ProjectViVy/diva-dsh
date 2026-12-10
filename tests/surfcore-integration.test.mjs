@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { createRequire } from 'node:module'
 import { ensureSurfcoreAdapter, surfcoreEnvironment } from '../scripts/lib/surfcore.mjs'
+import { redirectLegacyDshHome } from '../scripts/surfcore-loader.mjs'
 import { renderSurfcorePanelClient } from '../scripts/lib/surfcore-panel.mjs'
 import { createMemoryService } from '../plugins/memory/src/service.mjs'
 
@@ -182,6 +183,40 @@ test('a moved project can rebuild its own SurfCore adapter links', t => {
   assert.equal(realpathSync(join(bundle, 'lib')), realpathSync(join(movedRoot, 'plugins/surfcore/plugins/surfcore/lib')))
   assert.match(readFileSync(join(qqMode, 'index.mjs'), 'utf8'), new RegExp(pathToFileURL(join(movedRoot, 'plugins/surfcore/plugins/surfcore/lib/qq-mode.js')).href.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
   assert.ok(existsSync(join(movedRoot, '.artifacts/surfcore-adapter/patches/patched-manifest.json')))
+})
+
+test('the loader redirects every spelling of a legacy ~/.dsh join that the pinned sources use', () => {
+  const cases = [
+    ['home', "path.join(home, '.dsh')"],
+    ['HOME', 'path.join(HOME, ".dsh")'],
+    ['os.homedir()', "path.join(os.homedir(), '.dsh', 'shots')"],
+    ['String(home || \'\')', "path.join(String(home || ''), '.dsh', 'profiles')"],
+    ['process.env.USERPROFILE || os.homedir()', "path.join(process.env.USERPROFILE || os.homedir(), '.dsh', 'surfcore')"],
+  ]
+  for (const [label, line] of cases) {
+    const rewritten = redirectLegacyDshHome(`const p = ${line}`)
+    assert.match(rewritten, /process\.env\.DSH_HOME \|\| path\.join\(/, `${label} must be guarded by DSH_HOME`)
+    assert.equal([...rewritten].filter(character => character === '(').length, [...rewritten].filter(character => character === ')').length, `${label} must stay balanced`)
+  }
+  // Generated patches already carry the guard; wrapping them again would nest it on every load.
+  const guarded = "const dshHome = process.env.DSH_HOME || path.join(home, '.dsh')"
+  assert.equal(redirectLegacyDshHome(guarded), guarded)
+  const once = redirectLegacyDshHome("const p = path.join(os.homedir(), '.dsh')")
+  assert.equal(redirectLegacyDshHome(once), once)
+})
+
+test('the profile health audit reads the project-local home instead of the real ~/.dsh', () => {
+  const home = join(root, '.artifacts', 'tmp', 'dsh-health-home')
+  const profiles = join(home, 'profiles')
+  mkdirSync(join(profiles, 'active'), { recursive: true })
+  writeFileSync(join(profiles, 'active', 'cordis.patch.yml'), '- id: mcp-snowluma\n- id: mcp-snowluma-host\n- id: mcp-web-search-safe\n')
+  const source = pathToFileURL(join(root, 'plugins', 'surfcore', 'src', 'dsh-health.js')).href
+  // The audit builds `<home>/.dsh/profiles` from the real user home; only the loader can redirect it.
+  const program = `import { checkProfileMcp } from ${JSON.stringify(source)}; console.log(JSON.stringify(checkProfileMcp(${JSON.stringify(join(root, '.artifacts', 'tmp', 'not-the-home'))})))`
+  const env = { ...surfcoreEnvironment(root, process.env), DSH_HOME: home }
+  const report = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', program], { env, encoding: 'utf8' }))
+  assert.deepEqual(report.healthy, ['active'])
+  assert.equal(report.broken.length, 0)
 })
 
 test('the runtime redirects SurfCore Bilibili paths to DSH_HOME in child Node processes', () => {
