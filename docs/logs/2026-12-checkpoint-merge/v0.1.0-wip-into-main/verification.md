@@ -103,7 +103,19 @@ $ # 各段条目数与重复（(id,title) 键）
 ```
 
 预期：一个条目都不丢，也没有新增同段同 id 同标题的重复。
-实际：一致。`DV-UI-033` 在合并后仍有两条同 id 条目，但**检查点线上本来就是这样**（`日常「悄悄话」搬迁` 与 `工作看板 daily_board` 撞号），是既有债、非合并引入，已记进 `DV-OPS-027` 的「记录」段。
+实际：一致。`DV-UI-033` 在合并后仍有两条同 id 条目，但**检查点线上本来就是这样**（`日常「悄悄话」搬迁` 与 `工作看板 daily_board` 撞号），是既有债、非合并引入，已记进 `DV-OPS-028`。
+
+> 上面这组数字是**合并提交（`30e301e`）那一刻**的。随后的文档提交又动了 `TODOLIST.md`：本轮自己的 `DV-OPS-027` 移进 `Archive Index`，并新增 `DV-PLUGIN-002`、`DV-UI-040`、`DV-OPS-028` 三条。终态（`6c34d76`）实测：
+>
+> ```
+> ## NOW              58 条（其中 1 条是本次合并时折回 main 的既有条目，未新增待办语义）
+> ## 活跃             59 条
+> ## L0 决策闸门       21 条
+> ## L0 可靠性债务      1 条
+> ## Archive Index     12 条（2 条 checkbox + 10 条链接式）
+> ```
+>
+> 「一个条目都不丢」这条结论在终态同样成立（三处补入的 id 都是新号，未覆盖任何既有条目）。
 
 ## 5. 门禁修复（`tests/vivy-module-standard.test.mjs`）
 
@@ -161,7 +173,7 @@ $ node --test tests/daily-client.test.mjs tests/daily-board.test.mjs \
 
 合并后 `## NOW` 里 `DV-UI-033` 出现两次；main 线上 `## 活跃` 里 `DV-DOC-009`、`DV-UI-001` 各出现两次。
 另有多组跨段撞号（同 id 不同标题，如 `DV-UP-002` 同时是「Upstream 0.2.2 升级评估」与「SurfCore 向量管线移植」、`DV-UI-002` 同时是「扳手图标」与「laputa 注入收窄」）。
-本次**不重编号**：重编号要动 13+ 份 `docs/logs` 引用，属独立动作，已记进 `DV-OPS-027`。
+本次**不重编号**：重编号要动 13+ 份 `docs/logs` 引用，属独立动作，已记进 `DV-OPS-028`。
 
 ## 8. 远端 head 核对（推送后）
 
@@ -178,9 +190,73 @@ $ node --test tests/daily-client.test.mjs tests/daily-board.test.mjs \
 
 ## 9. 根仓推送与工作区终态
 
-（见下方追加段，填写于推送之后。）
+```
+$ git rev-list --left-right --count main...diva/main       （推送前）
+9	0
+$ git push diva main
+   8624c7d..6c34d76  main -> main
+$ git ls-remote --heads diva
+6c34d767f416db634e864f1086dae58d9462aa67	refs/heads/main
+de10c0b8a29d867d3e52aa4a8e29ba350ec9bf47	refs/heads/wip/2026-12-10-checkpoint
+$ git rev-list --left-right --count main...diva/main       （推送后）
+0	0
+```
 
-## 10. 未验证
+预期：`diva/main` 前进到本地 head，且不再分叉；`wip` 分支保留。
+实际：一致。`wip/2026-12-10-checkpoint` 仍在远端（`de10c0b`），未删除。
+
+推送后工作区：
+
+```
+$ git status --short
+ m plugins/surfcore
+```
+
+预期：只剩 `plugins/surfcore` 的本地改动（主人自己的 fork 清理，按约定本轮不碰）。
+实际：一致。没有未跟踪文件，没有 gitlink 脏指针。
+
+## 10. 四个改动过的子仓：远端 head 与根指针一致性
+
+| 仓 | 本地 `main` | 远端 `main` | 根仓 gitlink | 一致 |
+| --- | --- | --- | --- | --- |
+| `plugins/dsh-daily` | `00cc214` | `00cc214` | `00cc214` | ✅ |
+| `plugins/dsh-assistant` | `0998271` | `0998271` | `0998271` | ✅ |
+| `plugins/dsh-vivy-studio` | `cf8bf0d` | `cf8bf0d` | `cf8bf0d` | ✅ |
+| `plugins/dsh-skin-manager` | `1161f69` | `1161f69` | `1161f69` | ✅ |
+
+## 11. 28 个已检出 submodule 的指针可达性
+
+逐个用 `git ls-tree main -- <path>` 取指针，再在子仓里查该指针能否从远端引用到达（`for-each-ref --contains`）：
+
+- **指针在远端 `main` 上**：`superagent`、`_shared`、`asr`、`memory`、`voice`、`dsh-actmem-recap`、`dsh-evolution`、`dsh-laputa`、`dsh-mempalace`、`dsh-skin-manager`、`dsh-surfcore-adapter`、`dsh-vivy-studio`、`dsh-vivy-tone`、`dsh-context`、`capability-hub`、`genui`、`dsh-daily`、`dsh-see-now`、`dsh-superagent-reset`、`dsh-ui-scope`、`dsh-assistant`、`dsh-connectors`、`dsh-heartflow`、`dsh-surfchannel`（24 个）。
+- **指针在远端但不是 `main`（既有约定，非本轮引入）**：
+  - `deepseek-harness` → tag `dsh-v0.2.2-rc.5`（钉 tag，正确做法）
+  - `plugins/surfcore` → 分支 `feat/surfcore-fork-wip-20261117`（fork 线，主人留着）
+  - `plugins/dsh-continual-harness` → 分支 `fix/tail-biased-trajectory`（上游 PR #63 的 fork 线）
+  - `third-party/dsh-im` → `v5.12.0` 的发布提交（pin，不在任何本地分支上但远端可 fetch）
+- `desktop-shell/pens` 本机未检出（`npm run setup` 会按需拉），不涉及本轮。
+
+预期：本轮的四个仓指针全部落到远端 `main`；其余保持原状。
+实际：一致，没有出现「指针指向只在本地存在的提交」这种情况。
+
+## 12. 最终全量测试（含文档提交之后）
+
+```
+$ npm test                       （6c34d76）
+ℹ tests 2239  ℹ pass 2187  ℹ fail 45  ℹ skipped 7
+$ diff <(基线失败名) <(本次失败名)
+new failures: []      fixed: []
+```
+
+预期：文档与 TODOLIST 的改动不影响测试；失败集合仍是同一批。
+实际：一致。
+
+## 13. 清理
+
+临时中间产物已删除：`.artifacts/{merged-todo.md,merge-plan.json,merge-new-blocks.json,merge-blocks.json,fails-baseline.txt,fails-merged.txt}`。
+保留作证据：`.artifacts/baseline-main-test.log`（合并前基线）、`.artifacts/merged-test.log`、`.artifacts/final-test.log`。
+
+## 14. 未验证
 
 - **真机 UI**：四页签、A厨皮肤、气泡与正在输入三点、看板卡片视图、关于她选择器、Superagent 派工——全部待主人重启后按 `acceptance.md` 走。
 - **`npm run setup`**：未重跑（合并只改仓内容；setup 会重写 profile，属重启前动作）。

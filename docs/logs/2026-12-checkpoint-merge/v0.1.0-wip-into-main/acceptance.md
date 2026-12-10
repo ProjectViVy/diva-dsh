@@ -37,7 +37,7 @@
      grep -c '^## ' TODOLIST.md            # 6 个段
      grep -cE '^- \[[ x]\] \*\*DV-' TODOLIST.md
      ```
-   - 预期：6 个段；`## NOW` 58 条、`## 活跃` 55 条（合计数以 `verification.md` §4 为准）
+   - 预期：6 个段；各段条目数见 `verification.md` §4 的终态数字（`## NOW` 58 / `## 活跃` 59 / `## L0 决策闸门` 21 / `## L0 可靠性债务` 1 / `## Archive Index` 12）
    - 实测：<留空>
 
 5. 门禁与定向套件
