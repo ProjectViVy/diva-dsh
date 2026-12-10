@@ -118,14 +118,17 @@ run(process.execPath, [join(ROOT, 'scripts', 'setup-surfcore-adapter.mjs')])
 step('Register dsh-vivy-tone (Superagent prompts in Chinese, on one switch)')
 run(process.execPath, [join(ROOT, 'scripts', 'setup-vivy-tone.mjs')])
 
+step('Register the private plugins under user-plugins/ (an empty directory is fine)')
+// Before the components, not after: a private plugin that gets promoted into `plugins/` leaves a
+// profile link pointing at a directory that is gone. `setup:components` refuses a name whose
+// existing link resolves elsewhere, so the stale link has to be pruned first.
+run(process.execPath, [join(ROOT, 'scripts', 'setup-user-plugins.mjs')])
+
 step('Migrate and register the local components, including the DIVA skins and skin manager')
 run(process.execPath, [join(ROOT, 'scripts', 'setup-components.mjs')])
 
 step('Build and register pinned third-party community plugins')
 run(process.execPath, [join(ROOT, 'scripts', 'setup-third-party.mjs')])
-
-step('Register the private plugins under user-plugins/ (an empty directory is fine)')
-run(process.execPath, [join(ROOT, 'scripts', 'setup-user-plugins.mjs')])
 
 step('Done')
 console.log(`Panel: ${SERVICE_URL}`)
