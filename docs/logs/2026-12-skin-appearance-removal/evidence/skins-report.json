@@ -1,0 +1,22 @@
+[
+  {
+    "file": "page.png",
+    "state": null,
+    "size": "1440x900",
+    "zoom": 1,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": [
+      {
+        "rule": "smallText",
+        "label": "文字小于 11px",
+        "count": 6,
+        "examples": [
+          "span.yEovxW_time.yEovxW_timestamp「8分钟」（10px）",
+          "span.yEovxW_time.yEovxW_timestamp「19分钟」（10px）",
+          "span.yEovxW_time.yEovxW_timestamp「1小时」（10px）"
+        ]
+      }
+    ]
+  }
+]
