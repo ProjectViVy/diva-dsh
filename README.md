@@ -111,6 +111,7 @@ diva-dsh/
 | `plugins/dsh-daily` | `dsh-daily` | 本项目原创；内含 genui 渲染子集 | dsh-external（genui 子集） | MIT |
 | `plugins/dsh-superagent-reset` | `dsh-superagent-reset` | 本项目原创；会话备份与初始化 | — | MIT |
 | `plugins/dsh-ui-scope` | `dsh-ui-scope` | 本项目原创；genui 会话范围限制 | — | MIT |
+| `plugins/dsh-daydream-badge` | —（根仓内目录，**不是 submodule**） | 本项目原创；每轮回复底部的白日梦徽章 | — | MIT |
 | `third-party/dsh-context` | bowenliang123/dsh-context | 第三方社区插件 | 见模块许可 | 见模块许可 |
 | `third-party/genui` | vivy-dsh/dsh-genui | omdsh-dev/dsh-genui | dsh-external | MIT |
 | `third-party/dsh-im` | vivy-dsh/dsh-im | xmanrui/dsh-im @ `v5.12.0` | xmanrui | MIT |

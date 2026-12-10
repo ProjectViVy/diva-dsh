@@ -8,6 +8,7 @@
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
+
 - [ ] **DV-SA-001 恢复 Superagent 主会话派工：router preset 加 delegation overlay（新 DSH 删了 spawn_teammate、团队工具默认关）** `sev-P1`
   状态: **waiting-user（实现 + 6 例单测 + 反向验证 + 组合预检完成 2026-12-10 20:5x；待主人外部终端重启验收）** ｜ owner: lead ｜ 开始: 2026-12-10 20:35 ｜ 完成: 待验收 ｜ Scope: `patches/superagent-router-delegation.patch.yml`、`scripts/lib/source.mjs`、`scripts/vivy-dsh.mjs`、`tests/superagent-router-overlay.test.mjs`、`docs/superagent-router-delegation.md`、`AGENTS.md`、`docs/logs/2026-12-superagent-delegation/`
   现象（主人 2026-12-10 10:39）：「派不了 worker」。日常（orchestrator，`orchestrator-4d1802…`）工具表 12-10 07:53 从 40 掉到 31，`team_task_create` / `list_agents` 回 `unknown tool`。
@@ -686,7 +687,33 @@
 
 ## 活跃
 
-已完成条目已搬到 [docs/done.md](docs/done.md)（56 条，2026-12-10 整理，正文保留）。本节只放没做完的。
+已完成条目已搬到 [docs/done.md](docs/done.md)（58 条，2026-12-10 整理、2026-12-11 合并时补 2 条；正文保留）。本节只放没做完的。
+
+- [ ] **DV-OPS-028 `## NOW` 严重超限且编号撞号：合并后 NOW 有 56 条（自己写的上限是 3 条），另有 5 组 id 被复用** `sev-P2`
+  状态: found（2026-12-11 01:3x，合并检查点线时清点发现）｜ owner: — ｜ Scope: `TODOLIST.md`、`docs/done.md`、`docs/logs/` 里引用这些号的文件
+  事实：①`## NOW` 的自我约定是「≤40 行、≤3 条」，实际 56 条 / 685 行；日常面板的「待办」取 `parseTodolist(...).slice(0, MAX_PER_SOURCE=20)`，所以面板上看到的永远是 NOW 的前 20 条，与真实优先级无关。②同一个 id 被复用过：跨段的有 `DV-UP-002`（DSH 0.2.2 升级评估 / SurfCore 向量管线移植）、`DV-UI-002`（扳手图标 / laputa 注入收窄）、`DV-DOC-009`、`DV-UI-001`；同段的有 `## NOW` 里 `DV-UI-033` 两次（悄悄话搬迁 / 看板 daily_board）。这些**不是合并造成的**，main 线与检查点线各自就有。
+  为什么不顺手改：重编号要同步改 13+ 份 `docs/logs/*/summary.md|verification.md` 的引用，而裁剪 NOW 需要主人定优先级——两件都不是「合并」能代决的。
+  建议：A 先只做「编号」这一半（挑一组撞号改成新号并带一份 `git grep` 清单，可机械核对）；B 连同 NOW 裁剪一起做（要主人指认哪 3 条在 NOW、其余降级到 `## 活跃`）。
+  未做：本轮只记录。
+  下一步：主人选 A / B。
+  日志：无（发现的当下就记在这里）
+
+- [ ] **DV-PLUGIN-002 `plugins/dsh-daydream-badge` 直接在根仓里，不是独立仓，与 AGENTS.md §1 的「插件是独立仓」相抵** `sev-P2`
+  状态: found（2026-12-11 01:3x，合并检查点时发现）｜ owner: — ｜ Scope: `plugins/dsh-daydream-badge/`（`index.js`、`src/client.js`、`cordis.patch.yml`、`package.json`、`README.md`）
+  事实：该插件 2026-12-04 从 `user-plugins/daydream-badge` 收编进 `plugins/`，五个文件直接落在根仓树里（`git ls-tree` 显示 `040000 tree`，不是 `160000 commit`），而同目录下另外 22 个插件全是 submodule。`scripts/lib/component-setup.mjs` 已按普通包登记它，`npm run setup:components` 能装，所以功能上没问题；问题只在归属约定：改它等于改根仓。
+  两条路：A 建独立仓 `vivy-dsh/dsh-daydream-badge` 并转成 submodule（一次搬迁 + 指针提交）；B 在 `AGENTS.md` §1 明确豁免「根仓内插件」这一档并写清理由（只给这一个，或给一个明确的判据）。选哪条等主人拍。
+  未做：本轮只记录，没建仓也没改 AGENTS。
+  下一步：主人选 A / B。
+  日志：无（发现的当下就记在这里，没有独立交付）
+
+- [ ] **DV-UI-040 「汐频道」面板是老版式，被模块规范门禁豁免在 LEGACY 里，待按规范重写** `sev-P2`
+  状态: found（2026-12-11 01:3x，合并时 `tests/vivy-module-standard.test.mjs` 变红后定位）｜ owner: — ｜ Scope: `plugins/dsh-surfchannel/client.js`（343 行）
+  事实：该面板 2026-12-08 建仓时就没照 `skills/vivy-module-dev` 的骨架写——没有页面头（kicker + h1 + sub）、没有 `role="tablist"`、没有 `section.<prefix>-card`、内容列没有 `max-width:1060px`，样式是 `const S = {…}` 对象常量（SKILL 第 1 节第 1 条反例：皮肤盖不上、主题抓不到）。它比门禁早，所以本轮按既有七个 pre-gate 面板同样的口径：`REGISTRY` 补登记（order 12、心核）+ 进 `LEGACY` 豁免，重写不再拖。
+  做的时候注意：`REGISTRY` 里 order 12 与「记忆卡片」同号，重写时若挪 order 要同步改 `tests/vivy-module-standard.test.mjs`；另外它自己的 `label: () => 'surfchannel'` 是小写产品名，别顺手改成「汐频道」而不改 TOOL/KEEP 白名单。
+  未做：本轮只登记 + 豁免，没重写面板。
+  下一步：按 `skills/vivy-module-dev` 第 1–2 节重写，然后从 `LEGACY` 删掉它自己那一行。
+  日志：无（同上）
+
 
 - [ ] **DV-MEM-012 召回块每轮「进→出」两次，导致每轮整份重发 runtime-context 快照（含记忆卡/临时卡）** `sev-P2`
   状态: found（2026-12-04 11:2x，主人问「是不是每轮重复注入 actmem 与启动默认上下文」时实测）｜ owner: — ｜ Scope: `plugins/dsh-mempalace/src/recall/inject.mjs:122`
@@ -1718,6 +1745,8 @@
 - `plugins/surfcore` → [docs/HANDOFF.md](plugins/surfcore/docs/HANDOFF.md)
 
 ## Archive Index
+
+- **DV-OPS-027 把 2026-12-10 检查点并回 main 并整体推送（done，2026-12-11 01:3x）** → [日志](docs/logs/2026-12-checkpoint-merge/v0.1.0-wip-into-main/summary.md)。owner: lead；两条线在 `3ff6932` 后分叉四天（检查点 6 / main 21），合成一条 `main` 后整体推送。四个子仓先合并先推（三个 ff、`dsh-skin-manager` 真分叉但仓内无冲突），根仓最后合。启动器保住 `--patch` overlay 接线、删掉 main 已退役的 `ensureSurfcoreAdapter` 导入；组件注册两边都留。验证：`npm test` 2239/2187/45/7，45 条失败与合并前基线逐条同名（SurfCore 退役线既有债）；`vivy-module-standard` 补登记后 10/10；两线 180 个条目 id 一个不丢。**未验证**：真机四页签 / A厨 / 派工（要主人重启）；`npm run setup` 未重跑。下一步：主人外部终端 `npm run stop && npm start` 后按各 `acceptance.md` 验收。
 
 - **DV-UI-028 通用设置的「外观」卡退场（done，2026-12-06）** → [日志](docs/logs/2026-12-skin-appearance-removal/summary.md)。owner: lead；外观行是 ui-theme 注册的（`id: 'appearance'`），但 ThemeRuntime 是皮肤地基，禁插件=砍皮肤，故在皮肤插件里用 `priority: -1` 同 id 遮蔽该格，使其根本不挂载。根仓 1817/1810/0/7，新测试 4/4；反向验证（改回 0）两条断言变红；真机截图确认卡已消失、字号五行与六款皮肤完好。已知后果：vivy 只能跟随系统明暗（主人已接受）。
 
