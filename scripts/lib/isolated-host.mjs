@@ -10,7 +10,7 @@
  * 1. **连 `node_modules` 一起复制**：隔离 home 里的 profile 没有安装记录，dsh 会报
  *    `skipping profile bundle`——页面四个页签都不会出现；符号链接用 junction 重建。
  * 2. **token 只从本次启动之后的日志段取**（`logOffset`）：日志是追加写的，取到旧 token 就登录失败。
- * 3. **强杀后清掉 `<home>/state/<profile>.lock`**：`taskkill /F` 不走清理，下次启动会
+ * 3. **强杀后清掉 `<home>/state/<profile>.lock`**：强杀不走清理，下次启动会
  *    `Lock file is already being held`，编排服务缺席。真宿主用 `npm run stop` 不需要这一步。
  * @module scripts/lib/isolated-host
  */
@@ -25,6 +25,34 @@ import { join } from 'node:path'
 import { sourceRuntimeInvocation } from './source.mjs'
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+/**
+ * 强杀一个进程树，跨平台。
+ *
+ * 这里原本硬编码 `taskkill /T /F`，在 macOS/Linux 上 spawn 直接 ENOENT，于是
+ * `stopHost()` 报错、`--stop` 完全不可用（实测：隔离实例只能靠手动 `kill` 收尾）。
+ * Windows 用 taskkill 才能带 /T 杀整棵树；POSIX 用负 pid 杀进程组，失败再退到单 pid。
+ * @param {number} pid 目标进程。
+ * @returns {Promise<void>}
+ */
+function killTree(pid) {
+  return new Promise(resolve => {
+    const command = process.platform === 'win32' ? 'taskkill' : 'kill'
+    const args = process.platform === 'win32'
+      ? ['/PID', String(pid), '/T', '/F']
+      : ['-TERM', `-${pid}`]
+    const killer = spawn(command, args, { stdio: 'ignore' })
+    killer.on('exit', code => {
+      // POSIX 上进程组不存在时再按单 pid 试一次，然后放弃（进程可能已经退出）。
+      if (process.platform !== 'win32' && code !== 0) {
+        spawn('kill', ['-KILL', String(pid)], { stdio: 'ignore' }).on('exit', () => resolve())
+        return
+      }
+      resolve()
+    })
+    killer.on('error', resolve)
+  })
+}
 
 /**
  * 复制一棵目录树；符号链接/目录联接按 junction 目标重建。
@@ -205,7 +233,7 @@ export function createIsolatedHost(config) {
   const stopHost = async () => {
     const pid = child?.pid ?? (existsSync(pidFile) ? Number(readFileSync(pidFile, 'utf8')) : undefined)
     if (pid !== undefined) {
-      spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
+      await killTree(pid)
       console.log(`== 已停掉 pid=${pid}`)
     }
     child = undefined
@@ -233,11 +261,7 @@ export function createIsolatedHost(config) {
     if (!existsSync(pidFile)) return
     const pid = Number(readFileSync(pidFile, 'utf8'))
     if (!Number.isFinite(pid) || pid <= 0) return
-    await new Promise(resolve => {
-      const killer = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' })
-      killer.on('exit', resolve)
-      killer.on('error', resolve)
-    })
+    await killTree(pid)
     await sleep(1_200)
   }
 
