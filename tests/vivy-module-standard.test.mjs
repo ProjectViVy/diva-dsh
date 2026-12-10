@@ -98,6 +98,9 @@ const REGISTRY = [
   // VIVY工具：工具面板
   { file: 'plugins/dsh-daily/client.js', id: 'assistant', order: 17, label: '个人助手', group: 'tools' },
   { file: 'plugins/dsh-connectors/client.js', id: 'connectors', order: 18, label: null, group: 'tools' },
+  /* 汐频道：2026-12-08 建的仓、2026-12-10 合并进 main 时补登记。order 12 与「记忆卡片」同号，
+     但两者都落在心核区间，同号只影响运行时先后，不改分组；版式债见 LEGACY 的注释。 */
+  { file: 'plugins/dsh-surfchannel/client.js', id: 'surfchannel', order: 12, label: 'surfchannel', group: 'core' },
 ]
 
 /* 标签是本地化/间接字符串的注册项：跳过 label 白名单对账（静态取不到运行时的字面量），
@@ -359,6 +362,10 @@ const LEGACY = [
   'plugins/dsh-laputa/src/client.js',
   'plugins/dsh-mempalace/src/client.js',
   'plugins/memory/src/client.js',
+  /* 汐频道：2026-12-08 建仓时就写的老版式（页面头/tablist/1060px 内容列都没有，
+     样式是 `const S = {}` 对象常量）。它比这条门禁早，故按上面那段注释的口径豁免；
+     重写跟踪 TODOLIST 的 DV-UI-040，别再加新的到这个清单里。 */
+  'plugins/dsh-surfchannel/client.js',
 ]
 
 const registersMain = (source) => /name:\s*['"]main['"]/.test(source)
