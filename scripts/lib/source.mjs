@@ -243,6 +243,9 @@ export function patchManifest(path) {
   return parsed.patches
 }
 
+/** The cordis patch-list overlay that restores the Superagent main Session's delegation tools (passed with `--patch`). */
+export const SUPERAGENT_ROUTER_OVERLAY = 'patches/superagent-router-delegation.patch.yml'
+
 export function superagentPatches(root) {
   const directory = join(root, 'patches')
   return patchManifest(join(directory, 'superagent-patches.json')).map(name => join(directory, name))
