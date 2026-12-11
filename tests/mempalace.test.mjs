@@ -263,6 +263,97 @@ test('tools expose complete schemas and validate missing arguments', async () =>
   assert.deepEqual([found.data.mode, found.data.count], ['semantic', 0])
 })
 
+test('active memory search ranks source sessions and keeps their distinct evidence excerpts', { skip: !nativeReady && 'native mempalace dependencies are not installed' }, async t => {
+  const query = 'zebra orchid'
+  const { store } = await openStore(t, {
+    embed: async text => {
+      const similarity = text === query || text.startsWith('Excluded') ? 1
+        : text.startsWith('Generic') ? 0.23 : 0.2
+      const vector = new Float32Array(EMBEDDING_DIM)
+      vector[0] = similarity
+      vector[1] = Math.sqrt(1 - similarity ** 2)
+      return vector
+    },
+  })
+  const add = (content, session_id, topic = 'notes') => store.store({ content, session_id, project: 'demo', topic })
+  await add('Generic meeting plans', 'session:conversation-1')
+  for (const detail of ['date', 'instructions']) {
+    await store.insertArchive({
+      archive_id: `arch_orchid_${detail}_r1`,
+      digest: 'a'.repeat(64),
+      subject_id: 'subject-notes',
+      content: `zebra orchid planting ${detail}`,
+      meta: {
+        project: 'demo', topic: 'notes', session_id: 'conversation-1',
+        provenance: { source: 'manual', at: '2026-01-01T00:00:00.000Z', externalId: 'session:source-1' },
+      },
+    })
+  }
+  await add('orchid pot measurements', 'session:conversation-1')
+  await add('zebra orchid outside requested topic', 'session:source-2', 'other')
+  await add('zebra orchid private note', 'session:source-3')
+  store.db.prepare("UPDATE memories SET sensitive = 1 WHERE session_id = 'session:source-3'").run()
+  for (let index = 0; index < 20; index++) {
+    await add(`Excluded topic note ${index}`, 'conversation-1', 'other')
+    await add(`Excluded private note ${index}`, 'conversation-private')
+  }
+  store.db.prepare("UPDATE memories SET sensitive = 1 WHERE session_id = 'conversation-private'").run()
+
+  const legacy = await store.search(query, { project: 'demo', topic: 'notes', excludeSensitive: true })
+  assert.ok(legacy.results.every(row => row.weak_match === undefined))
+  const tool = createTools({
+    search: (query, options) => store.search(query, { ...options, excludeSensitive: true }),
+  }).find(tool => tool.name === 'memory_search')
+  const args = { action: 'search', query, project: 'demo', topic: 'notes', n_results: 3 }
+  const output = await tool.execute(args)
+  const [{ text }] = tool.output.render(args, output)
+  assert.equal(output.data.count, 3)
+  assert.equal((text.match(/zebra orchid planting/g) ?? []).length, 2)
+  assert.match(text, /Additional excerpts from the same sources/)
+  assert.match(text, /planting[\s\S]*Generic meeting plans[\s\S]*orchid pot measurements/)
+  assert.match(text, /weak match.*20\.0%/)
+  assert.doesNotMatch(text, /private note|outside requested topic/)
+})
+
+test('active search reads indexed excerpts outside global candidates only within selected sources and filters', { skip: !nativeReady && 'native mempalace dependencies are not installed' }, async t => {
+  const query = 'zebra orchid bloom date'
+  const { store } = await openStore(t, {
+    embed: async text => {
+      const similarity = text === query ? 1
+        : text.startsWith('Low vector') ? 0.1
+          : text.startsWith('zebra orchid') ? 0.8 : 0.7
+      const vector = new Float32Array(EMBEDDING_DIM)
+      vector[0] = similarity
+      vector[1] = Math.sqrt(1 - similarity ** 2)
+      return vector
+    },
+  })
+  const archive = (id, content, { subject = 'owner', topic = 'notes' } = {}) => store.insertArchive({
+    archive_id: `arch_bloom_${id}_r1`, digest: 'a'.repeat(64), subject_id: subject, content,
+    meta: {
+      project: 'garden', topic, session_id: 'conversation-1',
+      provenance: { source: 'manual', at: '2026-01-01T00:00:00.000Z', externalId: 'session:flower' },
+    },
+  })
+  await archive('main', 'zebra orchid notes from the greenhouse')
+  await archive('detail', 'Low vector: the zebra orchid bloom date is March 14.')
+  await archive('secret', 'Low vector: private zebra orchid bloom date is May 30.')
+  await archive('other', 'Low vector: unrelated zebra orchid bloom date is June 6.', { subject: 'other' })
+  await archive('topic', 'Low vector: wrong-topic zebra orchid bloom date is July 7.', { topic: 'other' })
+  for (let index = 0; index < 22; index++) {
+    await store.store({ content: `Unrelated greenhouse inventory note ${index}`, project: 'garden', topic: 'notes' })
+  }
+  store.db.prepare("UPDATE memories SET sensitive = 1 WHERE archive_id = 'arch_bloom_secret_r1'").run()
+  const tool = createTools({
+    search: (text, options) => store.search(text, { ...options, excludeSensitive: true }),
+  }).find(tool => tool.name === 'memory_search')
+  const output = await tool.execute({ action: 'search', query, project: 'garden', topic: 'notes', n_results: 1 })
+  assert.equal(output.data.count, 1)
+  assert.match(output.text, /zebra orchid bloom date is March 14/)
+  assert.match(output.text, /match the exact entity, role, and time period/)
+  assert.doesNotMatch(output.text, /May 30|June 6|July 7/)
+})
+
 test('memory store round trip covers search, pagination, duplicates and wake-up', { skip: !nativeReady && 'native mempalace dependencies are not installed' }, async t => {
   const { dir, store } = await openStore(t)
   const first = await store.store({

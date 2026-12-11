@@ -687,6 +687,51 @@
 
 ## 活跃
 
+- [x] **DV-EVAL-010 Diva 缺失证据补查全量复跑**
+  状态: done（10 批 100 题已答并评分，Diva 82→88/100，与 Pi 同分） ｜ owner: codex ｜ 开始: 2026-12-12 ｜ Scope: `.artifacts/eval/pilot100-followup-search-7892-v2/`
+  下一步：复核跨会话与时间推理剩余错题，独立验证正式宿主。
+  日志：docs/logs/2026-12-pi-agent-longmemeval/v2-followup-search/
+
+- [x] **DV-EVAL-009 Diva Agent 按缺失证据补查对照**
+  状态: done（主样本跨会话 8/15→12/15，拒答 13/14→14/14，留出 2/6→3/6） ｜ owner: codex ｜ 开始: 2026-12-12 ｜ Scope: `scripts/eval/{runtime,longmemeval}.mjs`、`tests/longmemeval.test.mjs`、`.artifacts/eval/followup-search-*`、`docs/logs/2026-12-pi-agent-longmemeval/v2-followup-search/`
+  下一步：100 题全量验证由 DV-EVAL-010 跟踪。
+  日志：docs/logs/2026-12-pi-agent-longmemeval/v2-followup-search/
+
+- [x] **DV-EVAL-008 Pi Agent 与 Diva core 的 LongMemEval 全量同题对照**
+  状态: done（100/100 已答与评分，Pi 88/100，Diva 82/100） ｜ owner: codex ｜ 开始: 2026-12-11 ｜ Scope: `.artifacts/eval/pilot100-pi-mempalace-7892/`、`docs/logs/2026-12-pi-agent-longmemeval/`
+  下一步：跨会话 5 道分歧已完成溯源和同索引重放。后续候选为按缺失事实补查，单独验证证据使用与拒答。
+  日志：docs/logs/2026-12-pi-agent-longmemeval/
+
+- [x] **DV-EVAL-007 Pi Agent 原版记忆端到端工作台**
+  状态: done（真实 Pi 冒烟通过，两道同题完成答题和评分） ｜ owner: codex ｜ 开始: 2026-12-11 ｜ Scope: `scripts/eval/pi-mempalace.mjs`、`scripts/eval/opendesign.mjs`、`tests/longmemeval.test.mjs`、`docs/logs/2026-12-pi-agent-longmemeval/`
+  下一步：Pi 端到端全量对照由 DV-EVAL-008 跟踪。
+  日志：docs/logs/2026-12-pi-agent-longmemeval/
+
+- [x] **DV-EVAL-006 来源补读版 LongMemEval 100 题复跑**
+  状态: done（100/100 已答和已评分，82/100，上一版同题 81/100，拒答均 13/14） ｜ owner: codex ｜ 开始: 2026-12-11 ｜ Scope: `.artifacts/eval/pilot100-source-readback-7892/`、`docs/logs/2026-12-active-memory-search/v2-source-readback/`
+  下一步：正式宿主验收。后续优化候选为多会话证据的分解检索，本次同题正确数从 9/15 降至 7/15。
+  日志：docs/logs/2026-12-active-memory-search/v2-source-readback/
+
+- [x] **DV-EVAL-005 主动搜索的命中来源补读**
+  状态: done（检索实现和同题小样复验完成，6/7 目标题回放找回原话） ｜ owner: codex ｜ 开始: 2026-12-11 ｜ Scope: `plugins/dsh-mempalace/src/store/memory_store.mjs`、`plugins/dsh-mempalace/src/tools.mjs`、`tests/mempalace.test.mjs`、`docs/logs/2026-12-active-memory-search/v2-source-readback/`
+  下一步：全量答题已由 DV-EVAL-006 完成。正式宿主验收仍待完成。
+  日志：docs/logs/2026-12-active-memory-search/v2-source-readback/
+
+- [x] **DV-EVAL-004 Agent 主动记忆搜索排序优化**
+  状态: done（实现与全量复跑完成，81/100，同题交集 68/98 → 79/98） ｜ owner: codex ｜ 开始: 2026-12-11 ｜ Scope: `plugins/dsh-mempalace/`、`tests/mempalace.test.mjs`、`scripts/eval/memory.mjs`、`docs/logs/2026-12-active-memory-search/`
+  下一步：正式宿主验收。19 道错题已复核，后续候选为已命中会话按事实补读、偏好问题工具触发及拒答口径对照。
+  日志：docs/logs/2026-12-active-memory-search/
+
+- [x] **DV-EVAL-003 pi-mempalace 同口径检索对照**
+  状态: done（86 道可答题配对完成，原版 Any@5 82/86，DSH 78/86，未筛分向量排序 83/86） ｜ owner: codex-longmemeval ｜ 开始: 2026-12-11 ｜ Scope: `.artifacts/eval/pi-mempalace-*`、`docs/logs/2026-12-pi-mempalace-comparison/`
+  下一步：如需评估筛选策略，补带拒答题的检索与答题对照。
+  日志：docs/logs/2026-12-pi-mempalace-comparison/
+
+- [x] **DV-EVAL-002 Diva 核心记忆 LongMemEval 工作台**
+  状态: done（100 题三组共 300 条答案，298 条评分，2 条关键词回退按预定口径排除） ｜ owner: codex-longmemeval ｜ 开始: 2026-12-11 ｜ Scope: `scripts/eval/`、`tests/longmemeval.test.mjs`、`docs/longmemeval.md`、`docs/logs/2026-12-longmemeval/`
+  下一步：用 `.artifacts/eval/pilot100-deepseek-7892/report.md` 做题型和证据命中分析。
+  日志：docs/logs/2026-12-longmemeval/
+
 已完成条目已搬到 [docs/done.md](docs/done.md)（58 条，2026-12-10 整理、2026-12-11 合并时补 2 条；正文保留）。本节只放没做完的。
 
 - [ ] **DV-OPS-028 `## NOW` 严重超限且编号撞号：合并后 NOW 有 56 条（自己写的上限是 3 条），另有 5 组 id 被复用** `sev-P2`
