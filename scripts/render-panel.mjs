@@ -53,7 +53,7 @@ const HOST_TOKENS = `
 
 function usage(message) {
   if (message) console.error(`render-panel: ${message}`)
-  console.error('用法：node scripts/render-panel.mjs --plugin <name> [--fixture <json>] [--out <html>]')
+  console.error('用法：node scripts/render-panel.mjs --plugin <name> [--fixture <json>] [--out <html>] [--source <client.js>]')
   process.exit(2)
 }
 
@@ -66,8 +66,13 @@ const argv = process.argv.slice(2)
 const plugin = argOf(argv, 'plugin')
 if (!plugin) usage('缺少 --plugin')
 
-const pluginDir = join(ROOT, 'plugins', `dsh-${plugin}`)
-const panelPath = join(pluginDir, 'src', 'client.js')
+// `--source` renders a specific client file (a before/after snapshot) instead of the
+// plugin's live source; the out name still comes from --plugin.
+const sourcePath = argOf(argv, 'source')
+const pluginDir = sourcePath ? null : [join(ROOT, 'plugins', `dsh-${plugin}`), join(ROOT, 'plugins', plugin)]
+  .find(dir => existsSync(join(dir, 'src', 'client.js')))
+if (!sourcePath && !pluginDir) usage(`找不到面板源码：plugins/dsh-${plugin}/src/client.js 或 plugins/${plugin}/src/client.js`)
+const panelPath = sourcePath ? resolve(sourcePath) : join(pluginDir, 'src', 'client.js')
 if (!existsSync(panelPath)) usage(`找不到面板源码：${panelPath}`)
 
 const fixturePath = argOf(argv, 'fixture')
@@ -98,7 +103,9 @@ const HOST_TOKENS_DARK = {
 function toDark(html) {
   const start = html.indexOf(':root {')
   const end = html.indexOf('}', start)
-  const replacement = Object.entries(HOST_TOKENS_DARK).map(([name, value]) => `    ${name}: ${value};`).join('\n')
+  // `color-scheme` lets native controls (checkboxes, selects) follow the dark page;
+  // without it the real panel's dark theme is under-represented by light UA widgets.
+  const replacement = `${Object.entries(HOST_TOKENS_DARK).map(([name, value]) => `    ${name}: ${value};`).join('\n')}\n    color-scheme: dark;`
   return `${html.slice(0, start)}:root {\n${replacement}\n  }${html.slice(end + 1)}`
     .replace('background: #f4f5f7;', 'background: #151517;')
 }
@@ -107,11 +114,12 @@ const outPath = resolve(argOf(argv, 'out') ?? join(OUT_DIR, `${plugin}.html`))
 mkdirSync(outPath.replace(/[\\/][^\\/]+$/, ''), { recursive: true })
 
 // The panel is written for the host loader; let a URL parameter pick the initial tab so
-// each tab can be captured without clicking.
+// each tab can be captured without clicking. Panels name the hook either `tab` or
+// `activeTab`; both are read, not rewritten by hand.
 const panel = readFileSync(panelPath, 'utf8')
   .replace(
-    "const [tab, setTab] = useState('overview')",
-    "const [tab, setTab] = useState(() => (typeof location !== 'undefined' && new URLSearchParams(location.search).get('tab')) || 'overview')",
+    /const \[(tab|activeTab), (setTab|setActiveTab)\] = useState\('overview'\)/,
+    (_match, name, setter) => `const [${name}, ${setter}] = useState(() => (typeof location !== 'undefined' && new URLSearchParams(location.search).get('tab')) || 'overview')`,
   )
 writeFileSync(join(outPath, '..', `${plugin}.panel.js`), panel)
 

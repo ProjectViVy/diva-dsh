@@ -120,6 +120,13 @@ test('the first sweep picks up the whole retired ledger instead of skipping it',
   assert.equal(intent.meta.revision, 3)
   assert.equal(intent.digest, archiveDigest({ schema_version: ARCHIVE_SCHEMA_VERSION, subject_id: SUBJECT, archive_id: intent.archive_id, content: intent.content, meta: intent.meta }))
   assert.equal(box.status().scanOffset, readFileSync(env.fullJsonl).length)
+
+  // 房间优先：摘要卡带的 `room` 就是宫殿的 project；没有房间的旧记录仍按板块落。
+  append(env, recordLine({ id: 'card_e4k2p', room: '皮肤', kind: '报错', text: '条目正文' }))
+  await box.sweep()
+  const cardIntent = readIntent(env, 'arch_card_e4k2p_r1')
+  assert.equal(cardIntent.meta.project, '皮肤')
+  assert.equal(cardIntent.meta.topic, '报错')
 })
 
 test('a sweep that finds an unwritten intent reconciles before sending and never double-writes', async t => {

@@ -1,0 +1,20 @@
+[
+  {
+    "file": "page.png",
+    "state": null,
+    "size": "460x980",
+    "zoom": 1,
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": [
+      {
+        "rule": "smallText",
+        "label": "文字小于 11px",
+        "count": 1,
+        "examples": [
+          "p.mp-kicker「DSH · 长期记忆」（10.5px）"
+        ]
+      }
+    ]
+  }
+]

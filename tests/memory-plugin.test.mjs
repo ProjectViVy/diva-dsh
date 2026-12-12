@@ -3717,15 +3717,182 @@ test('memory panel pages large cards while preserving selections across pages', 
   let nodes = render()
   assert.equal(nodes.filter(node => node.type === 'article').length, 50)
   nodes.find(node => node.props['aria-label'] === '选择记忆：记忆 0').props.onChange({ target: { checked: true } })
-  render().find(node => node.type === 'button' && node.children.includes('记忆下一页')).props.onClick()
+  render().find(node => node.type === 'button' && node.children.includes('下一页')).props.onClick()
   nodes = render()
   assert.ok(nodes.some(node => node.props['aria-label'] === '选择记忆：记忆 50'))
   nodes.find(node => node.props['aria-label'] === '选择记忆：记忆 50').props.onChange({ target: { checked: true } })
   nodes = render()
   assert.ok(nodes.some(node => node.type === 'p' && node.children.some(text => typeof text === 'string' && text.includes('已选择 2 条'))))
   assert.equal(nodes.find(node => node.type === 'button' && node.children.includes('合并所选')).props.disabled, false)
-  nodes.find(node => node.type === 'button' && node.children.includes('记忆下一页')).props.onClick()
+  nodes.find(node => node.type === 'button' && node.children.includes('下一页')).props.onClick()
   assert.ok(render().some(node => node.props['aria-label'] === '选择记忆：记忆 124'))
+})
+
+test('memory list is ordered by time, newest first by default', () => {
+  let exported, index = 0
+  const state = []
+  // 重要性/置顶与时间故意错开：旧列表会先出重要那条，时间线必须把 11-01 放最前。
+  state[0] = {
+    records: [
+      { id: 'late', text: '十一月三日重要度极高', importance: 95, pinned: true, createdAt: '2026-11-03T10:00:00.000Z', platform: 'qq', clarity: 'vivid' },
+      { id: 'early', text: '十一月一日', importance: 10, createdAt: '2026-11-01T09:00:00.000Z', platform: 'local', clarity: 'clear' },
+      { id: 'mid', text: '十一月二日', importance: 80, createdAt: '2026-11-02T12:30:00.000Z', platform: 'qq', clarity: 'fuzzy', retiredAt: '2026-11-05T00:00:00.000Z' },
+    ],
+    status: {}, config: {},
+  }
+  const React = { createElement: (type, props, ...children) => ({ type, props: props || {}, children }), useState: value => { const i = index++; if (!(i in state)) state[i] = value; return [state[i], next => { state[i] = typeof next === 'function' ? next(state[i]) : next }] }, useEffect: () => {}, useRef: value => ({ current: value }), useCallback: fn => fn }
+  const window = { __ModuleLoader__: { load: ({ factory }) => { exported = factory(() => React) } } }
+  runInNewContext(readFileSync(resolve('plugins/memory/src/client.js'), 'utf8'), { window })
+  const entries = []; exported.apply({ slots: { inject: (_slot, fn) => fn(), register: (options, component) => entries.push({ options, component }) } })
+  const component = entries.find(entry => entry.options.key === 'memory').component
+  const walk = node => node && typeof node === 'object' ? [node, ...node.children.flat(Infinity).flatMap(walk)] : []
+  const render = () => { index = 0; return walk(component()) }
+  const titles = nodes => nodes.filter(node => node.type === 'strong' && node.props.className === 'mp-rec-title').map(node => node.children.join(''))
+  assert.deepEqual(titles(render()), ['十一月三日重要度极高', '十一月二日', '十一月一日'], '默认最新→最早，不受置顶/重要度插队')
+  render().find(node => node.props['aria-label'] === '排序方式').props.onChange({ target: { value: 'oldest' } })
+  assert.deepEqual(titles(render()), ['十一月一日', '十一月二日', '十一月三日重要度极高'], '最早→最新是严格升序')
+  render().find(node => node.props['aria-label'] === '排序方式').props.onChange({ target: { value: 'importance' } })
+  assert.deepEqual(titles(render()), ['十一月三日重要度极高', '十一月二日', '十一月一日'], '重要度优先仍可用')
+})
+
+test('memory list filters by keyword, platform, clarity, archive state and flag', () => {
+  let exported, index = 0
+  const state = []
+  state[0] = {
+    records: [
+      { id: 'qq-active', text: '群里讨论发布计划', platform: 'qq', clarity: 'clear', createdAt: '2026-11-04T10:00:00.000Z', tags: [] },
+      { id: 'qq-retired', text: '旧群聊已经退色', platform: 'qq', clarity: 'fuzzy', createdAt: '2026-11-02T10:00:00.000Z', retiredAt: '2026-11-06T00:00:00.000Z', tags: [] },
+      { id: 'local-owner', text: '和主人约定周五复盘', platform: 'local', clarity: 'vivid', createdAt: '2026-11-03T10:00:00.000Z', tags: ['owner'] },
+      { id: 'bili-share', text: 'B站公开冲浪', platform: 'bili', clarity: 'vivid', createdAt: '2026-11-01T10:00:00.000Z', tags: ['merged'] },
+    ],
+    status: {}, config: {},
+  }
+  const React = { createElement: (type, props, ...children) => ({ type, props: props || {}, children }), useState: value => { const i = index++; if (!(i in state)) state[i] = value; return [state[i], next => { state[i] = typeof next === 'function' ? next(state[i]) : next }] }, useEffect: () => {}, useRef: value => ({ current: value }), useCallback: fn => fn }
+  const window = { __ModuleLoader__: { load: ({ factory }) => { exported = factory(() => React) } } }
+  runInNewContext(readFileSync(resolve('plugins/memory/src/client.js'), 'utf8'), { window })
+  const entries = []; exported.apply({ slots: { inject: (_slot, fn) => fn(), register: (options, component) => entries.push({ options, component }) } })
+  const component = entries.find(entry => entry.options.key === 'memory').component
+  const walk = node => node && typeof node === 'object' ? [node, ...node.children.flat(Infinity).flatMap(walk)] : []
+  const render = () => { index = 0; return walk(component()) }
+  const rows = nodes => nodes.filter(node => String(node.props['aria-label'] ?? '').startsWith('选择记忆：')).map(node => node.props['aria-label'])
+  const pick = (nodes, label, value) => nodes.find(node => node.props['aria-label'] === label).props.onChange({ target: { value } })
+  const countLine = nodes => nodes.some(node => node.type === 'p' && node.children.some(text => typeof text === 'string' && text.includes('筛选后 1 条')))
+  assert.equal(rows(render()).length, 4)
+  pick(render(), '搜索记忆', '复盘')
+  assert.deepEqual(rows(render()), ['选择记忆：和主人约定周五复盘'])
+  assert.ok(countLine(render()), '筛选后状态行要跟着变')
+  pick(render(), '搜索记忆', '')
+  pick(render(), '平台筛选', 'qq')
+  assert.equal(rows(render()).length, 2)
+  pick(render(), '清晰度筛选', 'fuzzy')
+  assert.deepEqual(rows(render()), ['选择记忆：旧群聊已经退色'])
+  pick(render(), '清晰度筛选', 'all')
+  pick(render(), '归档筛选', 'active')
+  assert.equal(rows(render()).length, 1)
+  assert.deepEqual(rows(render()), ['选择记忆：群里讨论发布计划'])
+  pick(render(), '归档筛选', 'all')
+  pick(render(), '平台筛选', 'all')
+  pick(render(), '标记筛选', 'merged')
+  assert.deepEqual(rows(render()), ['选择记忆：B站公开冲浪'])
+  pick(render(), '标记筛选', 'all')
+  assert.equal(rows(render()).length, 4)
+})
+
+test('memory list names the active filters when nothing matches and can clear them', () => {
+  let exported, index = 0
+  const state = []
+  state[0] = { records: [{ id: 'one', text: '只有这一条', platform: 'qq', clarity: 'clear', createdAt: '2026-11-01T10:00:00.000Z', tags: [] }], status: {}, config: {} }
+  const React = { createElement: (type, props, ...children) => ({ type, props: props || {}, children }), useState: value => { const i = index++; if (!(i in state)) state[i] = value; return [state[i], next => { state[i] = typeof next === 'function' ? next(state[i]) : next }] }, useEffect: () => {}, useRef: value => ({ current: value }), useCallback: fn => fn }
+  const window = { __ModuleLoader__: { load: ({ factory }) => { exported = factory(() => React) } } }
+  runInNewContext(readFileSync(resolve('plugins/memory/src/client.js'), 'utf8'), { window })
+  const entries = []; exported.apply({ slots: { inject: (_slot, fn) => fn(), register: (options, component) => entries.push({ options, component }) } })
+  const component = entries.find(entry => entry.options.key === 'memory').component
+  const walk = node => node && typeof node === 'object' ? [node, ...node.children.flat(Infinity).flatMap(walk)] : []
+  const render = () => { index = 0; return walk(component()) }
+  render().find(node => node.props['aria-label'] === '搜索记忆').props.onChange({ target: { value: '不存在的关键词' } })
+  const visible = render().flatMap(node => node.children.filter(child => typeof child === 'string')).join(' ')
+  assert.match(visible, /关键词「不存在的关键词」/)
+  assert.equal(render().filter(node => node.type === 'article').length, 0)
+  const resets = render().filter(node => node.type === 'button' && node.children.includes('重置筛选'))
+  assert.ok(resets.length >= 1, '空态要有重置入口')
+  resets.at(-1).props.onClick()
+  assert.equal(render().filter(node => node.type === 'article').length, 1)
+})
+
+test('memory list marks archived records and counts them in the archive filter', () => {
+  let exported, index = 0
+  const state = []
+  state[0] = {
+    records: [
+      { id: 'live', text: '还在用的记忆', platform: 'qq', clarity: 'clear', createdAt: '2026-11-02T10:00:00.000Z', tags: [] },
+      { id: 'gone', text: '已经入档的记忆', platform: 'qq', clarity: 'fuzzy', createdAt: '2026-11-01T10:00:00.000Z', retiredAt: '2026-11-05T00:00:00.000Z', tags: [] },
+    ],
+    status: {}, config: {},
+  }
+  const React = { createElement: (type, props, ...children) => ({ type, props: props || {}, children }), useState: value => { const i = index++; if (!(i in state)) state[i] = value; return [state[i], () => {}] }, useEffect: () => {}, useRef: value => ({ current: value }), useCallback: fn => fn }
+  const window = { __ModuleLoader__: { load: ({ factory }) => { exported = factory(() => React) } } }
+  runInNewContext(readFileSync(resolve('plugins/memory/src/client.js'), 'utf8'), { window })
+  const entries = []; exported.apply({ slots: { inject: (_slot, fn) => fn(), register: (options, component) => entries.push({ options, component }) } })
+  const walk = node => node && typeof node === 'object' ? [node, ...node.children.flat(Infinity).flatMap(walk)] : []
+  const nodes = walk(entries.find(entry => entry.options.key === 'memory').component())
+  const visible = nodes.flatMap(node => node.children.filter(child => typeof child === 'string')).join(' ')
+  assert.match(visible, /已入档/)
+  const archive = nodes.find(node => node.props['aria-label'] === '归档筛选')
+  const labels = archive.children.map(option => option.children.join(''))
+  assert.ok(labels.includes('仅已入档（1）'), '归档筛选要带上真实条数')
+  assert.ok(labels.includes('仅在用（1）'), '在用条数不含已入档')
+})
+
+test('memory list folds long text per row and expands on demand', () => {
+  let exported, index = 0
+  const state = []
+  const long = '长'.repeat(200)
+  state[0] = {
+    records: [
+      { id: 'long', text: long, botReply: '一'.repeat(120), platform: 'qq', clarity: 'clear', createdAt: '2026-11-02T10:00:00.000Z', tags: [] },
+      { id: 'short', text: '短记忆', platform: 'qq', clarity: 'clear', createdAt: '2026-11-01T10:00:00.000Z', tags: [] },
+    ],
+    status: {}, config: {},
+  }
+  const React = { createElement: (type, props, ...children) => ({ type, props: props || {}, children }), useState: value => { const i = index++; if (!(i in state)) state[i] = value; return [state[i], next => { state[i] = typeof next === 'function' ? next(state[i]) : next }] }, useEffect: () => {}, useRef: value => ({ current: value }), useCallback: fn => fn }
+  const window = { __ModuleLoader__: { load: ({ factory }) => { exported = factory(() => React) } } }
+  runInNewContext(readFileSync(resolve('plugins/memory/src/client.js'), 'utf8'), { window })
+  const entries = []; exported.apply({ slots: { inject: (_slot, fn) => fn(), register: (options, component) => entries.push({ options, component }) } })
+  const component = entries.find(entry => entry.options.key === 'memory').component
+  const walk = node => node && typeof node === 'object' ? [node, ...node.children.flat(Infinity).flatMap(walk)] : []
+  const render = () => { index = 0; return walk(component()) }
+  const expand = label => render().find(node => node.type === 'button' && node.children.includes(label))
+  assert.equal(render().filter(node => node.type === 'button' && node.children.includes('展开全文')).length, 1, '只有长文才出现展开按钮')
+  const longNode = () => render().find(node => node.type === 'p' && String(node.props.className ?? '').startsWith('mp-rec-text') && node.children.join('').includes(long))
+  assert.equal(longNode().props.className, 'mp-rec-text', '折叠是类名控制，正文仍在 DOM 里')
+  assert.ok(longNode().children.join('').includes(long))
+  expand('展开全文').props.onClick()
+  assert.equal(longNode().props.className, 'mp-rec-text open')
+  assert.equal(expand('收起').children.join(''), '收起')
+  expand('收起').props.onClick()
+  assert.equal(longNode().props.className, 'mp-rec-text')
+})
+
+test('memory list page size changes rows per page and returns to the first page', () => {
+  let exported, index = 0
+  const state = []
+  state[0] = { records: Array.from({ length: 60 }, (_, i) => ({ id: String(i), text: `记忆 ${i}`, platform: 'qq', clarity: 'clear', createdAt: `2026-11-${String(Math.floor(i / 5) + 1).padStart(2, '0')}T0${i % 5}:00:00.000Z`, tags: [] })), status: {}, config: {} }
+  const React = { createElement: (type, props, ...children) => ({ type, props: props || {}, children }), useState: value => { const i = index++; if (!(i in state)) state[i] = value; return [state[i], next => { state[i] = typeof next === 'function' ? next(state[i]) : next }] }, useEffect: () => {}, useRef: value => ({ current: value }), useCallback: fn => fn }
+  const window = { __ModuleLoader__: { load: ({ factory }) => { exported = factory(() => React) } } }
+  runInNewContext(readFileSync(resolve('plugins/memory/src/client.js'), 'utf8'), { window })
+  const entries = []; exported.apply({ slots: { inject: (_slot, fn) => fn(), register: (options, component) => entries.push({ options, component }) } })
+  const component = entries.find(entry => entry.options.key === 'memory').component
+  const walk = node => node && typeof node === 'object' ? [node, ...node.children.flat(Infinity).flatMap(walk)] : []
+  const render = () => { index = 0; return walk(component()) }
+  const pageLine = nodes => nodes.filter(node => node.type === 'span' && node.children.some(child => typeof child === 'string' && child.startsWith('第 '))).map(node => node.children.join(''))
+  assert.equal(render().filter(node => node.type === 'article').length, 50)
+  assert.ok(pageLine(render()).includes('第 1 / 2 页'))
+  render().find(node => node.type === 'button' && node.children.includes('下一页')).props.onClick()
+  assert.equal(render().filter(node => node.type === 'article').length, 10)
+  assert.ok(pageLine(render()).includes('第 2 / 2 页'))
+  render().find(node => node.props['aria-label'] === '每页条数').props.onChange({ target: { value: '100' } })
+  assert.equal(render().filter(node => node.type === 'article').length, 60)
+  assert.ok(pageLine(render()).includes('第 1 / 1 页'))
 })
 
 test('memory panel explains and disables batch actions above their limits', () => {

@@ -45,6 +45,26 @@ sourceRuntimeInvocation(ROOT, ['--profile', PROFILE, '--patch', join(ROOT, SUPER
 之后全部当 app 参数（`apps/cli/src/args.ts` 的 `passThroughOptions`）。
 路径常量 `SUPERAGENT_ROUTER_OVERLAY` 在 `scripts/lib/source.mjs`，启动器与测试共用。
 
+## 为什么还需要一个 git patch：主会话掩码
+
+preset 只是「供得上」工具。`dsh-superagent` 在 `Sessions.decorate()` 里还给主会话套了一张白名单：
+
+```ts
+if (master) agent.ctx.tools.restrict({ allow: [...] })   // 只留 skill / 壳 / read / job / UI
+```
+
+`tools.restrict()` 掩的是 agent **继承来的全局工具**，preset 挂的 delegation 工具正好在这一层，
+于是被整张盖掉；agent 自己 scope 上注册的 `orchestrator_*` 不受影响。
+2026-12-11 的实测：overlay 已生效（活的 `agentPresets/read` 里有 delegation 组）、
+同宿主新开的 router 会话 39 个工具，但主会话仍是 32 个、一个 delegation 都没有。
+
+所以 `patches/superagent-master-delegation.patch` 把那张白名单换成
+`MAIN_TOOLS` + `MAIN_TOOLS.filter(name => agent.ctx.tools.get(name, parent))`：
+preset 供的六个名字留下，profile 没供的（没加 `--patch` 时）自动漏掉——
+`tools.restrict()` 对看不见的名字会抛错，照抄名字会把主会话直接弄挂。
+
+分工：**preset 配置走 overlay，掩码逻辑走 git patch。**
+
 ## 影响面
 
 - 只替换 `dsh-superagent-router-preset` 这一条；ticket worker 的 `dsh-superagent-worker`
@@ -65,20 +85,23 @@ overlay 里的插件行是上游 router preset 的副本，`tests/superagent-rou
 
 ## 验证
 
-1. `node --test tests/superagent-router-overlay.test.mjs`（6 例：结构 / 身份 / 漂移 / delegation 组 /
-   不在 git patch 清单 / 启动器参数顺序）。反向验证：删掉 delegation 组会红 2 例。
+1. `node tests/superagent-router-overlay.test.mjs`（7 例：结构 / 身份 / 漂移 / delegation 组 /
+   不在 git patch 清单 / 启动器参数顺序 / master 掩码保留六个工具）。
+   反向验证：删掉 delegation 组会红 2 例；删掉 `superagent-master-delegation.patch` 的 `MAIN_TOOLS`
+   行或把它从清单里拿掉，新那例会红。
 2. 组合预检：`dsh --profile superagent-local --patch patches/superagent-router-delegation.patch.yml --dump-config`
    里 `dsh-superagent-router-preset` 只出现一次，且 plugins 末尾有 `delegation` 组。
-3. 重启后（主人在外部终端执行）：
+   掩码在构建产物里核对：`superagent/lib/index.js` 的 `MAIN_TOOLS` + `restrict({ allow })`。
+3. 重启后（主人在外部终端执行，改了 `superagent/lib` 就必须重启）：
 
 | 编号 | 验收 |
 | --- | --- |
 | A1 | 启动日志无 `patch: entry` / `name mismatch` / `config conflict` |
-| A2 | 日常会话第一条 `request/header` 从 31 个工具变 37 个（+`subagent` `list_agents` `send_message` `wait_agent` `interrupt_agent` `list_subagent_models`） |
+| A2 | 日常会话第一条 `request/header` 从 32 个工具变 38 个（+`subagent` `list_agents` `send_message` `wait_agent` `interrupt_agent` `list_subagent_models`） |
 | A3 | 一句话派活 → `list_agents` 出现子会话，子会话完成并回报 |
 | A4 | `send_message` 追问能续跑 |
 | A5 | ticket worker / 通知 / 看板 / 面板不变 |
-| A6 | 去掉 `--patch` 后重启，六个工具干净消失 |
+| A6 | 去掉 `--patch` 后重启：主会话照常起来（掩码过滤掉六个名字），六个工具干净消失 |
 
 ## 回滚
 

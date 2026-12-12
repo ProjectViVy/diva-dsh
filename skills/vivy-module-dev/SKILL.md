@@ -96,22 +96,28 @@ main.<prefix>-panel            height:100% · flex column · overflow:hidden · 
 
 ## 4. 左栏入口与分组（最容易错的地方）
 
-侧栏只有**三段**，新面板只能落在 `VIVY心核` 或 `VIVY工具`：
+侧栏只有**三段**：常驻行、两个组，以及**不合组的野生行**：
 
 | 区域 | 放什么 | 判据 |
 | --- | --- | --- |
-| 常驻行（在两组之上） | `日常`(-5)、`插件`(0)，`自动化任务`(10) 在组头部之上 | `sidebar-core.js` 的 `KEEP` + 结构性识别（见下） |
-| `VIVY心核` | 产品面板：SurfCore、Superagent、记忆卡片、记忆宫殿、人格、进化、我看到了 | 未声明、未命中 `TOOL` → 归心核 |
+| 常驻行（在两组之上） | `日常`(-5)、`插件`(0)、`自动化任务`(10)，`更多` 在两组之后 | `sidebar-core.js` 的 `KEEP` + 结构性识别（见下） |
+| `VIVY心核` | 产品面板：SurfCore、Superagent、记忆卡片、surfchannel、记忆宫殿、人格、进化、我看到了 | 命中 `HEART` 或图标声明 `data-vivy-group="heart"` |
 | `VIVY工具` | 工具面板：个人助手、技能与连接器、上下文洞察、MSP | 命中 `TOOL` 或图标声明 `data-vivy-group="tools"` |
-| 列表末尾 | `更多` | `TAIL`，永远在两组之后 |
+| 野生行 | 谁都没认领的面板 | 上面都不命中：不带头、不加行标记、不折叠、也不搬动 |
 
-**判据优先级**（脚本 `sidebar-core.js` 自上而下）：
+**判据优先级**（脚本 `sidebar-core.js`）：
 
-1. **声明**：行内任意元素（通常就是你的图标 `<svg>`）带 `data-vivy-group="tools|core"` —— 最高优先级，语言无关；
+1. **声明**：行内任意元素（通常就是你的图标 `<svg>`）带 `data-vivy-group="heart|tools"` —— 最高优先级，语言无关；
 2. **结构**：行按钮带 `aria-haspopup="menu"` → 认作 `更多`；宽栏下整行没有取消固定按钮 → 认作固定面板行（`插件`）；
-3. **标签白名单**：`TOOL` / `KEEP` 的中英文字面量（窄栏没有取消固定按钮时也靠它）；
-4. **位置边界**：工具块是一条连续后缀 —— 从第一个工具成员开始，其后所有非成员行都算工具。
-   所以即使 `order` 排到了工具之后，未知面板也只会「归错组」，不会变成孤行、也不会被心核的折叠带走。
+3. **标签白名单**：`HEART` / `TOOL` / `KEEP` 的中英文字面量（窄栏没有取消固定按钮时也靠它）；
+4. **都不命中 → 野生**。2026-12-11 起心核也**不再是兜底**：没进白名单就没有组。
+
+**位置不参与判据**（2026-12-11 起）。`order` 只决定插件之间的先后；脚本把**有组**的行搬进
+它自己的组块（`sidebar-core.js` 的「成员列表的规范顺序」那一段），所以：
+
+- `order` 落在另一组区间、或声明与位置不符时，行会被**移动**到它声明的那一组，而不是按位置改判
+  （按位置改判会连整组一起吞掉：12-03 的 MSP、12-11 的 `IM机器人` 都是这个坑）；
+- 野生行不参与那段排序：它留在 shell 给它的位置，两个组怎么折叠都不影响它。
 
 **注册写法**（两处，缺一不可）：
 
@@ -121,22 +127,26 @@ ctx.slots.inject('sidebar.panellist', () => ctx.slots.register(
 ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: '<id>' }, Panel))
 ```
 
-**声明写法**（工具面板建议都写，省掉「标签改了就归错组」）：图标组件的根 `<svg ... data-vivy-group="tools">`。
+**声明写法**（推荐，语言无关、改标签也不掉组）：图标组件的根 `<svg ... data-vivy-group="heart">`
+或 `"tools"`。
 
-**order 区间（硬规矩）**：
+**order 区间（硬规矩，管组内先后与门禁口径）**：
 
-- `VIVY心核` 成员：**10–16**（当前 10/10/10/12/13/14/15/16，同值按注册顺序）
+- `VIVY心核` 成员：**10–16**（当前 10/10/10/12/12/13/14/15/16，同值按注册顺序）
 - `VIVY工具` 成员：**17–29**
-- ≥30 的面板：**必须**声明成 tools（标签进 `TOOL` 或图标带 `data-vivy-group="tools"`）。
-  不声明也能靠第 4 条「位置边界」兜住折叠，但那是兜底，不是许可。
-- 标签是本地化的：`TOOL`/`KEEP` 只认中文和英文，所以**新面板请用固定的产品名做标签**（如 `MSP`），
-  不要把标签做成会变的翻译串；工具面板优先用图标声明。
+- ≥30 的面板：**必须**声明成 tools（标签进 `TOOL` 或图标带 `data-vivy-group="tools"`），
+  否则门禁 `vivy-module-standard` 会先挡——它是产品错误（一个工具被放进了心核），不是渲染错误。
+- 标签是本地化的：`HEART`/`TOOL`/`KEEP` 只认中文和英文，所以**新面板请用固定的产品名做标签**
+  （如 `MSP`），不要把标签做成会变的翻译串；优先用图标声明。
+- 代价说清楚：白名单是**按标签**认的，面板改名而不改白名单，它就从组里掉出去变成野生行。
 
 **每加一个面板，必做三件事**：
 
-1. 工具面板：标签加进 `sidebar-core.js` 的 `TOOL`，或图标加 `data-vivy-group="tools"`；心核面板：确认 order 在 10–16；
+1. 给它一个组：图标声明 `data-vivy-group="heart|tools"`，或把标签加进 `sidebar-core.js` 的
+   `HEART` / `TOOL`；**不写就是野生行**，不会有人替你兜底；
 2. `tests/vivy-sidebar-core.test.mjs` 的 `LABELS` fixture 加同一行，保持 fixture 与线上一致；
-3. 跑 `node tests/vivy-module-standard.test.mjs` —— 它检查「注册了左栏入口却没登记分组」和「新面板没有骨架」。
+3. 跑 `node tests/vivy-module-standard.test.mjs` —— 它检查「注册了左栏入口却没登记分组」、
+   「group 与白名单/order 区间对不上」和「新面板没有骨架」。
 
 ## 5. 新模块 checklist
 
@@ -146,7 +156,7 @@ ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: '<id>' },
 - [ ] `cordis.patch.yml`：按 id 插入本插件
 - [ ] `index.js`：宿主入口，路由都在这里（客户端不放业务判断）
 - [ ] `src/client.js`：`window.__ModuleLoader__.load({...})`，按 §1 骨架写，注册 `main` + `sidebar.panellist`
-- [ ] 侧栏：标签进 `TOOL` / 图标带 `data-vivy-group`，或确认在心核 order 区间；fixture 同步（§4）
+- [ ] 侧栏：给它一个组——图标带 `data-vivy-group="heart|tools"`，或标签进 `HEART` / `TOOL`；不写就是野生行。fixture 同步（§4）
 - [ ] README：一节「面板」说明入口 id/order/标签与三态行为
 - [ ] `scripts/setup-<name>.mjs` 接线 + `scripts/lib/component-setup.mjs` 的 `componentPackages()` 登记
 - [ ] `tests/<name>*.test.mjs` 一条：注册项是 `main` + `sidebar.panellist`，且 label/order 符合本节

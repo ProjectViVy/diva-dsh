@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>和她一起 · 静态预览</title>
+<style>
+  :root {
+    --dsw-alias-label-primary: #1f2329;
+    --dsw-alias-label-secondary: rgba(0, 0, 0, 0.6);
+    --dsw-alias-border-l3: rgba(127, 127, 127, 0.4);
+    --dsw-alias-interactive-bg-hover: rgba(127, 127, 127, 0.1);
+    --dsw-alias-brand-primary: #2aa8a4;
+    --dsw-alias-state-business-tertiary: rgba(42, 168, 164, 0.12);
+    --dsw-alias-state-error-primary: #c43b3b;
+    --vivy-serif: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+    --vivy-sans: "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: #faf7f1;
+    color: var(--dsw-alias-label-primary);
+    font-family: var(--vivy-sans);
+    display: flex;
+    flex-direction: column;
+  }
+  /* Session header: title left, actions seat right. */
+  .fake-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 52px;
+    padding: 0 18px;
+    border-bottom: 1px solid rgba(127, 127, 127, 0.18);
+    flex: none;
+  }
+  .fake-title { font-size: 14px; font-weight: 600; }
+  .fake-actions { display: flex; align-items: center; gap: 8px; min-height: 22px; }
+  .fake-utilities { margin-left: auto; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+  /* The hero, copied from ui-conversation + the DIVA skin's geometry. */
+  .fake-content { flex: 1; display: flex; align-items: center; justify-content: center; padding: 0 24px; }
+  .stack { display: flex; flex-direction: column; align-items: stretch; gap: 12px; width: 100%; max-width: 760px; }
+  .headline {
+    display: flex; flex-wrap: wrap; column-gap: 10px; row-gap: 12px;
+    align-items: center; justify-content: center;
+    font-size: 26px; line-height: 32px; font-weight: 500;
+    color: var(--dsw-alias-label-primary);
+  }
+  .fishHitbox {
+    display: inline-flex; flex: none; align-items: center; justify-content: center;
+    width: 24px; height: 24px;
+  }
+  .gem {
+    width: 20px; height: 20px; transform: rotate(45deg);
+    background: linear-gradient(135deg, #2aa8a4, #fbf7f0);
+    border-radius: 3px;
+  }
+  .titleGroup { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; column-gap: 7px; row-gap: 4px; min-width: 0; }
+  .titleGroup > span:not(.previewBadge) { font-size: 0; }
+  .titleGroup > span:not(.previewBadge)::after {
+    content: "寻找真心之旅";
+    font-family: var(--vivy-serif);
+    font-size: 34px; line-height: 44px; font-weight: 600; letter-spacing: 0.12em;
+    color: var(--dsw-alias-label-primary);
+  }
+  .previewBadge {
+    align-self: flex-start; margin-top: 2px; padding: 1px 7px 0;
+    border: 0.5px solid var(--dsw-alias-interactive-bg-hover); border-radius: 999px;
+    font-family: var(--vivy-sans); font-size: 11px; line-height: 18px; font-weight: 500;
+    letter-spacing: 0.12em; background: var(--dsw-alias-state-business-tertiary);
+  }
+  .workspace-row { display: flex; align-items: center; gap: 8px; padding-left: 8px; min-height: 28px; font-size: 13px; color: var(--dsw-alias-label-secondary); }
+  .composer-card {
+    min-height: 96px; border: 1px solid rgba(127, 127, 127, 0.24); border-radius: 14px;
+    background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+    display: flex; align-items: flex-start; padding: 16px 18px;
+    font-size: 13px; color: rgba(0, 0, 0, 0.42);
+  }
+  .note { position: fixed; left: 18px; bottom: 14px; font-size: 11px; color: rgba(0, 0, 0, 0.42); }
+</style>
+</head>
+<body>
+  <header class="fake-header">
+    <span class="fake-title">新会话</span>
+    <div class="fake-actions" id="fake-actions"></div>
+    <span class="fake-utilities">日程 · 设定</span>
+  </header>
+  <main class="fake-content" data-conversation-content data-conversation-region="chat" data-conversation-session="session-preview">
+    <div class="stack">
+      <div class="headline">
+        <span class="fishHitbox"><span class="gem"></span></span>
+        <span class="titleGroup">
+          <span></span>
+          <span class="previewBadge">STUDIO</span>
+        </span>
+      </div>
+      <div class="workspace-row">diva-dsh</div>
+      <div class="composer-card">问点什么…</div>
+    </div>
+  </main>
+  <p class="note">静态预览：DOM 结构照 ui-conversation 的 hero + 皮肤几何；按钮与 chip 由 dsh-laputa/src/client.js 现场挂载。</p>
+
+  <script>
+    const params = new URLSearchParams(location.search)
+    window.__ENGAGED__ = params.get('engaged') === '1'
+    window.__LOCKED__ = params.get('locked') === '1'
+    window.__FAIL__ = params.get('fail') === '1'
+
+    let engaged = window.__ENGAGED__
+    window.fetch = async (url, options) => {
+      const body = options && typeof options.body === 'string' ? JSON.parse(options.body) : undefined
+      const reply = (status, value) => ({
+        ok: status >= 200 && status < 300,
+        status,
+        json: async () => value,
+      })
+      if (options && options.method === 'POST') {
+        if (window.__FAIL__) return reply(500, { ok: false, code: 'PERSIST_FAILED', error: '没能保存这个开关' })
+        engaged = body && body.engaged === true
+        return reply(200, { ok: true, sessionId: 'session-preview', engaged, locked: false, cutover: '2026-12-12T04:00:00.000Z' })
+      }
+      if (window.__FAIL__) return reply(500, { ok: false, code: 'PANEL_ERROR', error: '没能读取这个会话的状态' })
+      return reply(200, { ok: true, sessionId: 'session-preview', engaged, locked: window.__LOCKED__, cutover: '2026-12-12T04:00:00.000Z' })
+    }
+
+    window.__ModuleLoader__ = { load(config) { window.__LAPUTA__ = config } }
+  </script>
+  <script src="../../../plugins/dsh-laputa/src/client.js"></script>
+  <script>
+    // Minimal stand-ins for the plugin runtime the client half expects.
+    const h = (tag, props, ...children) => {
+      const element = document.createElement(tag)
+      for (const [key, value] of Object.entries(props || {})) {
+        if (key === 'className') element.className = value
+        else if (key === 'title') element.title = value
+        else if (key.startsWith('aria-') || key === 'role') element.setAttribute(key, value)
+      }
+      for (const child of children.flat()) if (child != null) element.append(child)
+      return element
+    }
+    const react = {
+      createElement: h,
+      useCallback: fn => fn,
+      useEffect: () => {},
+      useRef: value => ({ current: value }),
+      useState: initial => [typeof initial === 'boolean' ? window.__ENGAGED__ : initial, () => {}],
+    }
+
+    const captured = {}
+    const slots = {
+      inject(name, run) {
+        const component = run()
+        if (typeof component === 'function') captured[name] = component
+      },
+      register(_options, component) { return component },
+    }
+
+    const plugin = window.__LAPUTA__.factory(name => (name === 'react' ? react : {}))
+    plugin.apply({ slots })
+
+    // The header chip the real slot renderer would mount.
+    const chip = captured['conversation.session.header.actions']
+    if (typeof chip === 'function') {
+      const node = chip({ sessionId: 'session-preview' })
+      if (node !== null) document.getElementById('fake-actions').append(node)
+    }
+    // The settings section registered first also lands in `captured`; ignore it.
+  </script>
+</body>
+</html>

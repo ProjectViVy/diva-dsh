@@ -54,12 +54,11 @@ node scripts/spaces-check.mjs          # 或 --home <dir>、--json
 | `cloudEmbeddingDim` | `512` | 云端空间维度，必须与实测一致 |
 | `cloudEmbeddingTimeoutMs` | `15000` | 单次请求超时 |
 | `cloudEmbeddingBatch` | `16` | 每批输入条数 |
-| `recallInjectionEnabled` | `true` | 是否自动注入旧事 |
-| `recallTopK` | `4` | 最多注入几条 |
-| `recallMinScore` | `0.4` | 综合分阈值（0–1） |
-| `recallMaxChars` | `600` | 注入块字符预算 |
-| `recallTimeoutMs` | `1200` | 召回超时，超时退关键字 |
-| `recallExcludeSensitive` | `true` | 自动召回跳过敏感记忆 |
+| `indexInjectionEnabled` | `true` | 是否把房间目录（L1）注入上下文 |
+| `indexMaxTokens` | `200` | 房间目录的 token 预算 |
+| `searchExcludeSensitive` | `true` | 给模型的检索结果跳过敏感行 |
+
+> 2026-12-11：自动召回（`recall*` 六个配置）已拆除，改为房间目录 + 手动检索；详见 `docs/architecture.md` §10.5。
 
 ## 4. 接口
 

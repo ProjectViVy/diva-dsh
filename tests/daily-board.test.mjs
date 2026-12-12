@@ -154,7 +154,7 @@ test('保存：首次写入 version=1，文件在 daily/boards 下，读回同�
     const file = join(root, 'daily', 'boards', GOAL + '.json')
     assert.equal(existsSync(file), true)
     const raw = JSON.parse(readFileSync(file, 'utf8'))
-    assert.equal(raw.schema, 1)
+    assert.equal(raw.schema, 2, '写盘永远是 schema 2：看板只存布局')
     assert.equal(raw.goalId, GOAL)
     assert.equal(raw.version, 1)
 
@@ -168,14 +168,29 @@ test('保存：首次写入 version=1，文件在 daily/boards 下，读回同�
 test('保存：更新按 expectedVersion 递增，读回是新版本', () => {
   return withScene(async (root) => {
     const first = await saveBoard(root, { goalId: GOAL, expectedVersion: 0, columns: sampleColumns() })
-    const moved = seedColumns()
-    moved[1].cards.push(card('挪过来'))
-    const second = await saveBoard(root, { goalId: GOAL, expectedVersion: 1, columns: moved })
+    const renamed = seedColumns()
+    renamed[1].title = '在做'
+    const second = await saveBoard(root, { goalId: GOAL, expectedVersion: 1, columns: renamed })
     assert.equal(second.ok, true)
     assert.equal(second.created, false)
     assert.equal(second.board.version, 2)
-    assert.deepEqual(second.board.columns, moved)
+    assert.deepEqual(second.board.columns, renamed)
     assert.equal(first.board.version, 1)
+  })
+})
+
+test('保存：schema 2 落盘前清空 cards（卡片住在待办库，不写回看板文件）', () => {
+  return withScene(async (root) => {
+    const withCards = seedColumns()
+    withCards[1].cards.push(card('挪过来'))
+    const saved = await saveBoard(root, { goalId: GOAL, expectedVersion: 0, columns: withCards })
+    assert.equal(saved.ok, true)
+    const empty = [[], [], [], []]
+    assert.deepEqual(saved.board.columns.map((column) => column.cards), empty)
+    const raw = JSON.parse(readFileSync(join(root, 'daily', 'boards', GOAL + '.json'), 'utf8'))
+    assert.deepEqual(raw.columns.map((column) => column.cards), empty)
+    const read = await readBoard(root, GOAL)
+    assert.deepEqual(read.board.columns.map((column) => column.cards), empty)
   })
 })
 

@@ -171,7 +171,7 @@ test('the live service renders the owner-facing card for injection', async t => 
   // neutralizeEntries 存在时从活卡渲染（生产路径），这里 stub 即可。
   const service = createMemoryService({ stateDir: dir, qqConfigFile, biliMemory: { neutralizeEntries: records => records } })
   t.after(() => service.dispose())
-  await service.action('add', { text: '主人今天在接 ActMem 注入', scope: 'qq' })
+  await service.action('add', { text: '主人今天在接 ActMem 注入', scope: 'local', room: '记忆卡', entryId: 'e4k2p', tags: ['card'], raw: true })
   const text = service.cardPromptText('qq', 'group:1')
   assert.match(text, /主人今天在接 ActMem 注入/)
   assert.match(text, /记忆卡/)

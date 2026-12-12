@@ -98,24 +98,28 @@ test('a panel row is recognised whether or not the shell wraps it', () => {
 
 /* Two groups, two states: shutting one must not shut or move the other, so each
    carries its own header marker, its own nav attribute and its own stored key.
-   `心核` keeps the key it has always written, or an upgraded session would come
-   back with the group it had shut reopened. */
+   `心核` keeps the key it has always written — the group id became `heart` on
+   2026-12-11, but renaming the key would come back with the group it had shut
+   reopened. */
 test('each group keeps its own state', () => {
   const source = readFileSync(join(plugin, 'sidebar-core.js'), 'utf8')
-  assert.match(source, /dsh\.vivy\.sidebar\.\$\{id\}\.v1/)
-  assert.match(source, /data-diva-core/)
+  assert.match(source, /key: "dsh\.vivy\.sidebar\.core\.v1"/, '心核 must keep the key it has always written')
+  assert.match(source, /key: "dsh\.vivy\.sidebar\.tools\.v1"/)
+  assert.match(source, /data-diva-heart/)
   assert.match(source, /data-diva-tools/)
   assert.match(source, /head\.dataset\.divaHead = group\.id/)
   assert.match(source, /event\.currentTarget\.dataset\.divaHead/)
 })
 
-/* The header goes before the first member, so the position test has to read the
-   next sibling. Comparing previousSibling is never true, and re-inserting a node
-   that is already in place still emits remove+insert records — the nav observer
-   then re-enters on its own edit forever, freezing the page. */
+/* The header goes before the first member, and every later node moves only when
+   it is not already what comes next. Comparing previousSibling is never true,
+   and re-inserting a node that is already in place still emits remove+insert
+   records — the nav observer then re-enters on its own edit forever, freezing
+   the page. */
 test('the header settles instead of re-inserting itself', () => {
   const source = readFileSync(join(plugin, 'sidebar-core.js'), 'utf8')
-  assert.match(source, /nextSibling\s*!==\s*own\[0\]/, 'the position test must read the next sibling')
+  assert.match(source, /nextSibling\s*!==\s*top/, 'the header anchor must read the next sibling')
+  assert.match(source, /prev\.nextSibling\s*!==\s*node/, 'the walk must skip a node that is already in place')
   assert.doesNotMatch(source, /\.previousSibling/, 'a previousSibling comparison re-inserts on every pass')
 })
 
@@ -141,7 +145,7 @@ test('a resident row the shell filed behind the groups comes back in front of th
   assert.match(source, /nav\.insertBefore\(row, first\)/, 'a stray resident row is never moved back')
   // The first header anchors the resident rows: moving one in front of the tools
   // header would leave it between the two groups.
-  assert.match(source, /built\[0\]\[1\]/, 'the resident rows must be anchored to the first header')
+  assert.match(source, /const first = sequence\[0\]/, 'the resident rows must be anchored to the first header')
   // The More launcher closes the list; pulling it in front of the groups would
   // put the launcher above the groups it is meant to follow.
   assert.match(source, /TAIL/, 'the More launcher must be exempt from the move')
@@ -191,13 +195,20 @@ function resolveJsdom() {
    all. An older fixture gave every row an unpin button and no menu attribute on
    the launcher, which made both structural identities untestable — that is how
    the localised labels and MSP stayed green. */
-const LABELS = ['日常', '插件', 'SurfCore', 'Superagent', '自动化任务', '记忆卡片', '记忆宫殿', '人格', '进化', '我看到了', '个人助手', '技能与连接器', '上下文洞察', 'MSP', '更多']
-function navMarkup({ labels = LABELS, wide = true, declared = {}, more = '更多', fixed = '插件' } = {}) {
+const LABELS = ['日常', '插件', 'SurfCore', 'Superagent', '自动化任务', 'IM机器人', '记忆卡片', 'surfchannel', '记忆宫殿', '人格', '进化', '我看到了', '个人助手', '技能与连接器', '上下文洞察', 'MSP', '更多']
+/* `IM机器人` (dsh-im, order 10) is ordered into the 心核 range but belongs to the
+   tools, so the live row is the one case the script places by hand — and it is
+   recognised by this icon class, not by its label, which localises. */
+const ICONS = { 'IM机器人': 'dim-sidebarIcon' }
+function navMarkup({ labels = LABELS, wide = true, declared = {}, icons = ICONS, more = '更多', fixed = '插件' } = {}) {
   return labels.map((label) => {
     if (label === more) {
       return `<span class="moreAnchor_x"><button class="panelRow_x" aria-label="${label}" aria-haspopup="menu">${label}</button></span>`
     }
-    const mark = declared[label] === undefined ? '' : `<svg class="panelGlyph_x" data-vivy-group="${declared[label]}"></svg>`
+    const marked = declared[label] !== undefined || icons[label] !== undefined
+    const mark = marked
+      ? `<svg class="${icons[label] ?? 'panelGlyph_x'}"${declared[label] === undefined ? '' : ` data-vivy-group="${declared[label]}"`}></svg>`
+      : ''
     const inner = `<button class="panelRow_x" aria-label="${label}">${mark}${label}</button>`
     // The fixed panel and the rail both render no unpin control; the rail renders
     // none because `wide && canUnpin` is false for every row there.
@@ -206,10 +217,10 @@ function navMarkup({ labels = LABELS, wide = true, declared = {}, more = '更多
   }).join('')
 }
 
-async function railPage({ width = 36, labels = LABELS, declared = {}, more = '更多', fixed = '插件' } = {}) {
+async function railPage({ width = 36, labels = LABELS, declared = {}, icons = ICONS, more = '更多', fixed = '插件' } = {}) {
   const { JSDOM } = resolveJsdom()
   const dom = new JSDOM(
-    `<!doctype html><html><body><div class="root"><nav class="panelList_x">${navMarkup({ labels, wide: width > 80, declared, more, fixed })}</nav></div></body></html>`,
+    `<!doctype html><html><body><div class="root"><nav class="panelList_x">${navMarkup({ labels, wide: width > 80, declared, icons, more, fixed })}</nav></div></body></html>`,
     { runScripts: 'outside-only', url: 'http://localhost/', pretendToBeVisual: true },
   )
   const { window } = dom
@@ -243,7 +254,7 @@ const headOf = (document, id) => document.querySelector(`[data-diva-head="${id}"
 function assertBlocks(nav) {
   const order = [...nav.children]
   const headers = order.filter((el) => el.hasAttribute('data-diva-head')).map((el) => el.dataset.divaHead)
-  assert.deepEqual(headers, ['core', 'tools'], 'the two groups are not both there, in order')
+  assert.deepEqual(headers, ['heart', 'tools'], 'the two groups are not both there, in order')
   let current = null
   for (const el of order) {
     if (el.hasAttribute('data-diva-head')) current = el.dataset.divaHead
@@ -273,7 +284,7 @@ test('rail: the headers stay, the members step out, and each header becomes a fo
 
 test('rail: a folder opens one card beside it, listing only its own members', async () => {
   const { window, document } = await railPage()
-  const core = document.querySelector('[data-diva-head="core"]')
+  const core = document.querySelector('[data-diva-head="heart"]')
   core.click()
   await new Promise((resolve) => setTimeout(resolve, 120))
   const pop = document.getElementById('diva-group-pop')
@@ -282,14 +293,14 @@ test('rail: a folder opens one card beside it, listing only its own members', as
   assert.equal(core.dataset.divaOpen, 'true')
   assert.equal(pop.querySelector('.diva-core-pop-head').textContent, 'VIVY心核', 'the card does not name its group')
   const labels = [...pop.querySelectorAll('.diva-core-pop-label')].map((el) => el.textContent)
-  assert.deepEqual(labels, ['SurfCore', 'Superagent', '记忆卡片', '记忆宫殿', '人格', '进化', '我看到了'], 'the card does not list exactly the 心核 members')
+  assert.deepEqual(labels, ['SurfCore', 'Superagent', '记忆卡片', 'surfchannel', '记忆宫殿', '人格', '进化', '我看到了'], 'the card does not list exactly the 心核 members')
   assert.ok(labels.every((label) => !/上下文洞察/.test(label)), 'a tools panel leaked into 心核')
   assert.equal(window.document.querySelectorAll('.diva-core-pop').length, 1)
 })
 
 test('rail: the other folder takes the card over instead of stacking a second one', async () => {
   const { document } = await railPage()
-  const core = document.querySelector('[data-diva-head="core"]')
+  const core = document.querySelector('[data-diva-head="heart"]')
   const tools = document.querySelector('[data-diva-head="tools"]')
   core.click()
   await new Promise((resolve) => setTimeout(resolve, 100))
@@ -300,7 +311,7 @@ test('rail: the other folder takes the card over instead of stacking a second on
   assert.equal(pops[0].querySelector('.diva-core-pop-head').textContent, 'VIVY工具')
   assert.deepEqual(
     [...pops[0].querySelectorAll('.diva-core-pop-label')].map((el) => el.textContent),
-    ['个人助手', '技能与连接器', '上下文洞察', 'MSP'],
+    ['IM机器人', '个人助手', '技能与连接器', '上下文洞察', 'MSP'],
     'the tools card does not list the tools',
   )
   assert.equal(core.getAttribute('aria-expanded'), 'false', 'the folder that lost the card still claims it is open')
@@ -317,7 +328,7 @@ test('rail: a member picked in the card clicks the shell\'s own row and closes i
   const target = rowButtons.find((button) => button.getAttribute('aria-label') === '记忆宫殿')
   let clicks = 0
   target.addEventListener('click', () => { clicks += 1 })
-  document.querySelector('[data-diva-head="core"]').click()
+  document.querySelector('[data-diva-head="heart"]').click()
   await new Promise((resolve) => setTimeout(resolve, 100))
   const items = [...document.querySelectorAll('.diva-core-pop-item')]
   const item = items.find((el) => el.textContent === '记忆宫殿')
@@ -330,18 +341,18 @@ test('rail: a member picked in the card clicks the shell\'s own row and closes i
 
 test('rail: Escape puts the card away and hands focus back to its folder', async () => {
   const { window, document } = await railPage()
-  document.querySelector('[data-diva-head="core"]').click()
+  document.querySelector('[data-diva-head="heart"]').click()
   await new Promise((resolve) => setTimeout(resolve, 100))
   assert.notStrictEqual(document.getElementById('diva-group-pop'), null)
   window.document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   await new Promise((resolve) => setTimeout(resolve, 100))
   assert.equal(document.getElementById('diva-group-pop'), null, 'Escape does not close the card')
-  assert.equal(document.activeElement.dataset.divaHead, 'core', 'focus is not returned to the folder')
+  assert.equal(document.activeElement.dataset.divaHead, 'heart', 'focus is not returned to the folder')
 })
 
 test('rail: opening a folder never writes the wide layout\'s preference', async () => {
   const { window, document } = await railPage()
-  document.querySelector('[data-diva-head="core"]').click()
+  document.querySelector('[data-diva-head="heart"]').click()
   await new Promise((resolve) => setTimeout(resolve, 120))
   assert.equal(window.localStorage.getItem('dsh.vivy.sidebar.core.v1'), null, 'the rail wrote a group preference the wide list would come back to')
 })
@@ -351,12 +362,12 @@ test('rail: opening a folder never writes the wide layout\'s preference', async 
 test('wide: a header still shuts its own members and stores that', async () => {
   const { window, document, nav } = await railPage({ width: 228 })
   assert.equal(nav.dataset.divaRail, 'false', 'the wide layout was not recognised')
-  const core = document.querySelector('[data-diva-head="core"]')
+  const core = document.querySelector('[data-diva-head="heart"]')
   assert.equal(core.hasAttribute('aria-haspopup'), false, 'a wide accordion claims to open a card')
   core.click()
   await new Promise((resolve) => setTimeout(resolve, 100))
   assert.equal(core.getAttribute('aria-expanded'), 'false')
-  assert.equal(nav.getAttribute('data-diva-core'), 'collapsed', 'the wide layout did not record the shut group')
+  assert.equal(nav.getAttribute('data-diva-heart'), 'collapsed', 'the wide layout did not record the shut group')
   assert.equal(window.localStorage.getItem('dsh.vivy.sidebar.core.v1'), 'collapsed')
   assert.equal(document.getElementById('diva-group-pop'), null, 'the wide layout opened a rail card')
 })
@@ -380,10 +391,10 @@ test('a member never renders on the far side of the other group', async () => {
   const msp = members.find((row) => label(row) === 'MSP')
   assert.notStrictEqual(msp, undefined, 'the MSP row is not recognised as a member')
   assert.equal(msp.dataset.divaGroup, 'tools', 'MSP would be stranded in the tools block as a 心核 member')
-  const core = head('core')
+  const core = head('heart')
   core.click()
   await new Promise((resolve) => setTimeout(resolve, 100))
-  assert.equal(nav.dataset.divaCore, 'collapsed')
+  assert.equal(nav.dataset.divaHeart, 'collapsed')
   assert.equal(msp.dataset.divaGroup, 'tools', 'shutting 心核 rewrote a tools member')
   core.click()
   toolsHead.click()
@@ -392,23 +403,74 @@ test('a member never renders on the far side of the other group', async () => {
   assert.equal(msp.dataset.divaGroup, 'tools')
 })
 
-/* The 2026-12-03 fault, with a panel the script has never heard of: `order` past
-   the tools puts it inside the tools block, and its label (not in `TOOL`) filed it
-   under 心核 — a lone row that survived 心核's fold and vanished with 工具's. The
-   position rule now sweeps it into the block, so the fold has an owner for it. */
-test('an unknown panel sorted behind the tools folds with them instead of standing alone', async () => {
+/* 2026-12-11（主人）：心核也改成白名单制。没声明、又不在 HEART / TOOL 里的行**不归组**——
+   它保持 shell 给它的位置：不带头、不加行标记，两组的折叠都不碰它。这一条钉的是
+   「未知 = 野生」，不是「未知 = 心核」：后者会把一个谁都没认领的面板悄悄吸进组里。 */
+test('an unknown panel stays wild: no header, no fold, no mark', async () => {
   const labels = [...LABELS.slice(0, -1), '新面板', '更多']
   const { document, nav } = await railPage({ width: 228, labels })
   const row = navRow(nav, '新面板')
   assert.notStrictEqual(row, undefined, 'the fixture lost the unknown panel')
-  assert.equal(row.dataset.divaGroup, 'tools', 'a panel sorted behind the tools is filed as 心核 again')
+  assert.equal(row.dataset.divaGroup, undefined, 'an unnamed panel was filed into a group')
+  assert.ok(!row.classList.contains('diva-core-row'), 'an unnamed panel got the member mark')
   assertBlocks(nav)
-  /* Shutting 工具 takes every row of the block with it, the unknown one included;
-     shutting 心核 leaves it alone. */
-  headOf(document, 'tools').click()
+  /* No fold owns it: shutting either group leaves it standing. */
+  headOf(document, 'heart').click()
   await new Promise((resolve) => setTimeout(resolve, 100))
-  assert.equal(nav.dataset.divaTools, 'collapsed', 'shutting 工具 no longer folds the block')
-  assert.equal(row.dataset.divaGroup, 'tools', 'the unknown panel would outlive its own fold')
+  assert.equal(nav.dataset.divaHeart, 'collapsed', 'shutting 心核 no longer folds the block')
+  assert.equal(row.dataset.divaGroup, undefined, 'a 心核 fold claimed the wild row')
+  assertBlocks(nav)
+})
+
+/* 野生也不等于被搬走：真机上新行常落在列表末尾、甚至 `更多` 下面。它留在那儿，
+   只是没人认领——修复前它会被「从第一个工具成员往下全算工具」的旧判据吸进工具块。 */
+test('a panel that registers below the launcher stays wild where it is', async () => {
+  const labels = [...LABELS.filter((label) => label !== '更多'), '更多', '迟到面板']
+  const { nav } = await railPage({ width: 228, labels })
+  const row = navRow(nav, '迟到面板')
+  assert.notStrictEqual(row, undefined, 'the fixture lost the late panel')
+  assert.equal(row.dataset.divaGroup, undefined, 'a late panel was filed into a group')
+  assertBlocks(nav)
+  const order = [...nav.children]
+  assert.ok(order.indexOf(row) > order.indexOf(navRow(nav, '更多')), 'the wild row was moved')
+})
+
+/* `IM机器人` (dsh-im) registers at `order: 10`, inside the 心核 range, and belongs
+   in 工具. Filing it by label where it renders is the fault this pins: the block
+   rule reads the first tools member as the block's start, so a tools row at the
+   top would take 心核 down with it. The row is moved to the tail of the block
+   instead, and 心核 keeps every one of its own rows. */
+test('a third-party row ordered into the other range is re-homed into its block', async () => {
+  const { document, nav } = await railPage({ width: 228 })
+  const row = navRow(nav, 'IM机器人')
+  assert.notStrictEqual(row, undefined, 'the fixture lost the IM row')
+  assert.equal(row.dataset.divaGroup, 'tools', 'the IM row was not filed into 工具')
+  assert.equal(row.querySelector('[data-vivy-group]')?.getAttribute('data-vivy-group'), 'tools',
+    'the row does not carry the declaration its new group agrees with')
+  assertBlocks(nav)
+  assert.deepEqual(
+    [...nav.children]
+      .filter((el) => el.classList.contains('diva-core-row'))
+      .filter((el) => el.dataset.divaGroup === 'heart')
+      .map(labelOf),
+    ['SurfCore', 'Superagent', '记忆卡片', 'surfchannel', '记忆宫殿', '人格', '进化', '我看到了'],
+    'the re-homed row swallowed the 心核 block',
+  )
+  const order = [...nav.children]
+  assert.ok(order.indexOf(row) > order.indexOf(headOf(document, 'tools')), 'the re-homed row is not inside the tools block')
+  assert.ok(order.indexOf(row) < order.indexOf(navRow(nav, '更多')), 'the re-homed row left the launcher behind it')
+})
+
+/* The same row under another interface language: its label is translated, its
+   icon class is not, so the icon is what the script reads. A label-keyed
+   allow-list would file this row under 心核 and let it stand alone when 工具
+   shuts. */
+test('the re-homed row is recognised by its icon, not by its label', async () => {
+  const labels = LABELS.map((label) => (label === 'IM机器人' ? 'IM bots' : label))
+  const { nav } = await railPage({ width: 228, labels, icons: { 'IM bots': 'dim-sidebarIcon' } })
+  const row = navRow(nav, 'IM bots')
+  assert.notStrictEqual(row, undefined, 'the fixture lost the translated row')
+  assert.equal(row.dataset.divaGroup, 'tools', 'a translated label lost the group its icon declares')
   assertBlocks(nav)
 })
 
@@ -431,7 +493,7 @@ test('localised labels keep the launcher in the tail and the plugins row residen
      groups — the stray-row pass must not drag either one in front of a header. */
   const order = [...nav.children]
   assert.ok(order.indexOf(more) > order.indexOf(headOf(document, 'tools')), 'the launcher is no longer behind both groups')
-  assert.ok(order.indexOf(plugins) < order.indexOf(headOf(document, 'core')), 'the plugins row no longer sits above the groups')
+  assert.ok(order.indexOf(plugins) < order.indexOf(headOf(document, 'heart')), 'the plugins row no longer sits above the groups')
   assertBlocks(nav)
   // The tools block is still the tools: reading `Más` as a member did not take a
   // real row with it.
@@ -454,39 +516,39 @@ test('narrow rail: without unpin controls the whitelist still keeps the resident
   /* Unchanged grouping: 心核 holds the product panels, 工具 the tools plus MSP. */
   assert.deepEqual([...nav.children].filter((el) => el.classList.contains('diva-core-row'))
     .map((el) => el.querySelector('[class*="panelRow"]').getAttribute('aria-label')),
-  ['SurfCore', 'Superagent', '记忆卡片', '记忆宫殿', '人格', '进化', '我看到了', '个人助手', '技能与连接器', '上下文洞察', 'MSP'])
+  ['SurfCore', 'Superagent', '记忆卡片', 'surfchannel', '记忆宫殿', '人格', '进化', '我看到了', 'IM机器人', '个人助手', '技能与连接器', '上下文洞察', 'MSP'])
   assertBlocks(nav)
 })
 
-/* The row's own declaration outranks its label, and the position rule runs last
-   over the whole list: 人格 reads like a 心核 panel but declares tools, so the
-   tools block starts there and sweeps the rows behind it in; 修女 declares 心核 but
-   renders behind that block, so it folds with the block instead of reopening a
-   心核 row among the tools. */
-test('a declaration outranks the label, and the position rule lands last', async () => {
+/* The row's own declaration outranks its label, and a declared row is moved into
+   the block it declares rather than filed by where the shell put it: 人格 reads
+   like a 心核 panel but declares tools, so it moves into the tools block; 修女
+   declares 心核 but renders behind that block, so it is pulled up into 心核's
+   instead of being swallowed by the block it rendered beside. */
+test('a declaration outranks the label, and a declared row moves into its block', async () => {
   const labels = ['日常', '插件', 'SurfCore', '人格', '记忆卡片', '个人助手', '上下文洞察', '修女', '更多']
-  const declared = { '人格': 'tools', '修女': 'core' }
+  const declared = { '人格': 'tools', '修女': 'heart' }
   const { document, nav } = await railPage({ width: 228, labels, declared })
   const split = navRow(nav, '人格')
   assert.notStrictEqual(split, undefined, 'the fixture lost the declared row')
   assert.equal(split.dataset.divaGroup, 'tools', 'a declared tools row was filed by its label')
-  assert.equal(headOf(document, 'tools').nextElementSibling, split, 'the tools block does not start at the declared row')
   assertBlocks(nav)
-  // Everything from the declared row down is swept into the block, declared tool
-  // or not.
-  assert.equal(navRow(nav, '记忆卡片').dataset.divaGroup, 'tools', 'the position rule did not extend the block')
-  assert.equal(navRow(nav, '修女').dataset.divaGroup, 'tools',
-    'a core declaration behind the tools block reopened a 心核 row among the tools')
+  const order = [...nav.children]
+  assert.ok(order.indexOf(split) > order.indexOf(headOf(document, 'tools')), 'a declared tools row stayed outside the tools block')
+  // The late core declaration is pulled into 心核's block, not swept into tools.
+  const nun = navRow(nav, '修女')
+  assert.equal(nun.dataset.divaGroup, 'heart', 'a core declaration behind the tools block was re-filed as a tool')
+  assert.ok(order.indexOf(nun) < order.indexOf(headOf(document, 'tools')), 'the 心核 row stayed behind the tools block')
 })
 
 /* A declaration is a plugin's claim, and a typo in it must not be able to kill the
    whole enhancement: only the two group ids are accepted, anything else falls
-   through to the allow-list like no declaration at all. */
+   through to the allow-lists — and a row that lands in neither is wild, not 心核. */
 test('a declaration naming a group that does not exist is ignored', async () => {
   const labels = ['日常', '插件', 'SurfCore', '怪面板', '个人助手', '更多']
   const { document, nav } = await railPage({ width: 228, labels, declared: { '怪面板': 'vibes' } })
   assert.equal(document.querySelector('[data-diva-group="vibes"]'), null, 'an unknown group id was written to the DOM')
-  assert.equal(navRow(nav, '怪面板').dataset.divaGroup, 'core', 'an unknown group id displaced the fallback')
+  assert.equal(navRow(nav, '怪面板').dataset.divaGroup, undefined, 'an unknown group id was filed somewhere instead of leaving the row wild')
   assertBlocks(nav)
 })
 
@@ -510,7 +572,7 @@ test('the script reads the rail off the nav box, never off a member row', () => 
    it away. */
 test('a pass that still measures the rail leaves the card alone', async () => {
   const { window, document } = await railPage()
-  document.querySelector('[data-diva-head="core"]').click()
+  document.querySelector('[data-diva-head="heart"]').click()
   await new Promise((resolve) => setTimeout(resolve, 120))
   assert.notStrictEqual(document.getElementById('diva-group-pop'), null, 'the card did not open')
 
@@ -526,7 +588,7 @@ test('a pass that still measures the rail leaves the card alone', async () => {
 
 test('expanding the column hides the card and keeps the choice', async () => {
   const { window, document, nav } = await railPage()
-  document.querySelector('[data-diva-head="core"]').click()
+  document.querySelector('[data-diva-head="heart"]').click()
   await new Promise((resolve) => setTimeout(resolve, 120))
   const card = document.getElementById('diva-group-pop')
   assert.notStrictEqual(card, null)
@@ -540,7 +602,7 @@ test('expanding the column hides the card and keeps the choice', async () => {
   window.dispatchEvent(new window.Event('resize'))
   await new Promise((resolve) => setTimeout(resolve, 300))
   assert.equal(document.getElementById('diva-group-pop')?.dataset.divaHidden, 'false', 'the card did not come back with the rail')
-  assert.equal(document.querySelector('[data-diva-head="core"]').getAttribute('aria-expanded'), 'true', 'the folder forgot it was open')
+  assert.equal(document.querySelector('[data-diva-head="heart"]').getAttribute('aria-expanded'), 'true', 'the folder forgot it was open')
 })
 
 /* A resize only re-places the card; it does not end the visit. The earlier

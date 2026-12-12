@@ -87,7 +87,7 @@ test('the groups key their layout off the attributes the script writes', () => {
   // The indent tracks the shell's row padding through a subtraction, because
   // the row button inside the wrapper already spends one of them.
   assert.match(blockOf(css, '[data-diva-rail="false"] > .diva-core-row'), /padding-left:\s*calc\(22px - var\(--dsh-sidebar-row-padding, 12px\)\)/)
-  assert.match(blockOf(css, '[data-diva-rail="false"][data-diva-core="collapsed"] > .diva-core-row[data-diva-group="core"]'), /display:\s*none/)
+  assert.match(blockOf(css, '[data-diva-rail="false"][data-diva-heart="collapsed"] > .diva-core-row[data-diva-group="heart"]'), /display:\s*none/)
   assert.match(blockOf(css, '[data-diva-rail="false"][data-diva-tools="collapsed"] > .diva-core-row[data-diva-group="tools"]'), /display:\s*none/)
 })
 
@@ -112,10 +112,10 @@ test('the rail card is a shell surface, not a second floating language', () => {
 })
 
 test('each group shuts only its own members', () => {
-  // One attribute per group: a shut core must not take the tools with it.
-  const shut = selectorsOf(css).filter((selector) => /data-diva-(core|tools)="collapsed"/.test(selector))
+  // One attribute per group: a shut 心核 must not take the tools with it.
+  const shut = selectorsOf(css).filter((selector) => /data-diva-(heart|tools)="collapsed"/.test(selector))
   assert.equal(shut.length, 2, `expected one shut rule per group, found ${shut.length}`)
-  for (const group of ['core', 'tools']) {
+  for (const group of ['heart', 'tools']) {
     assert.ok(
       shut.some((selector) => selector.includes(`data-diva-${group}="collapsed"`) && selector.includes(`data-diva-group="${group}"`)),
       `the ${group} group's shut rule does not match its own members`,
@@ -135,7 +135,7 @@ test('the groups survive every skin, not only the one they are named after', () 
     '[data-diva-rail="true"] > .diva-core-head[data-diva-open="true"]',
     '[data-diva-rail="true"] > .diva-core-head[data-diva-active="true"]',
     '[data-diva-rail="false"] > .diva-core-row',
-    '[data-diva-rail="false"][data-diva-core="collapsed"] > .diva-core-row[data-diva-group="core"]',
+    '[data-diva-rail="false"][data-diva-heart="collapsed"] > .diva-core-row[data-diva-group="heart"]',
     '[data-diva-rail="false"][data-diva-tools="collapsed"] > .diva-core-row[data-diva-group="tools"]',
     '.diva-core-pop',
     '.diva-core-pop-head',

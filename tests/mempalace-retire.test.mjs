@@ -169,7 +169,7 @@ test('one invalid config field does not discard the settings the user chose', as
   writeFileSync(join(dir, 'config.json'), JSON.stringify({
     autoCapture: true,
     wakeUpMaxTokens: 1500,
-    recallTopK: 6,
+    indexMaxTokens: 300,
     defaultProject: 'my-project',
     embeddingModel: 'custom/model',
     chunkSize: 1200,
@@ -182,7 +182,7 @@ test('one invalid config field does not discard the settings the user chose', as
   assert.equal(report.config.rewritten, true)
   const after = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'))
   assert.equal(after.wakeUpMaxTokens, 1500, '有效设置必须保留')
-  assert.equal(after.recallTopK, 6)
+  assert.equal(after.indexMaxTokens, 300)
   assert.equal(after.defaultProject, 'my-project')
   assert.equal(after.embeddingModel, 'custom/model')
   assert.equal(after.chunkSize, 1200)

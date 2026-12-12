@@ -1,0 +1,21 @@
+[
+  {
+    "file": "page-无结果.png",
+    "state": null,
+    "size": "1440x900",
+    "zoom": 1,
+    "group": "无结果",
+    "animationWaitMs": 0,
+    "issues": [],
+    "lint": [
+      {
+        "rule": "smallText",
+        "label": "文字小于 11px",
+        "count": 1,
+        "examples": [
+          "p.mp-kicker「DSH · 长期记忆」（10.5px）"
+        ]
+      }
+    ]
+  }
+]

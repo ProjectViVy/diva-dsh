@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>记忆卡 · 聊天窗口末尾</title>
+<style>
+  :root{
+    --bg:#fbfaf7; --surface:#fff; --ink:#1f2329; --ink-2:rgba(0,0,0,.64); --ink-3:rgba(0,0,0,.45);
+    --border:rgba(127,127,127,.22); --brand:#2f6fed;
+    --dsw-alias-bg-layer-1:var(--surface);
+    --dsw-alias-label-primary:var(--ink);
+    --dsw-alias-label-secondary:var(--ink-2);
+    --dsw-alias-label-tertiary:var(--ink-3);
+    --dsw-alias-border-l2:var(--border);
+    --dsw-alias-brand-primary:var(--brand);
+    --dsh-content-font-size-secondary:13px;
+  }
+  html[data-theme='dark']{
+    --bg:#1b1d21; --surface:#23262b; --ink:#e8e6e1; --ink-2:rgba(255,255,255,.66); --ink-3:rgba(255,255,255,.46);
+    --border:rgba(255,255,255,.16); --brand:#7aa2ff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;padding:32px}
+  .chat{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:28px}
+  .msg-role{font-size:12px;color:var(--ink-3);margin-bottom:6px}
+  .bub{padding:10px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--border);font-size:14.5px;line-height:1.7}
+  .bub--user{background:color-mix(in srgb,var(--brand) 7%,var(--surface));margin-left:auto;max-width:78%}
+  .tail{display:flex;flex-direction:column;gap:16px;margin-top:10px}
+  .actions{display:flex;align-items:center;gap:14px;margin-left:-6px;color:var(--ink-3)}
+  .actions svg{width:15px;height:15px;display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+  .actions .clock{margin-left:auto;font-size:11.5px;font-variant-numeric:tabular-nums}
+
+  /* ↓↓↓ 这段与 src/client.js 里的 CSS 保持一致 ↓↓↓ */
+  .arc-card{display:flex;flex-direction:column;gap:6px;padding:10px 14px;border:1px solid var(--dsw-alias-border-l2,rgba(127,127,127,.22));border-radius:12px;background:color-mix(in srgb,var(--dsw-alias-brand-primary,#2f6fed) 4%,var(--dsw-alias-bg-layer-1,rgba(127,127,127,.04)));color:var(--dsw-alias-label-primary,#1f2329);font-size:calc(var(--dsh-content-font-size-secondary,13px) - 0px);line-height:1.6;text-align:left}
+  .arc-card[data-pending='1']{min-height:84px;justify-content:center;gap:0}
+  .arc-head{display:flex;align-items:center;gap:8px;min-width:0}
+  .arc-room{flex:none;display:inline-flex;align-items:center;padding:1px 8px;border-radius:999px;background:color-mix(in srgb,var(--dsw-alias-brand-primary,#2f6fed) 14%,transparent);color:color-mix(in srgb,var(--dsw-alias-brand-primary,#2f6fed) 70%,var(--dsw-alias-label-primary,#1f2329));font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1.5px);font-weight:600;line-height:1.7}
+  .arc-meta{flex:none;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1.5px);font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-tertiary,rgba(0,0,0,.45));white-space:nowrap;cursor:help}
+  .arc-toggle{flex:none;appearance:none;border:0;background:none;margin:0;margin-left:auto;padding:2px 6px;min-height:24px;font:inherit;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1.5px);color:color-mix(in srgb,var(--dsw-alias-brand-primary,#2f6fed) 70%,var(--dsw-alias-label-primary,#1f2329));cursor:pointer;border-radius:4px}
+  .arc-toggle:hover{text-decoration:underline}
+  .arc-toggle:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#2f6fed);outline-offset:2px}
+  .arc-gist{margin:0;color:var(--dsw-alias-label-primary,#1f2329);word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .arc-card[data-open='1'] .arc-gist{display:block;-webkit-line-clamp:unset}
+  .arc-body{display:flex;flex-direction:column;gap:5px;margin-top:2px;padding-top:7px;border-top:1px dashed var(--dsw-alias-border-l2,rgba(127,127,127,.22))}
+  .arc-field{display:flex;gap:8px;min-width:0}
+  .arc-label{flex:none;width:2.3em;color:var(--dsw-alias-label-tertiary,rgba(0,0,0,.45));font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1.5px);line-height:1.75;user-select:none}
+  .arc-text{margin:0;flex:1;min-width:0;white-space:pre-wrap;word-break:break-word;font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);line-height:1.7;color:var(--dsw-alias-label-secondary,rgba(0,0,0,.64))}
+  .arc-tools{display:flex;gap:8px;min-width:0}
+  .arc-tools .arc-text{font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1.5px);color:var(--dsw-alias-label-secondary,rgba(0,0,0,.64))}
+  .arc-writing{display:inline-flex;align-items:center;gap:7px;color:var(--dsw-alias-label-secondary,rgba(0,0,0,.64));font-size:calc(var(--dsh-content-font-size-secondary,13px) - 1px);user-select:none}
+  .arc-dot{width:5px;height:5px;border-radius:50%;background:var(--dsw-alias-brand-primary,#2f6fed);animation:arc-pulse 1.6s ease-in-out infinite}
+  @keyframes arc-pulse{0%,100%{opacity:.3}50%{opacity:1}}
+  body[data-ds-dark-theme] .arc-card{background:color-mix(in srgb,var(--dsw-alias-brand-primary,#2f6fed) 9%,var(--dsw-alias-bg-layer-1,rgba(127,127,127,.04)))}
+  @media (prefers-reduced-motion: reduce){.arc-dot{animation:none;opacity:.7}}
+  @media (pointer: coarse){.arc-toggle{min-height:28px;padding:3px 8px}}
+  /* ↑↑↑ 与 src/client.js 保持一致 ↑↑↑ */
+
+  .note{max-width:760px;margin:0 auto 20px;font-size:12px;color:var(--ink-3)}
+</style>
+</head>
+<body>
+<p class="note">静态预览：聊天窗口末尾的记忆卡（折叠 / 展开 / 写入中 / 长条目）。样式与 <code>src/client.js</code> 同一份。</p>
+<div class="chat">
+
+  <!-- 折叠 -->
+  <div>
+    <div class="msg-role">你</div>
+    <div class="bub bub--user">看一下侧边栏里出现的这个 IM 机器人，这个页面是上游就有的吗？还是我们加的</div>
+    <div class="msg-role" style="margin-top:14px">Diva</div>
+    <div class="bub">是上游自带的。它注册在 <code>plugin-page.js:65-70</code>，order 10；我们只做了 submodule 接入和 profile 注册，没有改它的代码。侧栏归到哪一组由我们的白名单决定，要不要挪到「VIVY 工具」你定。</div>
+    <div class="tail">
+      <section class="arc-card" data-open="0" aria-label="本轮记忆卡">
+        <div class="arc-head">
+          <span class="arc-room">接入层</span>
+          <span class="arc-meta" title="宫殿条目 #vtq52g">#vtq52g · 17:54</span>
+          <button type="button" class="arc-toggle" aria-expanded="false">展开</button>
+        </div>
+        <p class="arc-gist">查侧边栏「IM机器人」面板来历：上游 @xmanrui/dsh-im v5.12.0 自带，注册在 plugin-page.js:65-70，order 10；我们只做接入未改代码。</p>
+      </section>
+      <div class="actions">
+        <svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M7 11v9H4v-9z"/><path d="M11 20h6.3a2 2 0 0 0 2-1.6l1.4-7A2 2 0 0 0 18.7 9H14l.7-3.6A2 2 0 0 0 12.8 3L11 7z"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M17 13V4h3v9z"/><path d="M13 4H6.7a2 2 0 0 0-2 1.6l-1.4 7A2 2 0 0 0 5.3 15H10l-.7 3.6A2 2 0 0 0 11.2 21L13 17z"/></svg>
+        <span class="clock">17:54</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 展开 -->
+  <div>
+    <div class="msg-role">你</div>
+    <div class="bub bub--user">把记忆卡的口径定一下：卡里只留摘要，正文和证据进宫殿。</div>
+    <div class="msg-role" style="margin-top:14px">Diva</div>
+    <div class="bub">按你说的拆成四层了：卡只存一句摘要加编号，六栏进宫殿条目，原始问答进本地账本。卡在会话开头冻结一次，不会每轮重刷前缀。</div>
+    <div class="tail">
+      <section class="arc-card" data-open="1" aria-label="本轮记忆卡">
+        <div class="arc-head">
+          <span class="arc-room">记忆卡</span>
+          <span class="arc-meta" title="宫殿条目 #9rs0qa">#9rs0qa · 20:14</span>
+          <button type="button" class="arc-toggle" aria-expanded="true">收起</button>
+        </div>
+        <p class="arc-gist">定下记忆四层：卡存摘要与编号、宫殿存六栏、原始问答存本地账本；召回链路整体拆除。</p>
+        <div class="arc-body">
+          <div class="arc-field"><span class="arc-label">他说</span><p class="arc-text">记忆卡只需要存精简摘要，然后重要信息存 mempalace，原始的信息才是翻文件翻对话log。一轮 recap 出来。</p></div>
+          <div class="arc-field"><span class="arc-label">我做</span><p class="arc-text">改 card-engine.mjs 加 room/entryId 与卡片分区；删 temp.mjs 与 mempalace 召回注入；新增 cards.jsonl 读模型与只读接口。</p></div>
+          <div class="arc-field"><span class="arc-label">我说</span><p class="arc-text">卡是索引不是内容容器；摘要与正文同一次调用产出，不会各说各话。</p></div>
+          <div class="arc-field"><span class="arc-label">我见</span><p class="arc-text">runtime-context.ts：内容变化是追加一条新快照，所以每轮重刷会把历史撑爆——卡改为按会话冻结一次。</p></div>
+          <div class="arc-field"><span class="arc-label">事实</span><p class="arc-text">归档 project 现在是房间名，topic 是模型给的材料类型；卡上编号由 (会话, 轮次) 决定，重试幂等。</p></div>
+          <div class="arc-field"><span class="arc-label">意义</span><p class="arc-text">先把「存什么」定清楚，再谈检索准不准；否则召回再好也只是翻垃圾。</p></div>
+          <div class="arc-tools"><span class="arc-label">工具</span><p class="arc-text">read: plugins/memory/src/card-engine.mjs
+pwsh: node --test tests/actmem-recap.test.mjs
+grep: runtime-context.ts</p></div>
+        </div>
+      </section>
+      <div class="actions">
+        <svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M7 11v9H4v-9z"/><path d="M11 20h6.3a2 2 0 0 0 2-1.6l1.4-7A2 2 0 0 0 18.7 9H14l.7-3.6A2 2 0 0 0 12.8 3L11 7z"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M17 13V4h3v9z"/><path d="M13 4H6.7a2 2 0 0 0-2 1.6l-1.4 7A2 2 0 0 0 5.3 15H10l-.7 3.6A2 2 0 0 0 11.2 21L13 17z"/></svg>
+        <span class="clock">20:14</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 写入中（与卡片同一张壳，高度差压小） -->
+  <div>
+    <div class="msg-role">你</div>
+    <div class="bub bub--user">继续。</div>
+    <div class="msg-role" style="margin-top:14px">Diva</div>
+    <div class="bub">好，接着做。</div>
+    <div class="tail">
+      <section class="arc-card" data-pending="1" aria-label="本轮记忆卡写入中">
+        <span class="arc-writing" role="status"><span class="arc-dot" aria-hidden="true"></span>记忆卡写入中…</span>
+      </section>
+      <div class="actions">
+        <svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M7 11v9H4v-9z"/><path d="M11 20h6.3a2 2 0 0 0 2-1.6l1.4-7A2 2 0 0 0 18.7 9H14l.7-3.6A2 2 0 0 0 12.8 3L11 7z"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M17 13V4h3v9z"/><path d="M13 4H6.7a2 2 0 0 0-2 1.6l-1.4 7A2 2 0 0 0 5.3 15H10l-.7 3.6A2 2 0 0 0 11.2 21L13 17z"/></svg>
+        <span class="clock">20:31</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 长条目：不硬切，整张卡随页面流长 -->
+  <div>
+    <div class="msg-role">你</div>
+    <div class="bub bub--user">把今天那轮长调查也记一下。</div>
+    <div class="msg-role" style="margin-top:14px">Diva</div>
+    <div class="bub">记好了，六栏都挺长，卡会跟着页面滚动。</div>
+    <div class="tail">
+      <section class="arc-card" data-open="1" aria-label="本轮记忆卡">
+        <div class="arc-head">
+          <span class="arc-room">接入层</span>
+          <span class="arc-meta" title="宫殿条目 #k3m8wd">#k3m8wd · 23:41</span>
+          <button type="button" class="arc-toggle" aria-expanded="true">收起</button>
+        </div>
+        <p class="arc-gist">逐条核对 IM 机器人在三处配置里的注册点，确认只有上游 plugin-page.js 一处，我们没做二次注册。</p>
+        <div class="arc-body">
+          <div class="arc-field"><span class="arc-label">他说</span><p class="arc-text">上游就有的页面，我们加没加？如果加了，加在哪，为什么进的是 VIVY 心核而不是 VIVY 工具。</p></div>
+          <div class="arc-field"><span class="arc-label">我做</span><p class="arc-text">读了 third-party/dsh-im/plugin-src/client/plugin-page.js、index.js、sidebar-settings.js；在 third-party/dsh-im 里跑 git log --oneline -3 与 git status；grep 全仓 xmanrui 与「IM机器人」两个词；查 third-party/pins.json 的 tag；查 scripts/setup-third-party.mjs 的安装分支；在 plugins/dsh-vivy-studio/src/sidebar-core.js 里核对分组白名单的匹配规则；最后用 node 跑了一次白名单匹配函数确认 order 排序。</p></div>
+          <div class="arc-field"><span class="arc-label">我说</span><p class="arc-text">结论是上游自带、我们只接入：submodule 指针在 v5.12.0 发布点，没有叠加自有提交；分组由我们的白名单决定，改它要动 sidebar-core.js 的 TOOL 表。要不要挪到「VIVY 工具」你拍。</p></div>
+          <div class="arc-field"><span class="arc-label">我见</span><p class="arc-text">plugin-page.js:65-70 注册 sidebar.panellist，id: xmanrui-dsh-im、order: 10、label: 'IM机器人'；plugin-page.js:49-53 main slot 同 key 页面；index.js:684-692 设置内 section，order: 21。sidebar-core.js:107 的白名单按 id 前缀匹配，xmanrui-dsh-im 不在表里，于是落到兜底分组「VIVY心核」。pins.json 记 tag: v5.12.0。</p></div>
+          <div class="arc-field"><span class="arc-label">事实</span><p class="arc-text">上游 @xmanrui/dsh-im v5.12.0 自带该面板；我方 fork 为 vivy-dsh/dsh-im；全仓除 third-party/dsh-im 外没有第二处引用 xmanrui，也没有针对它的补丁。</p></div>
+          <div class="arc-field"><span class="arc-label">意义</span><p class="arc-text">把「上游自带」和「我们接入」的边界写清楚，以后不会再把上游页面当成自研，也留下了分组归属的自定义抓手。</p></div>
+          <div class="arc-tools"><span class="arc-label">工具</span><p class="arc-text">read: third-party/dsh-im/plugin-src/client/plugin-page.js
+read: third-party/dsh-im/plugin-src/client/sidebar-settings.js
+pwsh: cd third-party/dsh-im && git log --oneline -3
+grep: xmanrui
+read: plugins/dsh-vivy-studio/src/sidebar-core.js</p></div>
+        </div>
+      </section>
+      <div class="actions">
+        <svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M7 11v9H4v-9z"/><path d="M11 20h6.3a2 2 0 0 0 2-1.6l1.4-7A2 2 0 0 0 18.7 9H14l.7-3.6A2 2 0 0 0 12.8 3L11 7z"/></svg>
+        <svg viewBox="0 0 24 24"><path d="M17 13V4h3v9z"/><path d="M13 4H6.7a2 2 0 0 0-2 1.6l-1.4 7A2 2 0 0 0 5.3 15H10l-.7 3.6A2 2 0 0 0 11.2 21L13 17z"/></svg>
+        <span class="clock">23:41</span>
+      </div>
+    </div>
+  </div>
+</div>
+<script>const p=new URLSearchParams(location.search);if(p.get('theme')==='dark'){document.documentElement.dataset.theme='dark';document.body.setAttribute('data-ds-dark-theme','')}</script>
+</body>
+</html>

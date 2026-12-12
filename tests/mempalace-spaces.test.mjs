@@ -539,8 +539,8 @@ test('two instances on one palace stay consistent, even across reindex', { skip 
   assert.equal(after.countAll(), 5)
   assert.equal(after.db.prepare('SELECT COUNT(*) AS cnt FROM memories WHERE embedded = 0').get().cnt, 0, '不该留下缺向量的行')
   // Query a phrase that literally occurs in a stored row; an invented phrase matches nothing.
-  const ranked = await after.recallRanked('实例', { topK: 5, minScore: 0, minCoverage: 0 })
-  assert.ok(ranked.count > 0)
+  const found = await after.search('实例', { n_results: 5 })
+  assert.ok(found.results.length > 0, '迁移进来的记忆应可检索')
 })
 
 test('committed writes survive a crash that leaves the WAL behind', { skip }, async t => {
@@ -600,8 +600,8 @@ test('the legacy JSONL store migrates once and survives corrupt lines', { skip }
   assert.equal(store.countAll(), 2, '坏行跳过、好行保留')
   const contents = store.db.prepare('SELECT content FROM memories ORDER BY content').all().map(row => row.content)
   assert.deepEqual(contents, ['旧格式记忆一：记忆卡召回', '旧格式记忆二：向量空间'])
-  const ranked = await store.recallRanked('旧格式记忆', { topK: 5, minScore: 0, minCoverage: 0 })
-  assert.equal(ranked.count, 2, '迁移进来的记忆应可检索')
+  const found = await store.search('旧格式记忆', { n_results: 5 })
+  assert.equal(found.results.length, 2, '迁移进来的记忆应可检索')
 
   // The file is left untouched and NOT re-read on later opens.
   store.close()
@@ -647,8 +647,8 @@ test('the legacy JSONL store migrates once and survives corrupt lines', { skip }
     store.db.prepare('SELECT content FROM memories ORDER BY content').all().map(row => row.content),
     ['旧格式记忆一：记忆卡召回', '旧格式记忆二：向量空间'],
   )
-  const ranked = await store.recallRanked('旧格式记忆', { topK: 5, minScore: 0, minCoverage: 0, allowVector: false })
-  assert.equal(ranked.count, 2, '迁移进来的记忆应可检索')
+  const found = await store.search('旧格式记忆', { n_results: 5 })
+  assert.equal(found.results.length, 2, '迁移进来的记忆应可检索')
 
   store.close()
   openStores.length = 0
@@ -899,8 +899,8 @@ test('switching space keeps the old vectors and needs no rebuild on the way back
       SELECT 1 FROM memory_spaces ms WHERE ms.memory_rowid = m.rowid AND ms.space_id = ?
     )`).get(localId).cnt
   assert.equal(missing, 1, '只应有云端那条缺本空间向量')
-  const ranked = await store.recallRanked('本地有向量', { topK: 5, minScore: 0, minCoverage: 0, allowVector: true })
-  assert.equal(ranked.mode, 'hybrid', '切回后向量检索立即可用，无需重建')
+  const found = await store.search('本地有向量', { n_results: 5 })
+  assert.match(found.mode, /^(hybrid|mixed)$/, '切回后向量检索立即可用，无需重建')
 })
 
 test('a palace written by an older version still opens and keeps its rows', { skip }, async t => {

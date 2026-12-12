@@ -1759,24 +1759,183 @@ test('悄悄话页签已移出：关于她里只留一句指路，日常不再�
   }
 });
 
-/* 「生活」2026-12-10 新增，排在「工作」后面：持久化 + 待办两段、任务卡排列、没有目标。
-   这一轮是纯 UI 占位——每张占位卡自带「占位」标（不是假任务标题），形状灰条不进无障碍树；
-   计数写真实的 0 条，不编数据。接上数据源时连同 `life-placeholder` 一起换掉。 */
-test('「生活」：先持久化后待办，两段都是占位卡，不摆假数据', () => {
-  const nodes = render();
-  const groups = nodes
-    .filter((node) => typeof node.props?.id === 'string' && node.props.id.startsWith('group-life-'))
-    .map((node) => node.props.id);
-  assert.deepEqual(groups, ['group-life-persist', 'group-life-todo'], '顺序：持久化 → 待办');
-  const cards = nodes.filter((node) => node.props?.['data-dl'] === 'life-placeholder');
-  assert.equal(cards.length, 3, '持久化 1 张、待办 2 张占位卡');
-  assert.ok(cards.every((node) => textOf(node).trim() === '占位'), '占位卡里只有「占位」：不摆假任务标题');
-  const bars = nodes.filter((node) => typeof node.props?.className === 'string'
-    && node.props.className.startsWith('life-skel'));
-  assert.ok(bars.length > 0, '占位卡要有形状灰条');
-  assert.ok(bars.every((node) => node.props['aria-hidden'] === 'true'), '灰条不进无障碍树');
-  const all = whole(nodes);
-  assert.ok(all.includes('0 条'), '还没接数据时计数写真实的 0 条');
+/* 「生活」2026-12-11（DV-LIFE-002）：想法列表 → 想法详情（持久化 / 待办两段）。
+   「其他想法」是视图分组，不是系统造的目标；持久化没有排期就照实写「未排期」，
+   不写「下次唤醒」——唤醒器还在阶段四。 */
+
+function lifeGoal(overrides = {}) {
+  return {
+    id: 'goal_life1',
+    version: 1,
+    statement: '每天看一遍 Epic 免费游戏',
+    successCriteria: ['知道我领了什么'],
+    status: 'active',
+    domain: 'life',
+    progress: [],
+    scheduleIds: [],
+    ...overrides,
+  };
+}
+
+function lifePersist(overrides = {}) {
+  return {
+    id: 'persist_1',
+    version: 1,
+    domain: 'life',
+    goalId: 'goal_life1',
+    title: '每周看一次 Epic',
+    instruction: '看看这周有没有新的免费游戏',
+    policy: { include: ['Epic 免费游戏'], exclude: [] },
+    cadence: { minHours: 12, maxHours: 168 },
+    status: 'active',
+    history: [],
+    ...overrides,
+  };
+}
+
+function lifeTodo(overrides = {}) {
+  return {
+    id: 'todo_l1',
+    version: 1,
+    domain: 'life',
+    goalId: 'goal_life1',
+    title: '领这个月的免费游戏',
+    note: '',
+    lane: 'attention',
+    priority: 'normal',
+    status: 'open',
+    source: { kind: 'persist' },
+    ...overrides,
+  };
+}
+
+/** 摆一份 /state；POST /todos 记进 calls。 */
+function stubLife(state) {
+  const calls = [];
+  fakeWindow.fetch = async (url, init = {}) => {
+    const path = String(url);
+    calls.push({ path, init });
+    if (path.includes('/dsh-assistant/api/state')) {
+      return { ok: true, status: 200, json: async () => ({ ok: true, adapter: 'dsh', ...state }) };
+    }
+    if (path.includes('/dsh-assistant/api/todos') && (init.method ?? 'GET') === 'POST') {
+      return { ok: true, status: 200, json: async () => ({ ok: true, item: lifeTodo({ status: 'done' }), version: 2 }) };
+    }
+    return { ok: true, status: 200, json: async () => ({ ok: true, config: null, status: null, memory: null, problems: [], present: false, days: [] }) };
+  };
+  return calls;
+}
+
+function paintLife() {
+  cursor = 0;
+  refCursor = 0;
+  effectCursor = 0;
+  pendingEffects.length = 0;
+  return flatten(mod.internals.LifeView({}));
+}
+
+async function renderLifeSettled(limit = 40) {
+  let nodes = paintLife();
+  for (let pass = 0; pass < limit; pass += 1) {
+    for (const { key, fn } of pendingEffects.splice(0)) {
+      const previous = effectCleanups.get(key);
+      if (typeof previous === 'function') previous();
+      effectCleanups.set(key, fn());
+    }
+    if (dirty) {
+      dirty = false;
+      nodes = paintLife();
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    if (pendingEffects.length === 0 && !dirty) return nodes;
+  }
+  return nodes;
+}
+
+test('生活：想法列表只放生活目标 + 「其他想法」，计数按归属算', async () => {
+  reset();
+  withMainSession();
+  stubLife({
+    goals: [lifeGoal(), lifeGoal({ id: 'goal_work1', domain: 'work', statement: '工作目标' })],
+    persists: [lifePersist(), lifePersist({ id: 'persist_2', goalId: undefined, title: '零散的长期事' })],
+    todos: [lifeTodo()],
+  });
+  try {
+    const nodes = await renderLifeSettled();
+    const ideas = nodes.filter((node) => node.props?.['data-dl'] === 'life-idea');
+    assert.equal(ideas.length, 2, '一个生活想法 + 其他想法；工作目标不进来');
+    assert.ok(whole([ideas[0]]).includes('每天看一遍 Epic 免费游戏'), '生活想法排在前面');
+    assert.ok(whole([ideas[1]]).includes('其他想法'), '「其他想法」始终在');
+    const all = whole(nodes);
+    assert.ok(!all.includes('工作目标'), '工作目标不进生活页');
+    assert.ok(all.includes('1 条持久化 · 1 条待办'), '想法下计数按归属算');
+    assert.ok(all.includes('1 条持久化 · 0 条待办'), '「其他想法」按无归属的算');
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('生活：点进想法是「持久化 / 待办」两段，持久化没排期就写「未排期」', async () => {
+  reset();
+  withMainSession();
+  stubLife({ goals: [lifeGoal()], persists: [lifePersist()], todos: [lifeTodo()] });
+  try {
+    let nodes = await renderLifeSettled();
+    const idea = nodes.find((node) => node.props?.['data-dl'] === 'life-idea'
+      && node.props?.['data-idea'] === 'goal_life1');
+    assert.ok(idea, '要有这一条想法');
+    click(idea);
+    await settle();
+    nodes = await renderLifeSettled();
+
+    const groups = nodes
+      .filter((node) => typeof node.props?.id === 'string' && node.props.id.startsWith('group-life-'))
+      .map((node) => node.props.id);
+    assert.deepEqual(groups, ['group-life-persist', 'group-life-todo'], '顺序：持久化 → 待办');
+
+    const all = whole(nodes);
+    assert.ok(all.includes('每周看一次 Epic'), '持久化条目在');
+    assert.ok(all.includes('看：Epic 免费游戏'), '策略一句话讲清楚');
+    assert.ok(all.includes('未排期'), '没有排期就照实说，不写「下次唤醒」');
+    assert.ok(all.includes('领这个月的免费游戏'), '待办条目在');
+
+    const back = nodes.find((node) => node.props?.['data-dl'] === 'life-back');
+    assert.ok(back, '详情要能退回列表');
+    click(back);
+    await settle();
+    const listAgain = await renderLifeSettled();
+    assert.ok(listAgain.some((node) => node.props?.['data-dl'] === 'life-idea'), '退回来是列表');
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('生活：勾掉一条生活待办 → POST complete，不删档案', async () => {
+  reset();
+  withMainSession();
+  const calls = stubLife({ goals: [lifeGoal()], persists: [], todos: [lifeTodo()] });
+  try {
+    let nodes = await renderLifeSettled();
+    const idea = nodes.find((node) => node.props?.['data-dl'] === 'life-idea'
+      && node.props?.['data-idea'] === 'goal_life1');
+    click(idea);
+    await settle();
+    nodes = await renderLifeSettled();
+
+    const done = nodes.find((node) => node.props?.['data-dl'] === 'life-todo-done');
+    assert.ok(done, '待办行要有「勾掉」');
+    click(done);
+    await settle();
+    await renderLifeSettled();
+
+    const post = calls.find((call) => (call.init.method ?? 'GET') === 'POST');
+    assert.ok(post, '要有一次 POST');
+    const body = JSON.parse(post.init.body);
+    assert.equal(body.action, 'complete');
+    assert.equal(body.id, 'todo_l1');
+  } finally {
+    delete fakeWindow.fetch;
+  }
 });
 
 test('交互：点页签换视图，四页常驻不重建', async () => {
@@ -2464,8 +2623,145 @@ test('读不到 /state 时：失败块照常，推荐区还在（它不靠任务
   }
 });
 
-/* ── 工作看板（DV-UI-032）──────────────────────────────────────────────── */
+/* ── 总体待办（DV-LIFE-001）：Today 的「需要注意」可点 ───────────────────── */
 
+/** 一条待办投影（字段与 `plugins/dsh-assistant/todo/domain.js` 的 projectTodo 同形）。 */
+function todoFixture(overrides = {}) {
+  return {
+    id: 'todo_review',
+    version: 1,
+    domain: 'work',
+    goalId: 'goal_test',
+    title: '把评审材料排好',
+    note: '先做目录',
+    lane: 'attention',
+    priority: 'high',
+    status: 'open',
+    source: { kind: 'user' },
+    createdAt: '2026-12-11T00:00:00.000Z',
+    updatedAt: '2026-12-11T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+/**
+ * 在 today 的 stub 之上再挂一层 `/dsh-assistant/api/todos`：
+ * GET 给列表，POST 记下来并回一条结算后的投影。
+ */
+function stubTodos(todos, { fail = false } = {}) {
+  const calls = [];
+  stubToday(dayReply({ date: stamp(0), cards: [], html: null, history: [] }));
+  const original = fakeWindow.fetch;
+  fakeWindow.fetch = async (url, init = {}) => {
+    const path = String(url);
+    if (path.includes('/dsh-assistant/api/todos')) {
+      calls.push({ path, init });
+      if ((init.method ?? 'GET') === 'POST') {
+        const body = JSON.parse(init.body);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, item: todoFixture({ id: body.id, status: 'done' }), version: 2 }),
+        };
+      }
+      if (fail) {
+        return {
+          ok: false,
+          status: 503,
+          json: async () => ({ ok: false, code: 'dependency_missing', message: '待办存储读不到' }),
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true, todos }) };
+    }
+    return original(url, init);
+  };
+  return { calls };
+}
+
+test('Today：待办进「需要注意」，点「知道了」→ POST complete → 行消失（档案仍在宿主）', async () => {
+  reset();
+  withMainSession();
+  const stub = stubTodos([todoFixture()]);
+  try {
+    const nodes = await renderSettled();
+    const pane = nodes.find((node) => node.props?.id === 'today-pane');
+    assert.ok(pane, '缺 Today 面板');
+    const text = whole([pane]);
+    assert.ok(text.includes('把评审材料排好'), '待办要进「需要注意」');
+    assert.ok(text.includes('先做目录'), '备注跟着行一起出来');
+    assert.ok(text.includes('工作'), '行上标出工作/生活');
+
+    const done = nodes.find((node) => node.props?.['data-dl'] === 'todo-done');
+    assert.ok(done, '注意档给「知道了」');
+    click(done);
+    await settle();
+    const after = await renderSettled();
+    assert.ok(!whole(after).includes('把评审材料排好'), '点掉之后从列表移除');
+
+    const post = stub.calls.find((call) => (call.init.method ?? 'GET') === 'POST');
+    assert.ok(post, '要有一次 POST');
+    const body = JSON.parse(post.init.body);
+    assert.equal(body.action, 'complete');
+    assert.equal(body.id, 'todo_review');
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('Today：审批档给「同意 / 不用」两个键，否决走 dismiss；不摆注意档的键', async () => {
+  reset();
+  withMainSession();
+  const stub = stubTodos([todoFixture({ id: 'todo_ok', lane: 'approval', title: '批一下这周的安排' })]);
+  try {
+    const nodes = await renderSettled();
+    assert.ok(whole(nodes).includes('批一下这周的安排'), '审批项也要进「需要注意」');
+    assert.ok(nodes.some((node) => node.props?.['data-dl'] === 'todo-approve'), '审批档给「同意」');
+    const no = nodes.find((node) => node.props?.['data-dl'] === 'todo-dismiss');
+    assert.ok(no, '审批档给「不用」');
+    assert.ok(!nodes.some((node) => node.props?.['data-dl'] === 'todo-done'), '审批档不摆注意档的键');
+
+    click(no);
+    await settle();
+    await renderSettled();
+    const post = stub.calls.find((call) => (call.init.method ?? 'GET') === 'POST');
+    assert.ok(post, '要有一次 POST');
+    assert.equal(JSON.parse(post.init.body).action, 'dismiss');
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('Today：待办读不到时单独说实话，不和「没有需要注意的事」混成一句', async () => {
+  reset();
+  withMainSession();
+  stubTodos([], { fail: true });
+  try {
+    const nodes = await renderSettled();
+    const all = whole(nodes);
+    assert.ok(all.includes('待办没读到'), '失败要说出来');
+    assert.ok(all.includes('待办存储读不到'), '带上宿主给的原因');
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+/* ── 工作看板（DV-UI-032；2026-12-11 起看板只存布局，卡片在助手库）──────────
+   看板文件只有列（schema 2），卡片是 `/state` 里 todo_… / persist_… 记录投影到列上。
+   所以这一段的假宿主有两份数据：`layout`（列）与 `todos` / `persists`（条目）。 */
+
+/** 看板文件形状：只有列，`cards` 恒为空数组。 */
+function layoutFixture({ withCustom = false } = {}) {
+  const columns = [
+    { id: 'col_todo', title: '待办', kind: 'todo', cards: [] },
+    { id: 'col_doing', title: '进行中', kind: 'doing', cards: [] },
+    { id: 'col_persistent', title: '持久化', kind: 'persistent', cards: [] },
+    { id: 'col_done', title: '已完成', kind: 'done', cards: [] },
+  ];
+  if (withCustom) columns.push({ id: 'col_custom', title: '本周', kind: 'custom', cards: [] });
+  return columns;
+}
+
+/** 旧 schema 1 的看板文件：带一张卡。`boardOf` 仍要能读（卡片只是不再显示）。 */
 function columnsFixture(withCard = true) {
   return [
     {
@@ -2478,18 +2774,46 @@ function columnsFixture(withCard = true) {
   ];
 }
 
-/** 卡片视图用：五种 kind 各一张卡，含一个自定义分区。 */
-function cardsColumnsFixture() {
+/** 工作侧记录：一条待办在「待办」、一条在做、一条持久化。 */
+function workTodos() {
   return [
-    { id: 'col_todo', title: '待办', kind: 'todo', cards: [{ id: 'card_todo', title: '待办卡', note: '' }] },
-    { id: 'col_doing', title: '进行中', kind: 'doing', cards: [{ id: 'card_doing', title: '进行卡', note: '' }] },
     {
-      id: 'col_persistent', title: '持久化', kind: 'persistent',
-      cards: [{ id: 'card_persistent', title: '长期卡', note: '长期做' }],
+      id: 'todo_a', version: 1, domain: 'work', goalId: 'goal_test',
+      title: '先做第一件事', note: '备注一行', lane: 'agent', priority: 'normal', status: 'open',
     },
-    { id: 'col_done', title: '已完成', kind: 'done', cards: [{ id: 'card_done', title: '完成卡', note: '' }] },
-    { id: 'col_custom', title: '本周', kind: 'custom', cards: [{ id: 'card_custom', title: '本周卡', note: '' }] },
+    {
+      id: 'todo_doing', version: 1, domain: 'work', goalId: 'goal_test',
+      title: '正在做的', note: '', lane: 'agent', priority: 'normal', status: 'doing',
+    },
   ];
+}
+
+function workPersists() {
+  return [
+    {
+      id: 'persist_a', version: 1, domain: 'work', goalId: 'goal_test',
+      title: '每天看一眼 Epic', instruction: '看有没有免费游戏', status: 'active',
+    },
+  ];
+}
+
+/** 卡片视图用：五列（含一个自定义分区）各摆一条记录。 */
+function cardsLayoutFixture() {
+  return layoutFixture({ withCustom: true });
+}
+
+function cardsRecords() {
+  return {
+    todos: [
+      { id: 'todo_todo', version: 1, domain: 'work', goalId: 'goal_test', title: '待办卡', note: '', lane: 'agent', priority: 'normal', status: 'open', column: 'col_todo' },
+      { id: 'todo_doing', version: 1, domain: 'work', goalId: 'goal_test', title: '进行卡', note: '', lane: 'agent', priority: 'normal', status: 'doing', column: 'col_doing' },
+      { id: 'todo_done', version: 1, domain: 'work', goalId: 'goal_test', title: '完成卡', note: '', lane: 'agent', priority: 'normal', status: 'done', column: 'col_done' },
+      { id: 'todo_custom', version: 1, domain: 'work', goalId: 'goal_test', title: '本周卡', note: '', lane: 'agent', priority: 'normal', status: 'open', column: 'col_custom' },
+    ],
+    persists: [
+      { id: 'persist_a', version: 1, domain: 'work', goalId: 'goal_test', title: '长期卡', instruction: '长期做', status: 'active' },
+    ],
+  };
 }
 
 function workGoal() {
@@ -2503,36 +2827,91 @@ function jsonReply(payload, status = 200, ok = true) {
   return { ok, status, json: async () => payload };
 }
 
-/** 摆一份 /state + 看板；POST 保存时版本 +1，并把请求体记进 calls。 */
-function stubWork(columns = columnsFixture()) {
+/** 假待办库：把页面发的信封落到内存数组，回包形状与宿主一致（含版本冲突）。 */
+function applyTodoCall(state, body) {
+  if (body.action === 'add') {
+    const item = {
+      id: 'todo_new', version: 1, status: 'open', createdAt: '2026-12-11T00:00:00.000Z', ...body.input,
+    };
+    state.todos.push(item);
+    return { ok: true, item, created: true, version: 1 };
+  }
+  const item = state.todos.find((row) => row.id === body.id);
+  if (item === undefined) return { ok: false, code: 'not_found', message: '没有这条待办' };
+  if (body.expectedVersion !== undefined && item.version !== body.expectedVersion) {
+    return { ok: false, code: 'version_conflict', message: `记录版本是 ${item.version}` };
+  }
+  if (body.action === 'remove') {
+    state.todos.splice(state.todos.indexOf(item), 1);
+    return { ok: true, deleted: true };
+  }
+  Object.assign(item, body.input ?? {});
+  item.version += 1;
+  return { ok: true, item, version: item.version };
+}
+
+/** 假持久化库：同上，`add` 要 instruction，`close` 只改状态。 */
+function applyPersistCall(state, body) {
+  if (body.action === 'add') {
+    const item = {
+      id: 'persist_new', version: 1, status: 'active', history: [], ...body.input,
+    };
+    state.persists.push(item);
+    return { ok: true, item, created: true, version: 1 };
+  }
+  const item = state.persists.find((row) => row.id === body.id);
+  if (item === undefined) return { ok: false, code: 'not_found', message: '没有这条持久化' };
+  if (body.expectedVersion !== undefined && item.version !== body.expectedVersion) {
+    return { ok: false, code: 'version_conflict', message: `记录版本是 ${item.version}` };
+  }
+  if (body.action === 'close') item.status = 'closed';
+  else Object.assign(item, body.input ?? {});
+  item.version += 1;
+  return { ok: true, item, version: item.version };
+}
+
+/** 摆一份 `/state`（含 todos / persists）+ 看板布局；POST 都记进 calls，数据就地生效。 */
+function stubWork(options = {}) {
   const goal = workGoal();
-  let board = {
-    goalId: goal.id, version: 1, columns, updatedAt: '2026-12-09T00:00:00.000Z',
+  const state = {
+    board: {
+      goalId: goal.id,
+      version: 1,
+      columns: options.layout ?? layoutFixture(),
+      updatedAt: '2026-12-09T00:00:00.000Z',
+    },
+    todos: options.todos ?? workTodos(),
+    persists: options.persists ?? workPersists(),
   };
   const calls = [];
   fakeWindow.fetch = async (url, init = {}) => {
     const path = String(url);
     calls.push({ path, init });
     if (path.includes('/dsh-assistant/api/state')) {
-      return jsonReply({ ok: true, adapter: 'dsh', schedules: [], goals: [goal] });
+      return jsonReply({
+        ok: true, adapter: 'dsh', schedules: [], goals: [goal],
+        todos: state.todos, persists: state.persists,
+      });
     }
     if (path.includes('/dsh-daily/api/boards') && (init.method ?? 'GET') === 'GET') {
-      return jsonReply({ ok: true, board, persisted: true });
+      return jsonReply({ ok: true, board: state.board, persisted: true });
     }
     if (path.includes('/dsh-daily/api/boards')) {
       const body = JSON.parse(init.body);
-      board = {
-        ...board, version: board.version + 1, columns: body.columns, updatedAt: '2026-12-09T00:00:01.000Z',
+      state.board = {
+        ...state.board, version: state.board.version + 1, columns: body.columns, updatedAt: '2026-12-09T00:00:01.000Z',
       };
-      return jsonReply({ ok: true, board, created: false });
+      return jsonReply({ ok: true, board: state.board, created: false });
     }
+    if (path.includes('/dsh-assistant/api/todos')) return jsonReply(applyTodoCall(state, JSON.parse(init.body)));
+    if (path.includes('/dsh-assistant/api/persists')) return jsonReply(applyPersistCall(state, JSON.parse(init.body)));
     if (path.includes('/dsh-assistant/api/goals')) {
       const body = JSON.parse(init.body);
       return jsonReply({ ok: true, item: { id: 'goal_new', ...body.input }, created: true, version: 1 });
     }
     return jsonReply({ ok: true });
   };
-  return { calls, goal, getBoard: () => board };
+  return { calls, goal, state, getBoard: () => state.board };
 }
 
 function paintWork(props = {}) {
@@ -2569,10 +2948,23 @@ const boardPosts = (stub) => stub.calls.filter(
   (call) => call.path.includes('/dsh-daily/api/boards') && call.init.method === 'POST',
 );
 
+const todoPosts = (stub) => stub.calls.filter(
+  (call) => call.path.includes('/dsh-assistant/api/todos') && call.init.method === 'POST',
+);
+
+const persistPosts = (stub) => stub.calls.filter(
+  (call) => call.path.includes('/dsh-assistant/api/persists') && call.init.method === 'POST',
+);
+
 /** 卡片视图里的一个分区节点（section 带 data-col）。 */
 const cardsSectionOf = (nodes, id) => nodes.find(
   (node) => node.props?.['data-col'] === id
     && typeof node.props?.className === 'string' && node.props.className.includes('wk-col--cards'),
+);
+
+/** 卡片节点的标题（测试里要确认它落在哪一列）。 */
+const cardByid = (nodes, id) => nodes.find(
+  (node) => node.props?.['data-card'] === id,
 );
 
 test('看板投影：白名单字段；形状不对回 null（按失败算，不按空算）', () => {
@@ -2598,39 +2990,94 @@ test('看板投影：白名单字段；形状不对回 null（按失败算，不
   for (const value of bad) assert.equal(boardOf(value), null);
 });
 
-test('看板纯函数：加/改/删/移卡片都返回新数组，输入不被改', () => {
-  const {
-    addCardToBoard, moveCardInBoard, updateCardInBoard, removeCardFromBoard, makeCard, countBoardCards,
-  } = mod.internals;
-  const columns = columnsFixture();
-  const before = JSON.stringify(columns);
-  const card = makeCard('新卡片');
-  const added = addCardToBoard(columns, 'col_todo', card);
-  assert.notEqual(added, columns);
-  assert.equal(countBoardCards(added), 2);
-  assert.equal(JSON.stringify(columns), before, '输入不能被就地改');
+test('条目白名单：非工作侧 / 放下的 / 收起的都不进看板；形状不对回 null', () => {
+  const { workTodoRowsOf, workPersistRowsOf } = mod.internals;
+  assert.equal(workTodoRowsOf(undefined), null);
+  assert.equal(workPersistRowsOf('nope'), null);
 
-  const moved = moveCardInBoard(added, card.id, 'col_doing', 0);
-  assert.equal(moved[0].cards.length, 1);
-  assert.equal(moved[1].cards[0].id, card.id);
+  const todos = workTodoRowsOf([
+    { id: 'todo_a', version: 3, domain: 'work', goalId: 'goal_test', title: '在的', note: '备注', status: 'open', column: 'col_doing', lane: 'agent' },
+    { id: 'todo_life', domain: 'life', title: '生活那条', status: 'open' },
+    { id: 'todo_off', domain: 'work', title: '放下了', status: 'dismissed' },
+    { id: 'todo_bad', domain: 'work', title: '', status: 'open' },
+  ]);
+  assert.equal(todos.length, 1);
+  assert.deepEqual(todos[0], {
+    id: 'todo_a', goalId: 'goal_test', title: '在的', note: '备注', status: 'open', column: 'col_doing', version: 3,
+  });
 
-  const edited = updateCardInBoard(moved, card.id, { title: '改过的', note: '备注' });
-  assert.equal(edited[1].cards[0].title, '改过的');
-  assert.equal(edited[1].cards[0].note, '备注');
-
-  const removed = removeCardFromBoard(edited, card.id);
-  assert.equal(removed[1].cards.length, 0);
+  const persists = workPersistRowsOf([
+    { id: 'persist_a', version: 2, domain: 'work', goalId: 'goal_test', title: '长期', instruction: '到点做事', status: 'active' },
+    { id: 'persist_closed', domain: 'work', title: '收起了', status: 'closed' },
+    { id: 'persist_life', domain: 'life', title: '生活', status: 'active' },
+  ]);
+  assert.equal(persists.length, 1);
+  assert.deepEqual(persists[0], {
+    id: 'persist_a', goalId: 'goal_test', title: '长期', note: '到点做事', status: 'active', version: 2,
+  });
 });
 
-test('看板纯函数：同列原位是 no-op，删非空列/最后一列被拒', () => {
-  const { moveCardInBoard, removeColumnFromBoard, addColumnToBoard, makeColumn, updateColumnInBoard } = mod.internals;
-  const columns = columnsFixture();
-  assert.equal(moveCardInBoard(columns, 'card_a', 'col_todo', 0), null, '原位');
-  assert.equal(moveCardInBoard(columns, 'card_a', 'col_todo', 1), null, '插到自己后面也是原位');
+test('归列：给了 column 就认它，没给按状态落默认列；持久化只进持久化列', () => {
+  const { projectBoard } = mod.internals;
+  const projected = projectBoard(
+    layoutFixture({ withCustom: true }),
+    [
+      { id: 'todo_open', title: '待办那条', note: '', status: 'open', version: 1 },
+      { id: 'todo_doing', title: '在做那条', note: '', status: 'doing', version: 1 },
+      { id: 'todo_done', title: '做完那条', note: '', status: 'done', version: 1 },
+      { id: 'todo_custom', title: '本周那条', note: '', status: 'open', column: 'col_custom', version: 1 },
+      { id: 'todo_gone', title: '列没了', note: '', status: 'open', column: 'col_nope', version: 1 },
+    ],
+    [{ id: 'persist_a', title: '长期那条', note: '到点做事', status: 'active', version: 2 }],
+  );
+  const cardsOf = (id) => projected.columns.find((column) => column.id === id).cards.map((card) => card.id);
+  assert.deepEqual(cardsOf('col_todo'), ['todo_open', 'todo_gone'], '列没了就按状态落回待办');
+  assert.deepEqual(cardsOf('col_doing'), ['todo_doing']);
+  assert.deepEqual(cardsOf('col_done'), ['todo_done']);
+  assert.deepEqual(cardsOf('col_custom'), ['todo_custom']);
+  assert.deepEqual(cardsOf('col_persistent'), ['persist_a']);
+  assert.equal(
+    projected.columns.find((column) => column.id === 'col_persistent').cards[0].kind,
+    'persist',
+    '卡片要知道自己属于哪份库',
+  );
+  assert.deepEqual(projected.unplaced, { todo: 0, persist: 0 });
+});
+
+test('归列：没有持久化分区时条目算「没处放」，页脚照实报数', async () => {
+  reset();
+  const layout = layoutFixture().filter((column) => column.kind !== 'persistent');
+  stubWork({ layout });
+  try {
+    const nodes = await renderWorkSettled();
+    const all = whole(nodes);
+    assert.ok(all.includes('没有「持久化」分区'), '页脚要说清为什么少了一条');
+    assert.ok(all.includes('1 条长期条目没处放'));
+    assert.equal(cardByid(nodes, 'persist_a'), undefined, '没处放的不硬塞进别的列');
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('布局保存：只发列（cards 空），版本照旧 +1', () => {
+  const { layoutOf } = mod.internals;
+  const projected = [
+    { id: 'col_todo', title: '待办', kind: 'todo', cards: [{ id: 'todo_a', kind: 'todo', title: 'x' }] },
+    { id: 'col_done', title: '已完成', kind: 'done', cards: [] },
+  ];
+  assert.deepEqual(layoutOf(projected), [
+    { id: 'col_todo', title: '待办', kind: 'todo', cards: [] },
+    { id: 'col_done', title: '已完成', kind: 'done', cards: [] },
+  ]);
+});
+
+test('删列纯函数：投影出来的非空列不能删，最后一列也不能删', () => {
+  const { projectBoard, removeColumnFromBoard, addColumnToBoard, makeColumn, updateColumnInBoard } = mod.internals;
+  const columns = projectBoard(layoutFixture(), workTodos(), workPersists()).columns;
   assert.equal(removeColumnFromBoard(columns, 'col_todo'), null, '非空列');
   assert.equal(removeColumnFromBoard([columns[0]], 'col_todo'), null, '最后一列');
 
-  const empty = columnsFixture(false);
+  const empty = projectBoard(layoutFixture(), [], []).columns;
   const added = addColumnToBoard(empty, makeColumn('本周'));
   assert.equal(added.length, 5);
   assert.equal(added[4].kind, 'custom');
@@ -2640,7 +3087,7 @@ test('看板纯函数：同列原位是 no-op，删非空列/最后一列被拒'
   assert.equal(removed.length, 4);
 });
 
-test('工作页：目标胶囊 + 四列看板；工单/回执占位符全部退役', async () => {
+test('工作页：目标胶囊 + 四列看板，卡片来自待办 / 持久化库；旧占位符全部退役', async () => {
   reset();
   stubWork();
   try {
@@ -2649,9 +3096,12 @@ test('工作页：目标胶囊 + 四列看板；工单/回执占位符全部退�
     assert.equal(byClass(nodes, 'wk-board-tab').length, 1);
     assert.equal(byClass(nodes, 'wk-col-title').map(textOf).join('|'), '待办|进行中|持久化|已完成');
     assert.ok(all.includes('先做第一件事'));
+    assert.ok(all.includes('正在做的'));
+    assert.ok(all.includes('每天看一眼 Epic'));
     assert.ok(all.includes('把日常工作台换成目标看板'));
     assert.ok(all.includes('目标详情'));
-    assert.equal(byClass(nodes, 'wk-card').length, 1);
+    assert.equal(byClass(nodes, 'wk-card').length, 3, '两条待办 + 一条持久化');
+    assert.equal(byClass(nodes, 'wk-col-count').map(textOf).join('|'), '1|1|1|0');
     for (const gone of ['工单未接入', '执行回执未接入', '工单与执行未接入']) {
       assert.ok(!all.includes(gone), gone + ' 应该已退役');
     }
@@ -2695,7 +3145,7 @@ test('工作页：新目标只发 goal upsert（原话 + 完成条件），创�
   }
 });
 
-test('工作页：添加分区 → POST 带 expectedVersion 和新列，成功立刻出现', async () => {
+test('工作页：添加分区 → POST 只有列（cards 空），成功立刻出现', async () => {
   reset();
   const stub = stubWork();
   try {
@@ -2720,18 +3170,20 @@ test('工作页：添加分区 → POST 带 expectedVersion 和新列，成功�
     const body = JSON.parse(call.init.body);
     assert.equal(body.expectedVersion, 1);
     assert.equal(body.columns.at(-1).title, '本周');
+    assert.deepEqual(body.columns.at(-1).cards, [], '看板不再存卡片');
     assert.deepEqual(byClass(nodes, 'wk-col-title').map(textOf), ['待办', '进行中', '持久化', '已完成', '本周']);
   } finally {
     delete fakeWindow.fetch;
   }
 });
 
-test('工作页：卡片编辑保存 → POST 整板，版本 +1，标题立刻更新', async () => {
+test('工作页：卡片编辑保存 → POST 待办库（带版本），标题立刻更新', async () => {
   reset();
   const stub = stubWork();
   try {
     let nodes = await renderWorkSettled();
-    const card = byClass(nodes, 'wk-card')[0];
+    const card = cardByid(nodes, 'todo_a');
+    assert.ok(card, '缺卡片');
     click(card);
     nodes = await renderWorkSettled();
     const title = nodes.find((node) => node.type === 'input' && node.props?.value === '先做第一件事');
@@ -2743,21 +3195,22 @@ test('工作页：卡片编辑保存 → POST 整板，版本 +1，标题立刻�
     click(save);
     nodes = await renderWorkSettled();
 
-    const body = JSON.parse(boardPosts(stub).at(-1).init.body);
-    assert.equal(body.expectedVersion, 1);
-    assert.equal(body.columns[0].cards[0].title, '改过的标题');
-    assert.ok(whole(nodes).includes('改过的标题'));
+    const body = JSON.parse(todoPosts(stub).at(-1).init.body);
+    assert.deepEqual(body, {
+      action: 'update', id: 'todo_a', expectedVersion: 1, input: { title: '改过的标题', note: '备注一行' },
+    });
+    assert.ok(whole(nodes).includes('改过的标题'), '保存后要看到新标题');
   } finally {
     delete fakeWindow.fetch;
   }
 });
 
-test('工作页：拖拽把卡片移进目标列，POST 的列归属正确', async () => {
+test('工作页：拖拽把卡片移进目标列 → POST move 带列与状态，页面跟着换列', async () => {
   reset();
   const stub = stubWork();
   try {
     let nodes = await renderWorkSettled();
-    const card = byClass(nodes, 'wk-card')[0];
+    const card = cardByid(nodes, 'todo_a');
     card.props.onDragStart({ dataTransfer: { setData() {} } });
     nodes = await renderWorkSettled();
     const columnOf = (list, id) => list.find((node) => node.props?.['data-col'] === id);
@@ -2769,15 +3222,85 @@ test('工作页：拖拽把卡片移进目标列，POST 的列归属正确', asy
     doing.props.onDrop({ preventDefault() {} });
     nodes = await renderWorkSettled();
 
-    const body = JSON.parse(boardPosts(stub).at(-1).init.body);
-    assert.equal(body.columns.find((column) => column.id === 'col_todo').cards.length, 0);
-    assert.equal(body.columns.find((column) => column.id === 'col_doing').cards.length, 1);
+    const body = JSON.parse(todoPosts(stub).at(-1).init.body);
+    assert.deepEqual(body, {
+      action: 'move', id: 'todo_a', expectedVersion: 1, input: { column: 'col_doing', status: 'doing' },
+    });
+    assert.deepEqual(byClass(nodes, 'wk-col-count').map(textOf).join('|'), '0|2|1|0', '卡片换列后计数跟着变');
   } finally {
     delete fakeWindow.fetch;
   }
 });
 
-test('工作页：保存撞版本 → 冲突提示 + 自动重读看板', async () => {
+test('工作页：持久化卡片不能拖、没有移列；删除按钮是「收起这条」', async () => {
+  reset();
+  const stub = stubWork();
+  try {
+    let nodes = await renderWorkSettled();
+    const card = cardByid(nodes, 'persist_a');
+    assert.ok(card);
+    assert.equal(card.props.draggable, false, '持久化不挪列');
+    click(card);
+    nodes = await renderWorkSettled();
+    assert.equal(findByText(nodes, '移列 →'), undefined, '持久化没有移列');
+    assert.ok(whole(nodes).includes('到点要它做什么'), '编辑器第二栏是 instruction');
+
+    const ask = findByText(nodes, '收起这条');
+    assert.ok(ask);
+    click(ask);
+    nodes = await renderWorkSettled();
+    click(findByText(nodes, '真的收起'));
+    nodes = await renderWorkSettled();
+
+    const body = JSON.parse(persistPosts(stub).at(-1).init.body);
+    assert.deepEqual(body, { action: 'close', id: 'persist_a', expectedVersion: 1 });
+    assert.equal(cardByid(nodes, 'persist_a'), undefined, '收起后不再显示');
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('工作页：持久化列加卡要填「到点要它做什么」，空着不加', async () => {
+  reset();
+  const stub = stubWork();
+  try {
+    let nodes = await renderWorkSettled();
+    /* 四列的加卡按钮按列序摆：索引 2 是「持久化」。 */
+    click(byClass(nodes, 'wk-add')[2]);
+    nodes = await renderWorkSettled();
+    const title = nodes.find((node) => node.props?.placeholder?.includes('这件事叫什么'));
+    const instruction = nodes.find((node) => node.props?.id === 'new-persist-instruction');
+    assert.ok(title, '持久化列的标题输入换了提示语');
+    assert.ok(instruction, '持久化列多一个 instruction 输入');
+
+    title.props.onChange({ target: { value: 'Epic 免费游戏' } });
+    nodes = await renderWorkSettled();
+    click(findByText(nodes, '添加'));
+    nodes = await renderWorkSettled();
+    assert.equal(persistPosts(stub).length, 0, 'instruction 空着不打服务');
+    assert.ok(whole(nodes).includes('不能空'), '要说清缺什么');
+
+    nodes = await renderWorkSettled();
+    nodes.find((node) => node.props?.id === 'new-persist-instruction')
+      .props.onChange({ target: { value: '看本周免费的是哪几个' } });
+    nodes = await renderWorkSettled();
+    click(findByText(nodes, '添加'));
+    nodes = await renderWorkSettled();
+
+    const body = JSON.parse(persistPosts(stub).at(-1).init.body);
+    assert.deepEqual(body, {
+      action: 'add',
+      input: {
+        domain: 'work', goalId: 'goal_test', title: 'Epic 免费游戏', instruction: '看本周免费的是哪几个',
+      },
+    });
+    assert.ok(whole(nodes).includes('Epic 免费游戏'));
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
+test('工作页：布局保存撞版本 → 冲突提示 + 自动重读看板', async () => {
   reset();
   const stub = stubWork();
   const original = fakeWindow.fetch;
@@ -2789,13 +3312,12 @@ test('工作页：保存撞版本 → 冲突提示 + 自动重读看板', async 
       }
       return original(url, init);
     };
-    const add = byClass(nodes, 'wk-add')[0];
-    click(add);
+    click(byClass(nodes, 'wk-add-col')[0]);
     nodes = await renderWorkSettled();
-    const input = nodes.find((node) => node.type === 'input' && node.props?.placeholder === '这张卡片要做什么');
-    input.props.onChange({ target: { value: '会撞版本的卡' } });
+    const input = nodes.find((node) => node.props?.placeholder?.includes('分区名字'));
+    input.props.onChange({ target: { value: '会撞版本的分区' } });
     nodes = await renderWorkSettled();
-    click(findByText(nodes, '添加'));
+    click(nodes.find((node) => node.type === 'button' && textOf(node) === '添加分区' && node.ancestorClass === 'wk-edit-actions'));
     nodes = await renderWorkSettled();
 
     assert.ok(whole(nodes).includes('这块看板刚被别处改过'));
@@ -2809,12 +3331,42 @@ test('工作页：保存撞版本 → 冲突提示 + 自动重读看板', async 
   }
 });
 
+test('工作页：卡片写入撞版本 → 关掉编辑器并重读，不让你在过期版本上再点一次', async () => {
+  reset();
+  const stub = stubWork();
+  const original = fakeWindow.fetch;
+  try {
+    let nodes = await renderWorkSettled();
+    fakeWindow.fetch = async (url, init = {}) => {
+      if (String(url).includes('/dsh-assistant/api/todos') && init.method === 'POST') {
+        return jsonReply({ ok: false, code: 'version_conflict', message: '记录版本是 2' }, 409, false);
+      }
+      return original(url, init);
+    };
+    click(cardByid(nodes, 'todo_a'));
+    nodes = await renderWorkSettled();
+    click(findByText(nodes, '保存'));
+    nodes = await renderWorkSettled();
+
+    const all = whole(nodes);
+    assert.ok(all.includes('这条刚被别处改过'), '冲突要照实说');
+    const reads = stub.calls.filter((call) => call.path.includes('/dsh-assistant/api/state'));
+    assert.ok(reads.length >= 2, '冲突后要重读 /state');
+    assert.equal(findByText(nodes, '保存'), undefined, '编辑器要关掉');
+  } finally {
+    fakeWindow.fetch = original;
+    delete fakeWindow.fetch;
+  }
+});
+
 test('工作页：看板读不到 → 失败块 + 重试，不摆空列；目标详情仍可进', async () => {
   reset();
   fakeWindow.fetch = async (url) => {
     const path = String(url);
     if (path.includes('/dsh-assistant/api/state')) {
-      return jsonReply({ ok: true, adapter: 'dsh', schedules: [], goals: [workGoal()] });
+      return jsonReply({
+        ok: true, adapter: 'dsh', schedules: [], goals: [workGoal()], todos: [], persists: [],
+      });
     }
     if (path.includes('/dsh-daily/api/boards')) {
       return jsonReply({ ok: false, code: 'dependency_missing', message: '读不到看板文件' }, 503, false);
@@ -2837,24 +3389,49 @@ test('工作页：看板读不到 → 失败块 + 重试，不摆空列；目标
   }
 });
 
+test('工作页：/state 里没有 todos 就按失败算，不摆一块「空看板」', async () => {
+  reset();
+  fakeWindow.fetch = async (url) => {
+    const path = String(url);
+    if (path.includes('/dsh-assistant/api/state')) {
+      return jsonReply({ ok: true, adapter: 'dsh', schedules: [], goals: [workGoal()] });
+    }
+    if (path.includes('/dsh-daily/api/boards')) {
+      return jsonReply({ ok: true, board: { goalId: 'goal_test', version: 1, columns: layoutFixture(), updatedAt: '' }, persisted: true });
+    }
+    return jsonReply({ ok: true });
+  };
+  try {
+    const nodes = await renderWorkSettled();
+    const all = whole(nodes);
+    assert.ok(all.includes('读取失败'));
+    assert.ok(all.includes('todos / persists'), '说清缺了什么');
+    assert.equal(byClass(nodes, 'wk-col-title').length, 0, '失败时不摆空四列');
+  } finally {
+    delete fakeWindow.fetch;
+  }
+});
+
 test('工作页：切目标清掉就地编辑草稿，不把卡加到另一块看板', async () => {
   reset();
   const goalA = { ...workGoal(), id: 'goal_a', statement: '目标 A' };
   const goalB = { ...workGoal(), id: 'goal_b', statement: '目标 B' };
-  const boards = {
-    goal_a: { goalId: 'goal_a', version: 1, columns: columnsFixture(false), updatedAt: '' },
-    goal_b: { goalId: 'goal_b', version: 1, columns: columnsFixture(false), updatedAt: '' },
+  const layouts = {
+    goal_a: { goalId: 'goal_a', version: 1, columns: layoutFixture(), updatedAt: '' },
+    goal_b: { goalId: 'goal_b', version: 1, columns: layoutFixture(), updatedAt: '' },
   };
   fakeWindow.fetch = async (url, init = {}) => {
     const path = String(url);
     if (path.includes('/dsh-assistant/api/state')) {
-      return jsonReply({ ok: true, adapter: 'dsh', schedules: [], goals: [goalA, goalB] });
+      return jsonReply({
+        ok: true, adapter: 'dsh', schedules: [], goals: [goalA, goalB], todos: [], persists: [],
+      });
     }
     if (path.includes('/dsh-daily/api/boards') && (init.method ?? 'GET') === 'GET') {
       const id = decodeURIComponent(path.split('goalId=')[1] ?? '');
-      return jsonReply({ ok: true, board: boards[id] ?? boards.goal_a, persisted: true });
+      return jsonReply({ ok: true, board: layouts[id] ?? layouts.goal_a, persisted: true });
     }
-    if (path.includes('/dsh-daily/api/boards')) return jsonReply({ ok: true, board: boards.goal_a, created: false });
+    if (path.includes('/dsh-daily/api/boards')) return jsonReply({ ok: true, board: layouts.goal_a, created: false });
     return jsonReply({ ok: true });
   };
   try {
@@ -2887,7 +3464,7 @@ test('工作页：切目标清掉就地编辑草稿，不把卡加到另一块�
 test('卡片视图排序：持久化 → 进行中 → 自定义 → 待办 → 已完成；同档保持原顺序', () => {
   const { cardsOrderOf, isFoldableColumn } = mod.internals;
   assert.deepEqual(
-    cardsOrderOf(cardsColumnsFixture()).map((column) => column.id),
+    cardsOrderOf(cardsLayoutFixture()).map((column) => column.id),
     ['col_persistent', 'col_doing', 'col_custom', 'col_todo', 'col_done'],
   );
   assert.deepEqual(cardsOrderOf([]), []);
@@ -2908,7 +3485,8 @@ test('卡片视图排序：持久化 → 进行中 → 自定义 → 待办 → 
 
 test('工作页：卡片视图纵向大卡按持久化/进行中/待办/已完成排，待办与已完成可收起', async () => {
   reset();
-  stubWork(cardsColumnsFixture());
+  const records = cardsRecords();
+  stubWork({ layout: cardsLayoutFixture(), todos: records.todos, persists: records.persists });
   try {
     const viewButton = (list, id) => list.find((node) => node.props?.id === id);
     let nodes = await renderWorkSettled();
@@ -2938,6 +3516,7 @@ test('工作页：卡片视图纵向大卡按持久化/进行中/待办/已完�
     );
     assert.equal(bigCards.length, 5, '五张卡都是大卡片');
     assert.ok(whole(bigCards).includes('长期卡'));
+    assert.ok(whole(bigCards).includes('待办卡'));
 
     /* 只有待办与已完成可收起。 */
     const foldLabel = (prefix, title) => prefix + '「' + title + '」';
@@ -2979,7 +3558,8 @@ test('工作页：卡片视图偏好与收起状态刷新后还在；「移列 �
   reset();
   stored.set('dl.work.view', 'cards');
   stored.set('dl.work.fold.col_done', '1');
-  const stub = stubWork(cardsColumnsFixture());
+  const records = cardsRecords();
+  const stub = stubWork({ layout: cardsLayoutFixture(), todos: records.todos, persists: records.persists });
   try {
     let nodes = await renderWorkSettled();
     assert.equal(
@@ -2990,20 +3570,19 @@ test('工作页：卡片视图偏好与收起状态刷新后还在；「移列 �
     assert.ok(nodes.find((node) => node.props?.['aria-label'] === '展开「已完成」'), '已完成仍然收着');
     assert.equal(cardsSectionOf(nodes, 'col_done').children[1].props.hidden, true);
 
-    /* 屏幕上持久化的下一档是进行中（存储序里它后面是已完成），移列要跟屏幕走。 */
-    const card = nodes.find((node) => node.props?.['data-card'] === 'card_persistent');
+    /* 屏幕顺序是 持久化 → 进行中 → 本周 → 待办 → 已完成；待办那张的下一列是「已完成」
+       （存储序里它后面是「进行中」），所以按屏幕走会落到 col_done。 */
+    const card = cardByid(nodes, 'todo_todo');
     assert.ok(card);
     click(card);
     nodes = await renderWorkSettled();
     click(findByText(nodes, '移列 →'));
     nodes = await renderWorkSettled();
 
-    const body = JSON.parse(boardPosts(stub).at(-1).init.body);
-    assert.equal(
-      body.columns.find((column) => column.id === 'col_doing').cards.some((item) => item.id === 'card_persistent'),
-      true,
-    );
-    assert.equal(body.columns.find((column) => column.id === 'col_persistent').cards.length, 0);
+    const body = JSON.parse(todoPosts(stub).at(-1).init.body);
+    assert.deepEqual(body, {
+      action: 'move', id: 'todo_todo', expectedVersion: 1, input: { column: 'col_done', status: 'done' },
+    });
   } finally {
     delete fakeWindow.fetch;
   }

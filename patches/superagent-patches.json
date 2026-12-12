@@ -14,6 +14,7 @@
     "superagent-persona.patch",
     "superagent-worker-today.patch",
     "superagent-genui.patch",
-    "superagent-schedule-failure.patch"
+    "superagent-schedule-failure.patch",
+    "superagent-master-delegation.patch"
   ]
 }

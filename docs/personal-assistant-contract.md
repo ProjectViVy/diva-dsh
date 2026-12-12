@@ -56,6 +56,8 @@ $DSH_HOME/assistant/
 | `assistantScheduler` | `list(query)`、`upsert(input)`、`pause(cmd)`、`resume(cmd)`、`cancel(cmd)`、`remove(cmd)`、`runNow(cmd)`、`subscribeDue(handler)`、`resolveDue(event)`、`get(id)` | 见 §4 |
 | `assistantWork` | `list(query)`、`get(id)`、`upsert(input)`、`pause(cmd)`、`resume(cmd)`、`complete(cmd)`、`advance(cmd)` | 见 §5 |
 | `assistantWhisper` | `list(query)`、`get(id)`、`propose(input)`、`accept(cmd)`、`ignore(cmd)` | 见 §6 |
+| `assistantTodo` | `list(query)`、`get(id)`、`upsert(input)`、`move(cmd)`、`complete(cmd)`、`dismiss(cmd)`、`remove(cmd)` | 见 §5.1（2026-12-11 追加；工作与生活共用一份库，`domain` 打标） |
+| `assistantPersist` | `list(query)`、`get(id)`、`upsert(input)`、`pause(cmd)`、`resume(cmd)`、`close(cmd)` | 见 §5.2（2026-12-11 追加；只存记录，唤醒器阶段四接） |
 | `assistantTrace` | `trace(ref)` | 见 §7，只读 |
 
 命令统一形状：`{id, expectedVersion?, idempotencyKey?, ...}`；结果统一形状：
@@ -145,6 +147,74 @@ type GoalRecord = {
 规矩：**成功条件未满足不得置 `done`**；一次执行结束只 `advance(progress)`，是否完成由 `complete(cmd)` 显式判定（可带 `satisfied: string[]` 逐条勾）。
 跨会话与重启续办：只要记录在盘上且 `status='active'`，重启后自动恢复（不依赖会话内 goal）。
 
+## 5.1 待办 TodoRecord（2026-12-11 追加，DV-LIFE-001）
+
+```ts
+type TodoRecord = {
+  id: string                    // todo_… 稳定业务 ID
+  version: number
+  domain: 'work' | 'life'       // 域标签：决定去工作页还是生活页（两边同一份库）
+  goalId?: string               // 归属目标；work 域必填，life 域可空（空 = 归入「其他想法」）
+  title: string
+  note: string                  // 空串表示没有备注
+  lane: 'attention' | 'approval' | 'agent'   // 档位：attention/approval 进 Today，agent 不进
+  priority: 'high' | 'normal' | 'low'
+  status: 'open' | 'doing' | 'done' | 'dismissed'
+  column?: string               // 工作看板列 id（col_…）；生活侧不填
+  dueAt?: string                // 带显式偏移的 ISO 时刻
+  remindScheduleId?: string     // 阶段一 B：到期提醒绑定的 sch_…
+  reminderBlocked?: string      // 绑不到主会话时的原因，页面照实说，不假装会响
+  source: { kind: 'user' | 'persist' | 'agent'; ref?: string }
+  createdAt: string
+  updatedAt: string
+}
+```
+
+规矩（每条都有测试）：
+
+- **完成与搁置只改状态**：`complete` → `done`、`dismiss` → `dismissed`，记录不删；Today 点掉的只是「要你办」这一层，档案仍在库里。重复同态是幂等成功，不 `+version`。
+- **归属不可改**：`domain` / `goalId` 是身份，更新补丁里出现即拒；要换归属就新建一条。
+- **状态只走动作**：`move`（工作看板挪列，可带 `open/doing/done`）、`complete`、`dismiss`；更新补丁不许写 `status`，否则完成守卫会被绕过。
+- **并发不覆盖**：带 `expectedVersion` 且对不上回 `version_conflict`。
+- **不存游离的工作条目**：`domain='work'` 必须给 `goalId`；生活侧留空是合法的，页面把它归到「其他想法」这个视图兜底分组（不占一个假目标）。
+
+落点 `$DSH_HOME/assistant/todos.json`（与 `goals.json` / `schedules.json` 同目录、同一套原子写 + 单写队列）。
+`GET /dsh-assistant/api/todos` 支持 `domain`、`goalId`、`lane`（逗号分隔）、`status`（逗号分隔）、`limit`；
+`POST` 信封 `{action, id?, expectedVersion?, input?}`，动作 `add|update|move|complete|dismiss|remove|list`。
+
+## 5.2 持久化 PersistRecord（2026-12-11 追加，DV-LIFE-002）
+
+```ts
+type PersistRecord = {
+  id: string                    // persist_… 稳定业务 ID
+  version: number
+  domain: 'work' | 'life'
+  goalId?: string               // work 域必填；life 域可空（空 = 归入「其他想法」视图分组）
+  title: string
+  instruction: string           // ≤2000：到点要它做什么
+  policy: { include?: string[]; exclude?: string[]; decide?: string }   // 看什么 / 不看什么 / 什么算重要
+  cadence: { minHours: number; maxHours: number }   // 下次该排多远的上下界
+  nextWakeAt?: string           // 它自己排的下次唤醒；本阶段只是意向，不真唤醒
+  scheduleId?: string           // 阶段四：绑定的 autonomous 安排
+  lastRun?: { at: string; outcome: string; summary?: string }
+  history: Array<{ at: string; outcome: string; produced?: object }>
+  status: 'active' | 'paused' | 'closed'
+  createdAt: string
+  updatedAt: string
+}
+```
+
+规矩：
+
+- **归属不可改**：`domain` / `goalId` 只在新建立时定；补丁里出现即拒。
+- **状态只走动作**：`pause` / `resume` / `close`；`closed` 是终态，要重新开始请新建一条。
+- **本阶段不排期**：服务不建任何定时，`nextWakeAt` 只是它自己写的意向；页面按有没有值显示「未排期」，不写「下次会自己醒」。唤醒器在阶段四接上（届时 `scheduleId` 才有值）。
+- **节奏有边界**：`1 ≤ minHours ≤ maxHours ≤ 720`（整数小时），缺省 12–168。
+
+落点 `$DSH_HOME/assistant/persists.json`（与 goals / todos / schedules 同目录）。
+`GET /dsh-assistant/api/persists` 支持 `domain`、`goalId`、`status`（逗号分隔）、`limit`；
+`POST` 信封同上，动作 `add|update|pause|resume|close|list`。
+
 ## 6. assistantWhisper（悄悄话，冻结字段）
 
 ```ts
@@ -190,6 +260,8 @@ type WhisperRecord = {
 /dsh-assistant/api/schedules       GET / POST(upsert|pause|resume|cancel|remove|runNow)
 /dsh-assistant/api/goals           GET / POST(upsert|pause|resume|complete|advance)
 /dsh-assistant/api/whispers        GET / POST(accept|ignore|propose)
+/dsh-assistant/api/todos           GET / POST(add|update|move|complete|dismiss|remove|list)
+/dsh-assistant/api/persists        GET / POST(add|update|pause|resume|close|list)
 /dsh-assistant/api/trace?type&id   GET
 ```
 
@@ -202,7 +274,7 @@ type WhisperRecord = {
 响应就是服务结果本身（`{ok,…}`）加对应 HTTP 状态码（400/404/409/502/503 由 `code` 决定）。
 **`runNow` 的响应（owner 2026-12-09 追加）**：路由把事件交给派工器、等队列排空后重读记录再回包——`200 {ok:true, item}` 里的 `item` 是**结算之后**的投影（带 `lastRun`/`delivery`），不是「已提交」的猜测；版本没变（被别的改动抢先）回 `409 version_conflict`。
 
-**GET 响应形状（冻结）**：`/state` → `{ok:true, adapter:'dsh'|'memory'|'none', schedules:[ScheduleRecord], goals:[GoalRecord], whispers:[WhisperRecord], problems?:[]}`；
+**GET 响应形状（冻结）**：`/state` → `{ok:true, adapter:'dsh'|'memory'|'none', schedules:[ScheduleRecord], goals:[GoalRecord], whispers:[WhisperRecord], todos:[TodoRecord], persists:[PersistRecord], problems?:[]}`（`todos` 与 `persists` 为 2026-12-11 追加，只加键不改旧键）；
 `/schedules` → `{ok:true, items:[ScheduleRecord]}`；`/goals` → `{ok:true, goals:[GoalRecord]}`；`/whispers` → `{ok:true, whispers:[WhisperRecord]}`；
 `/trace` → 服务结果（§7 五键必在）再叠 `subject?`、`delivery?`（schedule 入口）、`chain{source?,decision?,ticket?,retries[],receipts[],artifacts[]}`、`recover[]`（既有面板操作的路径描述）、`upstream`（面板可达性自检）；不带 `type/id` = 自检。
 **契约不符（缺数组/缺 §7 五键/非对象）在页面层按失败算，不按空算**。

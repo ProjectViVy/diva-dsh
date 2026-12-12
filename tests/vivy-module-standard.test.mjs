@@ -6,13 +6,13 @@
  *
  * 三组检查：
  *   1. 左栏注册必须登记分组 —— 源码里每一条 `sidebar.panellist` 都要在 REGISTRY 里，
- *      group 要跟 `sidebar-core.js` 的 KEEP/TOOL 白名单和 order 区间对得上。
+ *      group 要跟 `sidebar-core.js` 的 KEEP/HEART/TOOL 白名单和 order 区间对得上。
  *   2. 面板骨架门禁 —— 只对新面板（不在这份 LEGACY 冻结清单里的客户端文件）。
  *   3. 失败信息本身要能读 —— 每条断言都说清「哪个文件、缺什么、按规范哪一节改」，
  *      因为这条门禁以后拦的是模型自己；最后一组测试直接对失败文案做自检。
  *
  * 为什么要 REGISTRY 而不是全自动判分组：`sidebar.panellist` 的注册项本身没有 group 字段，
- * 分组是 `sidebar-core.js` 在 DOM 上按「标签白名单 + order 位置」事后判的。这是两份事实，
+ * 分组是 `sidebar-core.js` 在 DOM 上按「图标声明 → 该组白名单」事后判的。这是两份事实，
  * 所以要有一张表把意图写下来、再让测试拿源码和白名单去对——两边任何一边动了，这里就红。
  */
 import { test } from 'node:test'
@@ -82,25 +82,27 @@ const SOURCE_REGISTRATIONS = SCAN_FILES.flatMap(panelRegistrationsIn)
    - id：面板 id（`main` 的 key 与它相同）；生成器里 id 是常量时用 sourceId 写原样 token
    - order：注册的 order，改动它会挪动行位置
    - label：运行时可见标签；`t()`/变量取不到字面量时为 null，并必须进 LOCALIZED
-   - group：core = VIVY心核（10–16）｜tools = VIVY工具（17–29）｜resident = 不进组的常驻行
-   分组不是装饰，`sidebar-core.js` 靠标签白名单 + order 位置决定一行折进哪个组。 */
+   - group：heart = VIVY心核（10–16）｜tools = VIVY工具（17–29）｜resident = 不进组的常驻行
+   分组不是装饰：`sidebar-core.js` 用「图标声明 → 该组白名单」决定一行折进哪个组，
+   两边都不命中就是**野生行**——不带头、不折叠、也不搬动。2026-12-11 起心核也不再是兜底。 */
 const REGISTRY = [
   // VIVY心核：产品面板
-  { file: 'scripts/lib/surfcore-panel.mjs', id: 'surfcore', sourceId: 'NS', order: 10, label: null, group: 'core' },
-  { file: 'plugins/memory/src/client.js', id: 'memory', order: 12, label: '记忆卡片', group: 'core' },
-  { file: 'plugins/dsh-mempalace/src/client.js', id: 'mempalace', order: 13, label: '记忆宫殿', group: 'core' },
-  { file: 'plugins/dsh-laputa/src/client.js', id: 'laputa', order: 14, label: '人格', group: 'core' },
-  { file: 'plugins/dsh-evolution/src/client.js', id: 'evolution', order: 15, label: '进化', group: 'core' },
+  { file: 'scripts/lib/surfcore-panel.mjs', id: 'surfcore', sourceId: 'NS', order: 10, label: null, group: 'heart' },
+  { file: 'plugins/memory/src/client.js', id: 'memory', order: 12, label: '记忆卡片', group: 'heart' },
+  { file: 'plugins/dsh-mempalace/src/client.js', id: 'mempalace', order: 13, label: '记忆宫殿', group: 'heart' },
+  { file: 'plugins/dsh-laputa/src/client.js', id: 'laputa', order: 14, label: '人格', group: 'heart' },
+  { file: 'plugins/dsh-evolution/src/client.js', id: 'evolution', order: 15, label: '进化', group: 'heart' },
 
-  { file: 'plugins/dsh-see-now/client.js', id: 'see-now', order: 16, label: '我看到了', group: 'core' },
+  { file: 'plugins/dsh-see-now/client.js', id: 'see-now', order: 16, label: '我看到了', group: 'heart' },
   // 常驻行：在两组之上，不进组
   { file: 'plugins/dsh-daily/client.js', id: 'daily', order: -5, label: '日常', group: 'resident' },
   // VIVY工具：工具面板
   { file: 'plugins/dsh-daily/client.js', id: 'assistant', order: 17, label: '个人助手', group: 'tools' },
   { file: 'plugins/dsh-connectors/client.js', id: 'connectors', order: 18, label: null, group: 'tools' },
   /* 汐频道：2026-12-08 建的仓、2026-12-10 合并进 main 时补登记。order 12 与「记忆卡片」同号，
-     但两者都落在心核区间，同号只影响运行时先后，不改分组；版式债见 LEGACY 的注释。 */
-  { file: 'plugins/dsh-surfchannel/client.js', id: 'surfchannel', order: 12, label: 'surfchannel', group: 'core' },
+     但两者都落在心核区间，同号只影响运行时先后，不改分组。2026-12-12 面板已按本规范重写，
+     它不再在 LEGACY 里，下面第 2 组的骨架门禁会真正检查它。 */
+  { file: 'plugins/dsh-surfchannel/client.js', id: 'surfchannel', order: 12, label: 'surfchannel', group: 'heart' },
 ]
 
 /* 标签是本地化/间接字符串的注册项：跳过 label 白名单对账（静态取不到运行时的字面量），
@@ -111,9 +113,9 @@ const LOCALIZED = new Map([
 ])
 
 /* group 的 order 区间（SKILL 第 4 节）。resident 不进组，没有区间。 */
-const RANGES = { core: [10, 16], tools: [17, 29] }
+const RANGES = { heart: [10, 16], tools: [17, 29] }
 
-/* 历史上已经发生、且由位置边界兜底的例外。写在这里等于留一份决策记录：
+/* 历史上已经发生、且由放置规则兜底的例外。写在这里等于留一份决策记录：
    它不在区间里，但既不能悄悄改 order（会挪动行位置），也不能悄悄挪组。 */
 const ORDER_EXEMPT = [
   {
@@ -168,12 +170,13 @@ function whitelist(name) {
 
 const KEEP = whitelist('KEEP')
 const TOOL = whitelist('TOOL')
+const HEART = whitelist('HEART')
 
 /* 图标上的声明（`data-vivy-group="tools"`）是运行时最高优先级的判据，
    所以门禁也认它：有声明就按声明对账，没有才回落到标签白名单。
    两种写法都认：JS 属性对象 `'data-vivy-group': 'tools'` 与 HTML 属性 `data-vivy-group="tools"`。 */
 function declaredIn(source) {
-  const match = /data-vivy-group["']?\s*[:=]\s*['"](core|tools)['"]/.exec(source)
+  const match = /data-vivy-group["']?\s*[:=]\s*['"](heart|tools)['"]/.exec(source)
   return match === null ? null : match[1]
 }
 
@@ -183,7 +186,7 @@ function declaredGroup(file) {
 
 test('第 1 组 · 图标声明能被读出来，非法值当没写', () => {
   assert.equal(declaredIn(`h('svg', { 'data-vivy-group': 'tools' })`), 'tools', 'JS 属性对象的声明读不出来')
-  assert.equal(declaredIn('<svg data-vivy-group="core">'), 'core', 'HTML 属性的声明读不出来')
+  assert.equal(declaredIn('<svg data-vivy-group="heart">'), 'heart', 'HTML 属性的声明读不出来')
   assert.equal(declaredIn(`h('svg', { 'data-vivy-group': 'vibes' })`), null, '非法组名被当成声明，运行时会忽略它')
   assert.equal(declaredIn('h(\'div\')'), null, '没有声明却读出了组')
 })
@@ -258,18 +261,19 @@ test('第 1 组 · order 落在所属组的区间里，区间外必须有 ORDER_
   assert.deepEqual(problems, [], `order 区间不对账：\n${problems.join('\n')}`)
 })
 
-test('第 1 组 · label 与 sidebar-core.js 的 KEEP / TOOL 白名单一致', () => {
+test('第 1 组 · label 与 sidebar-core.js 的 KEEP / HEART / TOOL 白名单一致', () => {
   const problems = []
   for (const row of REGISTRY) {
     if (LOCALIZED.has(row.id)) continue
     assert.ok(row.label !== null, `${row.file}: REGISTRY 里 ${row.id} 没有 label，也不是 LOCALIZED → 补上运行时标签`)
     const inKeep = KEEP.test(row.label)
     const inTool = TOOL.test(row.label)
+    const inHeart = HEART.test(row.label)
     if (row.group === 'resident') {
       if (!inKeep) {
         problems.push(
           `${row.file}: 面板 ${row.id}（label「${row.label}」）被登记为常驻行，但没命中 KEEP 白名单。\n` +
-          `  → 常驻行要在 ${SIDEBAR_CORE} 的 KEEP 里登记，否则它会被折进 VIVY心核（${HINT} 第 4 节）。`,
+          `  → 常驻行要在 ${SIDEBAR_CORE} 的 KEEP 里登记，否则它会变成野生行、不再跟着列表走（${HINT} 第 4 节）。`,
         )
       }
       continue
@@ -288,16 +292,25 @@ test('第 1 组 · label 与 sidebar-core.js 的 KEEP / TOOL 白名单一致', (
       }
       continue
     }
-    if (row.group === 'core' && (inKeep || inTool)) {
-      problems.push(
-        `${row.file}: 面板 ${row.id}（label「${row.label}」）被登记为 core，却命中 ${inKeep ? 'KEEP' : 'TOOL'} 白名单。\n` +
-        `  → 运行时它会被分到别处：改 REGISTRY 的 group，或按 ${HINT} 第 4 节改标签/白名单，两边只能有一个说法。`,
-      )
+    /* 心核自 2026-12-11 起也是白名单制：没进 HEART 就没有组，行会变成野生行。 */
+    if (row.group === 'heart') {
+      if (!inHeart) {
+        problems.push(
+          `${row.file}: 面板 ${row.id}（label「${row.label}」）被登记为 heart，但没命中 HEART 白名单。\n` +
+          `  → 在 ${SIDEBAR_CORE} 的 HEART 里登记它的标签；否则运行时它是野生行：不带头、不折叠、也不跟组收起（${HINT} 第 4 节）。`,
+        )
+      }
+      if (inKeep || inTool) {
+        problems.push(
+          `${row.file}: 面板 ${row.id}（label「${row.label}」）被登记为 heart，却命中 ${inKeep ? 'KEEP' : 'TOOL'} 白名单。\n` +
+          `  → 运行时它会被分到别处：改 REGISTRY 的 group，或按 ${HINT} 第 4 节改标签/白名单，两边只能有一个说法。`,
+        )
+      }
     }
     if (row.group === 'tools' && !inTool) {
       problems.push(
         `${row.file}: 面板 ${row.id}（label「${row.label}」）被登记为 tools，但没命中 TOOL 白名单。\n` +
-        `  → 在 ${SIDEBAR_CORE} 的 TOOL 里登记它的标签（中英文都要），或把它改回 core；` +
+        `  → 在 ${SIDEBAR_CORE} 的 TOOL 里登记它的标签（中英文都要），或把它改回 heart；` +
         `否则它会渲染在工具区却被判成心核成员（${HINT} 第 4 节）。`,
       )
     }
@@ -362,10 +375,8 @@ const LEGACY = [
   'plugins/dsh-laputa/src/client.js',
   'plugins/dsh-mempalace/src/client.js',
   'plugins/memory/src/client.js',
-  /* 汐频道：2026-12-08 建仓时就写的老版式（页面头/tablist/1060px 内容列都没有，
-     样式是 `const S = {}` 对象常量）。它比这条门禁早，故按上面那段注释的口径豁免；
-     重写跟踪 TODOLIST 的 DV-UI-040，别再加新的到这个清单里。 */
-  'plugins/dsh-surfchannel/client.js',
+  /* 汐频道 2026-12-12 按本规范重写（页头 / tablist / 卡片 / 1060px / token），
+     已从豁免清单移除；它现在由第 2 组骨架门禁真正管着。 */
 ]
 
 const registersMain = (source) => /name:\s*['"]main['"]/.test(source)

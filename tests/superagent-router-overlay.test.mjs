@@ -117,3 +117,24 @@ test('the launcher passes the overlay before the app-owned flags', () => {
   assert.ok(patchAt < noOpenAt, '--patch must come before --no-open; the launcher stops reading its own flags at the first unknown token')
   assert.match(invocation.slice(patchAt, noOpenAt), /join\(ROOT, SUPERAGENT_ROUTER_OVERLAY\)/, '--patch must name the overlay file')
 })
+
+test('a build patch keeps the preset delegation tools past the main Session mask', () => {
+  // The overlay alone is not enough: dsh-superagent masks the main Session down to an allow-list, which dropped
+  // every tool the preset gained. The build patch makes that mask name the delegation tools, but only the ones
+  // the profile actually supplies, because `tools.restrict` throws on an unknown name (a profile without the
+  // overlay has none of them).
+  const manifest = JSON.parse(readFileSync(GIT_PATCH_MANIFEST, 'utf8'))
+  const name = 'superagent-master-delegation.patch'
+  assert.ok(manifest.patches.includes(name), `${name} must be a registered build patch`)
+  const patch = readFileSync(join(ROOT, 'patches', name), 'utf8')
+  assert.match(patch, /^\+\+\+ b\/src\/app\/sessions\.ts$/m)
+  const added = lines(patch).filter(line => line.startsWith('+')).map(line => line.slice(1)).join('\n')
+  const allow = /const MAIN_TOOLS = \[([\s\S]*?)\]/.exec(added)
+  assert.ok(allow, 'the patch must declare the retained tool names')
+  for (const tool of ['subagent', 'list_agents', 'send_message', 'wait_agent', 'interrupt_agent', 'list_subagent_models']) {
+    assert.match(allow[1], new RegExp(`['"]${tool}['"]`), `the main Session must keep ${tool}`)
+  }
+  assert.match(added, /MAIN_TOOLS\.filter\(name => agent\.ctx\.tools\.get\(name, parent\)\)/,
+    'the mask must list only tools this Session inherits, or a profile without the overlay throws')
+})
+

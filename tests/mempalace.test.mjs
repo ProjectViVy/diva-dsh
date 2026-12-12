@@ -197,8 +197,11 @@ test('plugin no longer captures conversations', () => {
   assert.doesNotMatch(service, /wakeupFor|identityPath|identity\.txt/)
   assert.doesNotMatch(client, /\/wakeup|wakeUpEnabled|identityPath|唤醒注入|可注入/)
   assert.match(client, /recent-memory/)
-  assert.match(client, /近期记忆预览/)
+  assert.match(client, /宫殿目录/)
   assert.match(client, /只读归档/)
+  // 自动召回整段拆除：设置页不再有召回参数，诊断不再读召回快照。
+  assert.doesNotMatch(client, /recallInjectionEnabled|recallTopK|recallMinScore|recallMinCoverage|recallMaxChars|recallTimeoutMs/)
+  assert.doesNotMatch(client, /snapshot\?\.recall/)
   assert.doesNotMatch(client, /新增记忆|确认删除|\/memories\/delete/)
 })
 
@@ -826,18 +829,23 @@ test('memory_browse dispatches every action to its own service call', async () =
     rooms: async () => { calls.push('rooms'); return [] },
     palace: async () => { calls.push('palace'); return { nodes: [], edges: [] } },
     tunnel: async () => { calls.push('tunnel'); return [] },
+    entryById: async id => { calls.push(`entry:${id}`); return null },
     checkDuplicate: async () => { calls.push('checkDuplicate'); return { isDuplicate: false } },
     knowledgeStats: async () => ({ entityCount: 0, tripleCount: 0, activeTriples: 0 }),
   }
   const browse = createTools(service).find(tool => tool.name === 'memory_browse')
   await browse.execute({ action: 'status' }, {})
   await browse.execute({ action: 'taxonomy' }, {})
+  // 房间 = project：rooms 走 taxonomy（同一棵树，按房间排）。
   await browse.execute({ action: 'rooms' }, {})
+  // 材料类型 = topic：topics 走 rooms。
+  await browse.execute({ action: 'topics' }, {})
   await browse.execute({ action: 'graph' }, {})
   await browse.execute({ action: 'tunnel', topic: 't', project_a: 'a', project_b: 'b' }, {})
+  await browse.execute({ action: 'entry', id: '#e4k2p' }, {})
   await browse.execute({ action: 'duplicate', content: 'x' }, {})
   // status 内部也会读一次 palace()（用于统计隧道数），所以 palace 出现两次。
-  assert.deepEqual(calls, ['statusSnapshot', 'palace', 'taxonomy', 'rooms', 'palace', 'tunnel', 'checkDuplicate'])
+  assert.deepEqual(calls, ['statusSnapshot', 'palace', 'taxonomy', 'taxonomy', 'rooms', 'palace', 'tunnel', 'entry:e4k2p', 'checkDuplicate'])
 })
 
 test('memory_fact dispatches every action and never swallows an unknown one', async () => {
@@ -963,7 +971,7 @@ test('every read surface agrees about sensitive rows', { skip: !nativeReady && '
     const guarded = await store.search(query, { n_results: 5, excludeSensitive: true })
     assert.equal(guarded.results.some(row => String(row.text ?? '').includes('sk-proj')), false, `查询「${query}」不该返回密钥`)
   }
-  const recalled = await store.recallRanked('密钥', { topK: 5, minScore: 0, minCoverage: 0, allowVector: false })
+  const recalled = await store.recall({ project: 'qq', n_results: 5 })
   assert.equal(recalled.results.some(row => String(row.text ?? '').includes('sk-proj')), false, 'recall 不该返回密钥')
 
   const preview = store.wakeup({ max_tokens: 8000 })
@@ -1044,7 +1052,7 @@ test('taxonomy and rooms count memories, not chunks, and expose both', { skip: !
   assert.equal(store.computeStats().total, rows)
 })
 
-test('search collapses a chunked memory the same way recall does', { skip: !nativeReady && 'native mempalace dependencies are not installed' }, async t => {
+test('search collapses a chunked memory into one result', { skip: !nativeReady && 'native mempalace dependencies are not installed' }, async t => {
   // Round 51: `search` returned every chunk, so one long memory showed up as three results.
   const dir = resolve('.artifacts/test-tmp', `mempalace-collapse-${process.pid}-${Date.now()}`)
   mkdirSync(dir, { recursive: true })
@@ -1060,10 +1068,8 @@ test('search collapses a chunked memory the same way recall does', { skip: !nati
   await store.store({ content: body, project: 'qq', topic: '长文', timestamp: '2026-11-01T00:00:00.000Z', importance: 0.9 })
   assert.ok(store.db.prepare('SELECT COUNT(*) AS cnt FROM memories').get().cnt > 1, '长记忆应落成多行')
 
-  const recalled = await store.recallRanked('记忆卡召回', { topK: 5, minScore: 0.4, minCoverage: 0.35, allowVector: false })
   const searched = await store.search('记忆卡召回', { n_results: 5 })
-  assert.equal(recalled.count, 1, 'recall 折叠成一条')
-  assert.equal(searched.results.length, 1, 'search 也要折叠成一条')
+  assert.equal(searched.results.length, 1, 'search 要折叠成一条')
 
   // Collapsing must still fill the page when several distinct memories are chunked.
   for (let index = 0; index < 3; index += 1) {
@@ -1090,13 +1096,11 @@ test('one-character and duplicate queries behave like substring lookups', { skip
   t.after(() => { try { store.close() } catch { /* already closed */ } })
   await store.store({ content: '记忆卡要装四个工具', project: 'qq', topic: '记忆卡', timestamp: '2026-11-01T00:00:00.000Z', importance: 0.9 })
 
-  const hit = await store.recallRanked('卡', { topK: 4, minScore: 0.4, minCoverage: 0.35, allowVector: false })
-  assert.ok(hit.count > 0, '单字查询应命中包含它的记忆')
+  const hit = await store.search('卡', { n_results: 4 })
+  assert.ok(hit.results.length > 0, '单字查询应命中包含它的记忆')
   assert.match(hit.results[0].text, /卡/)
-  const miss = await store.recallRanked('鹰', { topK: 4, minScore: 0.4, minCoverage: 0.35, allowVector: false })
-  assert.equal(miss.count, 0, '不含该字的记忆不该命中')
-  const searched = await store.search('卡', { n_results: 4 })
-  assert.equal(hit.count > 0, searched.results.length > 0, '两条路径对同一查询应一致')
+  const miss = await store.search('鹰', { n_results: 4 })
+  assert.equal(miss.results.length, 0, '不含该字的记忆不该命中')
 
   // A chunk of a stored body is a duplicate of itself.
   const chunk = store.db.prepare('SELECT content FROM memories LIMIT 1').get().content
@@ -1322,7 +1326,7 @@ test('the diary reader applies the same rule as recall', { skip: !nativeReady &&
 
 test('every model-facing listing collapses a chunked memory', { skip: !nativeReady && 'native mempalace dependencies are not installed' }, async t => {
   // Round 65: `recall()` returned all four chunks of one long memory, so the model saw the same
-  // memory as four near-identical results. `search`, `recallRanked` and `tunnel` already
+  // memory as four near-identical results. `search` and `tunnel` already
   // collapsed; `listMemories` does not, on purpose — the panel's storage view labels each chunk
   // 「分块 N」 instead of hiding them.
   const dir = resolve('.artifacts/test-tmp', `mempalace-collapse-all-${process.pid}-${Date.now()}`)
@@ -1343,7 +1347,6 @@ test('every model-facing listing collapses a chunked memory', { skip: !nativeRea
 
   const listings = {
     search: (await store.search('共享话题', { n_results: 20 })).results,
-    recallRanked: (await store.recallRanked('共享话题', { topK: 20, minScore: 0, minCoverage: 0, allowVector: false })).results,
     recall: store.recall({ n_results: 20 }).results,
     tunnel: store.traverseTunnel('shared', 'a', 'b', 20),
   }

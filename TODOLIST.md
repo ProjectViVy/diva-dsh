@@ -4,21 +4,128 @@
 > 只写状态，不写设计（→ `docs/`），不写历史（→ `docs/logs/`）。
 > 完成项移出活跃区，进 `Archive Index` 指向的归档文件。
 > 协议来源：[docs/logs/2026-11-methodology/v0.1.0-todolist-log-bootstrap/summary.md](docs/logs/2026-11-methodology/v0.1.0-todolist-log-bootstrap/summary.md)
-> 更新时间：2026-12-11 (Asia/Shanghai)
+> 更新时间：2026-12-12 (Asia/Shanghai)
 
 ## NOW（≤40 行、≤3 条；没有就写「无」，不要编）
 
 
-- [ ] **DV-SA-001 恢复 Superagent 主会话派工：router preset 加 delegation overlay（新 DSH 删了 spawn_teammate、团队工具默认关）** `sev-P1`
-  状态: **waiting-user（实现 + 6 例单测 + 反向验证 + 组合预检完成 2026-12-10 20:5x；待主人外部终端重启验收）** ｜ owner: lead ｜ 开始: 2026-12-10 20:35 ｜ 完成: 待验收 ｜ Scope: `patches/superagent-router-delegation.patch.yml`、`scripts/lib/source.mjs`、`scripts/vivy-dsh.mjs`、`tests/superagent-router-overlay.test.mjs`、`docs/superagent-router-delegation.md`、`AGENTS.md`、`docs/logs/2026-12-superagent-delegation/`
-  现象（主人 2026-12-10 10:39）：「派不了 worker」。日常（orchestrator，`orchestrator-4d1802…`）工具表 12-10 07:53 从 40 掉到 31，`team_task_create` / `list_agents` 回 `unknown tool`。
-  根因：12-03 前后运行时对齐换了 DSH 0.2.2-rc.5，Agent Teams 改成按 Session 开关、默认关、`spawn_teammate` 删除；该会话没有 `team/mode` 记录 → 团队工具不注册。叠加：`dsh-superagent-router` preset 本就不含 subagent 工具（上游注释 `no subagents`），而聊天没有「建 ticket」的入口（ticket 只能从 trigger 来）。证据：journal `seq 2253`（11-27，40 个工具）/ `seq 2321`（12-10 07:53，31 个）/ `seq 2322` `tool-removal` / `seq 2580,2586` `unknown tool`。
-  形状：新增 cordis patch-list overlay `patches/superagent-router-delegation.patch.yml`，启动时 `dsh --patch` 叠在 profile 层之后，把 router preset 的 `config` 换成「上游原样插件表 + delegation 组」（`tool-subagent-control` + `tool-subagent`，子代理 `standard`）；`scripts/vivy-dsh.mjs` 一行接线，`--patch` 必须排在 `--no-open` 之前。
-  决策（不做）：不新增「聊天消息 → ticket」链路（绕开上游 admission/policy，安全性另议）；团队任务板 `team_task_*` 不默认开（要该会话的 Team 开关，router preset 没挂 `commands`）。
-  验证：新测试 **6/6**；反向验证删 delegation 组 → 2 例红、恢复后 6/6 且 sha256 与备份一致；三文件 `node --check` 0；`--dump-config` 预检 exit 0、router preset 只出现一次且 delegation 组在末尾；`vivy-sidebar-core` 26/26、`vivy-module-standard` 10/10；全量 `npm test` 结果见 `verification.md`。
-  未验证：真机重启后的工具表与一次真实派工、`send_message` 续跑、桌面 shell 路径（`start:shell` 未查）。
-  下一步：主人在**外部终端** `npm run restart` → 日常里说一句派活的话 → 按 `docs/logs/2026-12-superagent-delegation/v0.0.1-router-overlay/acceptance.md` A1–A6 验收；过了改 done。
-  日志：docs/logs/2026-12-superagent-delegation/
+- [ ] **DV-MEM-016 记忆卡片面板：记忆列表按时间排序 + 筛选综合优化 + 列表优先布局** `sev-P1`
+  状态: **waiting-user（实现 + 测试 + 静态渲染 + 独立评审完成；待重启 + Ctrl+F5 验收）** ｜ owner: lead ｜ 开始: 2026-12-12 16:43 ｜ 完成: 待验收 ｜ Scope: `plugins/memory/src/{client.js,service.mjs}`、`plugins/memory/README.md`、`scripts/render-panel.mjs`、`tests/memory-plugin.test.mjs`、`docs/logs/2026-12-memory-panel/v0.0.1-list-filter-layout/`
+  需求（主人 12-12 15:1x）：「记忆卡片版块，记忆列表 · 第 1 / 6 页 记忆卡片的筛选从时间排序最前到最后，不要乱来。筛选方面，进行一个综合优化。页面也要综合优化，主要是整体UI布局要对」
+  形状：列表改严格按 `createdAt` **降序（默认最新→最早，第一眼是最近一张卡；主人 18:20 反馈后从「最早→最新」改过来）**，可切最早→最新 / 重要度，跨页单调、同值稳定；新增工具条（关键词 / 排序 / 平台 / 清晰度 / 归档 / 标记 / 每页 + 重置）；列表挪到「记忆卡」页第一张卡，批量卡紧随其后，记录 / 常驻 / 卡片现状排后；长文 3 行、回复 2 行折叠并逐行展开；已入档（`retiredAt`）行加徽章与筛选；统计补「已入档」。筛选/排序全在客户端派生，`snapshot.records` 顺序与 API 不动。
+  验证：`node --check` 3 文件 0；`tests/memory-plugin.test.mjs` **241 例 240 绿**（1 红＝`fs.symlinkSync` EPERM，Windows 沙箱环境，本轮未碰 QQ purge）、面板相关 **31/31**、`memory-actmem` 18/18、`vivy-module-standard` 10/10；新增 6 例（时间排序 / 五类筛选 / 空态 / 已入档 / 折叠 / 每页），反向验证 2 组红绿（默认排序改回 importance、关掉「仅在用」判断各红一条）；静态渲染 6 张（改前 1440、改后 1440 亮/暗、460 窄、筛选态、空态），`oil_ui_shoot` 无控制台错误/横向溢出，lint 只剩 `vivy-module-dev` 规格内的 10.5px kicker；独立子 Agent 盲审提 4 必改 + 5 建议，必改全改（时间提到 meta 首位 / 遗忘降为 ghost / 行去卡片化 / 口径统一），建议改了页码、省略号与展开按钮位置，详见日志 verification §4。**18:20 主人反馈第一眼是 2026-11-10 的旧卡**：核对后确认 283 条里最新是 `记忆卡 · 12-12 17:36 #fn49he`（原在最后一页），不是丢数据；默认排序已改「最新→最早」并重拍证据、同步测试（`memory list is ordered by time, newest first by default`）。
+  未验证：重启 3082 + Ctrl+F5 后的真机观感（首屏是否最新一条、翻页时间是否连续、真实数据上五类筛选条数）。
+  下一步：主人外部终端 `npm run restart` → Ctrl+F5 → 按 `docs/logs/2026-12-memory-panel/v0.0.1-list-filter-layout/acceptance.md` A1–A7 验收；过了改 done。
+  日志：docs/logs/2026-12-memory-panel/v0.0.1-list-filter-layout/
+
+- [ ] **DV-WG-002 世界网关决策模型版块：只接千问 Token Plan + TypeSafe（System One），补 decision 调用面** `sev-P1`
+  状态: **done（实现 + 68 例测试 + 真机验收通过 2026-12-12 10:12）** ｜ owner: lead ｜ 开始: 2026-12-12 04:30 ｜ 完成: 2026-12-12 10:12 ｜ Scope: `plugins/capability-hub/{src/capabilities.mjs,src/candidates.mjs,src/registry.mjs,src/decide.mjs,src/adapters/typesafe-system-one.mjs,src/http.mjs,src/index.mjs,src/client.js,scripts/probe-decision.mjs,README.md,tests/}`、`plugins/dsh-actmem-recap/{src/decide.mjs,src/index.mjs,README.md}`、`docs/research/jev-decision-model.md`、`docs/logs/2026-12-world-gateway/v0.2.0-decision-typesafe/`
+  需求（主人 12-12 04:2x）：世界网关本身有决策模型版块，**只允许两个特殊供应商——通义千问和 typesafe**；给了 TypeSafe 的 System One 文档与密钥。
+  形状：新增 `typesafe` 接入点（`https://api.typesafe.ai`，凭据 `TYPESAFE_API_KEY`）；`decision.allowedKinds = ['qwen-token-plan','typesafe']`（registry 保存时拒绝别家、面板只列两家）；TypeSafe 适配器 `POST /v1/systemone`（Bearer，`{model,state,questions}` → `{model,answers,usage}`）；调用面 `POST /dsh-capability-hub/api/decision` + 进程内 `capabilityHub.decide('decision', …)`；记忆卡判定器改为**优先走网关**、失败回退普通模型，`decisions.jsonl` 记 `source: gateway|model` 与 `confidence`。千问 `decision-model-preview` 协议未验证，如实 501。
+  验证：世界网关 9 文件 **68/68**、记忆卡三套 **48/48**（decide 10 / cards 9 / main 29）、`node --check` 6 文件 0；真 key 实测中文 5 例：4 例方向正确，「好了」（上文在等重启）被误判 skip——报告 §5.1。
+  未验证：重启后面板只列两家/切 TypeSafe 带默认值/保存落盘；宿主里 `capabilityHub.decide` 实际调用；`decisions.jsonl` 出现 `source:"gateway"`；千问决策协议。
+  下一步：无（验收全过）。真机证据：`registry.json` 的 decision 已落盘为 `typesafe / jev-latest / TYPESAFE_API_KEY`（10:06:51）；`decisions.jsonl` turn 10（切换前）`source:"model"`（网关 501 回退）、turn 11 `source:"gateway"` `confidence:0.58` 判 `new` 并写成卡 `#gskb72`。遗留小项：审计缺「网关失败码」字段（`source:"model"` 分不清没接与失败回退），归入 DV-MEM-015 的待办。
+  日志：docs/logs/2026-12-world-gateway/v0.2.0-decision-typesafe/
+
+- [ ] **DV-MEM-015 记忆卡判定器：全部「往后合并」（skip/new 两档）+ 修打断轮 raw 写错** `sev-P1`
+  状态: **waiting-user（实现 + 50 例测试完成；真机部分验收 2026-12-12 10:12：判定+写卡两轮通过，`source` 分别为 `model`（切换前回退）与 `gateway`（切换后直连，conf 0.58）；10:10 turn 12 写卡遇上游 Connection error → 已补「失败终态」标记（代码完成，待重启生效）；skip 墓碑/界面静默待一次寒暄轮）** ｜ owner: lead ｜ 开始: 2026-12-12 04:07 ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-actmem-recap/{src/decide.mjs,src/index.mjs,src/cards.mjs,src/raw.mjs,src/prompt.mjs,src/client.js,cordis.patch.yml,README.md}`、`tests/actmem-recap-{decide,cards}.test.mjs`、`tests/actmem-recap.test.mjs`、`docs/research/jev-decision-model.md`、`docs/logs/2026-12-memory-four-layers/v0.0.3-turn-triage/`
+  需求（主人 12-12 04:0x）：每轮都成卡对短会话不友好；寒暄（「你好」）、被打断的轮次不该单独成卡。**全部做往后合并**：skip 的轮次不写 ActMem 卡、不写宫殿条目、raw 照写，内容由**下一张卡**综合；旧卡一律不回头改。决策器放 actmem 自己的模块（不碰心流），先用普通模型，Jev key 后补；**判定失败必须回退 `new` 并记失败**（本轮顺便测这条回退路径）。
+  形状：新增 `src/decide.mjs`（buildDecidePrompt / parseDecision / decideTurn，两档 skip/new，可配 provider/model/超时，解析失败或调用失败返回 `new` + fallback 标记）；`turn/end` 时 `reason.kind !== 'completed'`（aborted/interrupted/error）直接 skip，不调模型；completed 轮调判定器。skip 写 `cards.jsonl` 墓碑 `{turn, skipped:true, why}` 让界面静默（不再卡 45 秒「写入中」），`recaps.jsonl` 记 `trigger:'skip'` 并前移覆盖游标。prompt 增补「未成卡的轮次」段：被打断的回复不是结论、前后说法以最后为准。修 `captureRaw`：按本轮 `turn/start` 之后取 `user/message`(source=user) 与 `assistant/message`(turn 匹配、带 interrupted 标记)，不再用 `recentExchanges` 猜最后一对（现在打断轮会把上一轮原文重复写进 raw）。判定器优先走世界网关的 `capabilityHub.decide('decision', …)`（TypeSafe System One），网关没接/失败时回退普通模型；`decisions.jsonl` 记 `source: gateway|model` 与 `confidence`。
+  验证：`actmem-recap-decide` **8/8**、`actmem-recap-cards` **9/9**、`actmem-recap` **29/29**（合计 46）；`node --check` 6 文件 0；反向验证：关掉分诊 + 退回 `recentExchanges` → 3 红，恢复即绿。判定器默认跟会话路由（普通模型），`decide.provider/model` 可换 Jev（评估见 `docs/research/jev-decision-model.md`）。
+  未验证：重启后 skip 轮界面是否静默、正常卡是否照旧；普通模型对中文短句（你好/好了/对）的判定质量；打断轮是否真的被下一张卡综合；`decide.enabled:false` 回归。
+  下一步：主人**在外部终端** `npm run restart` → Ctrl+F5 → 按 `docs/logs/2026-12-memory-four-layers/v0.0.3-turn-triage/acceptance.md` A1–A5 验收；过了改 done，再等 Jev key 接真决策模型。
+  日志：docs/logs/2026-12-memory-four-layers/v0.0.3-turn-triage/
+
+- [ ] **DV-MEM-014 聊天窗口末尾的记忆卡：每轮在复制/赞踩工具条上方显示本轮 recap（折叠摘要 + 展开六栏）** `sev-P2`
+  状态: **waiting-user（实现 + 8 例读模型/接口测试 + 静态预览 3 态完成 2026-12-12 03:4x；待重启 + Ctrl+F5）** ｜ owner: lead ｜ 开始: 2026-12-12 03:2x ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-actmem-recap/{src/cards.mjs,src/http.mjs,src/client.js,src/index.mjs,package.json,cordis.patch.yml,README.md}`、`tests/actmem-recap-cards.test.mjs`、`docs/design/actmem-recap-card/preview.html`、`docs/logs/2026-12-memory-four-layers/v0.0.2-turn-card/`
+  需求（主人 2026-12-12 03:23）：「每一轮对话完成之后，在聊天会话窗口末尾生成一张可视化卡片，排在复制赞踩工具栏的上方。查看生成了什么样的recap内容。」
+  形状：宿主侧新增 `cards.jsonl` 读模型（同一次模型调用的 gist + 六栏 + 工具行，按 entryId 去重、尾部读取 64KB、8MB 压实）与只读接口 `GET /dsh-actmem-recap/api/{card,cards}`（只 GET、只认本机 Host、无写入面）；浏览器侧注册 `conversation.chat.turnTail`（id `actmem-card`、order 5，渲染在 `MessageIconActions` 之上），按（会话, 轮次）读整表并 2.5 秒缓存，找到就渲染折叠卡（房间 pill + #编号 + 时间 + 2 行摘要，点「展开」看六栏与工具行），没找到且这一轮还在写就显示「记忆卡写入中…」（2.5s 后出现，最多等 45s），旧轮次不占位。`package.json` 补 `exports['./client']` 与 `dsh.client`。
+  验证：独立视觉评审（子 Agent 盲看截图）提 3 必改 + 4 顺手改，已全部修（长条目不再 340px 硬切、工具/写入中对比升到 AA、写入中套同一张壳消掉 72px 跳动、时间并入编号、左边缘对齐、深色卡与气泡分开、命中区 24px）；`tests/actmem-recap-cards.test.mjs` **8/8**（追加/去重/撕裂末行/按会话读/精确轮次/latest/405/403/404/400/无 webServer 降级/浏览器半边声明）；`actmem-recap` **25/25**（含 cards.jsonl 与六栏一致）；相关套件合计 **282/282**；静态预览 1440 亮/暗 + 460 窄屏三张，无控制台错误、无横向溢出。
+  未验证：重启后浏览器里真出现这张卡（客户端模块由 profile roster 加载，需重启 + Ctrl+F5）；`sessionId`/轮次在真实 tail 里能对上（已按 ui-chat 的 `TurnSlotOwnerProps` 与 standardProps 实现，未真机跑过）；写入中态在真实 9 秒写卡节奏下的观感。
+  下一步：主人 `npm run restart` → Ctrl+F5 → 随便说一句 → 下一轮看回复下方是否出现记忆卡；按 `docs/logs/2026-12-memory-four-layers/v0.0.2-turn-card/acceptance.md` A1–A5 验收。
+  日志：docs/logs/2026-12-memory-four-layers/v0.0.2-turn-card/
+
+- [ ] **DV-FLOW-006 surfchannel 面板：新增「设置」分区（渠道数据源 + 发消息工具面）与「世界区块」（频道侧世界上下文聚合预览，实时刷新）** `sev-P1`
+  状态: **waiting-user（实现 + 插件 122/122 + 根仓 22/22 + 反向验证 5 组红绿完成 2026-12-12 01:0x；待主人外部终端重启 + Ctrl+F5 验收）** ｜ owner: lead ｜ 开始: 2026-12-12 00:35 ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-surfchannel/{index.js,client.js,src/panel/,src/channel/,src/egress/egress.mjs,src/util/files.mjs,scripts/,tests/}`、`tests/{surfchannel-client,surfchannel-world-contract,vivy-module-standard}.test.mjs`、`TODOLIST.md`、`docs/logs/2026-12-surfchannel/v0.5.0-panel-settings-world/`
+  需求（主人 12-11 20:13）：「加一个设置分区，支持对各种来源进行配置，并显示开放给agent的发消息工具；另外加一个分区叫做世界区块，这一部分是提供给agent的预先开放世界上下文预览。要支持实时刷新。」澄清：来源=渠道数据源（QQ 网关+白名单 / B站账号与额度 / 联网搜索）；世界区块=「准备给心流发送的、surfchannel 读到的世界上下文聚合预览」；设置允许写。
+  形状：面板六页并按 `vivy-module-dev` 重写（LEGACY 豁免已移除，结算 DV-UI-040）；`GET /settings`、`POST /settings/qq`（备份+原子写、token 只写不读、坏文件 force、只读路径 409）、`GET /settings/qq/probe`、`POST /settings/bili`（orchestrator.settings CAS）、`GET /world`（`log.recent` 尾读 + 心流 `entryFromFact`/`pool.render` 口径，`pending` 只读 `heartflow/state.json` 的 `lastSeenAt`）；实时刷新=可见时 2.5s 轮询。白名单接进出站 `channel.allowed`（只管发，接收不筛）；另修出站 `home` 传错（DSH_HOME）与 `@snowluma/sdk` dist 缺 `.js` 的 postinstall 修补。
+  未验证：真机六页/窄栏/深色/A厨、真实保存与备份、真实 QQ 消息进世界区块（本机无生效网关）、真实探活、真实 `orchestrator.settings.save`、`qq-tools`（沙箱 spawn EPERM，未改 mcp-qq）。
+  下一步：主人**在外部终端** `npm run stop && npm start` → Ctrl+F5 → 按 `docs/logs/2026-12-surfchannel/v0.5.0-panel-settings-world/acceptance.md` A–F 验收；过了改 done。
+  日志：docs/logs/2026-12-surfchannel/v0.5.0-panel-settings-world/
+
+- [x] **DV-LIFE-001 个人助手统一模型①：总体待办库 + Today 注意区可点（domain 打标、点掉即移除、档案保留）** `sev-P1`
+  状态: **done（2026-12-12 03:5x 重启后 live 验收：`/state` 带 todos/persists、Today 查询命中、complete 后即移除，17/17；见 `docs/logs/2026-12-assistant-life-unify/acceptance-2026-12-12-live.md`）** ｜ owner: lead ｜ 开始: 2026-12-11 19:10 ｜ 完成: 2026-12-12 03:5x ｜ Scope: `plugins/dsh-assistant/{todo/,index.js}`、`plugins/dsh-daily/client.js`、`tests/{assistant-todo,daily-client}.test.mjs`、`docs/personal-assistant-contract.md`、`docs/logs/2026-12-assistant-life-unify/`
+  需求（主人 12-11）：四阶段（待办库+Today 可点 → 生活页 → 工作页 → 持久化闭环）；路一=持久化/待办各一表、看板降级为布局；长期想法=生活目标；「其他想法」=固定生活目标 `goal_life_inbox`；每日新闻不动。
+  下一步: 无（已验收）。归档随 DV-OPS-028 的 TODOLIST 收口一起做；阶段四（持久化唤醒器）接在 DV-LIFE-003 之后。
+  日志：docs/logs/2026-12-assistant-life-unify/v0.0.1-todo-inbox/
+
+- [x] **DV-LIFE-002 个人助手统一模型②：持久化库（只存记录）+ 生活页两级（想法列表 → 持久化 / 待办）** `sev-P1`
+  状态: **done（2026-12-12 03:5x 重启后 live 验收：`/state` 带 `persists`、生活待办 `goalId` 可空、`?domain=life` 只回生活侧、持久化缺 instruction 被 400 拒；见 `docs/logs/2026-12-assistant-life-unify/acceptance-2026-12-12-live.md`）** ｜ owner: lead ｜ 开始: 2026-12-11 19:36 ｜ 完成: 2026-12-12 03:5x ｜ Scope: `plugins/dsh-assistant/{persist/,index.js}`、`plugins/dsh-daily/client.js`、`tests/{assistant-persist,daily-client}.test.mjs`、`docs/personal-assistant-contract.md`、`docs/logs/2026-12-assistant-life-unify/`
+  需求（主人 12-11）：生活页 = 长期想法（= 生活目标）→ 想法内「持久化 / 待办」两段；持久化是长期反复看的事，带策略与下次唤醒。
+  形状：新增 `assistantPersist`（list/get/upsert/pause/resume/close，落 `persists.json`）+ `/dsh-assistant/api/persists` + `assistant_persist` 工具；`/state` 加 `persists`；生活页两级（想法列表含「其他想法」视图分组），持久化行显示策略一句话 + 下次唤醒（没有就「未排期」）+ 上次运行，待办行可勾掉（POST complete、不删档案）。
+  取舍：唤醒器仍留阶段四，本阶段**不建任何定时**——页面与工具都照实说「未排期」，不对主人承诺到点会跑。
+  验证：`assistant-persist` **10/10**；`daily-client` **103 / 99 / 4 / 0**（生活三例替换旧占位一例）；`assistant-contract` 30/30；6 文件 `node --check` 0；反向验证去掉 `.map(persistRow)` → 2 红、恢复即绿。
+  未验证：真机（要重启）、生活页视觉与窄栏、勾掉后重读、`assistant_persist` 工具表、「其他想法」空时的观感。
+  下一步: 无（数据面已验收；生活页排版与勾掉按钮在浏览器里的样子见 live 文档「未验证」第 3 项）。
+  日志：docs/logs/2026-12-assistant-life-unify/v0.0.2-life-pages/
+
+- [x] **DV-LIFE-003 个人助手统一模型③：工作页目标列表 + 看板降级为布局（卡片搬进待办 / 持久化库）** `sev-P1`
+  状态: **done（2026-12-12 03:5x 重启后 live 验收：schema 2 真实写盘清空 cards、坏 goalId 400、加卡不写看板文件、`/state` 投影源就位，6/6 + 17/17；见 `docs/logs/2026-12-assistant-life-unify/acceptance-2026-12-12-live.md`）** ｜ owner: lead ｜ 开始: 2026-12-11 19:46 ｜ 完成: 2026-12-12 03:5x ｜ Scope: `plugins/dsh-daily/{board.js,board-tool.js,client.js}`、`tests/{daily-board,daily-board-tool,daily-client}.test.mjs`、`docs/daily-work-board.md`、`docs/logs/2026-12-assistant-life-unify/`
+  需求（主人 12-11）：工作页顶部目标切换器 → 目标列表；看板降级为布局（列与顺序），条目来自待办 / 持久化库；列改「待开始 / 进行中 / 持久化 / 已完成」。19:45 主人拍板「不管冲突，现在往下推阶段三」（与 DV-OPS-030 的看板迁移撞车已知）。
+  3A（数据层）：`board.js` schema **2**（读 1/2 都认、写永远 2、落盘前 `layoutOnly` 清 `cards`）；`daily_board` 的 `card_*` 转发 `assistantTodo`（新卡 `lane:'agent'`）、`read` 增 `items` 投影、`listBoards` 卡数从服务现算、`column_remove` 先查待办库（列里还有条目就拒绝）；`applyBoardCommand` 只剩 `column_*`，`card_*` 明确拒绝（不留「看起来写进去了」的死分支）。
+  3B（页面）：`client.js` 的 WorkView 改成「布局列 + `/state` 投影」——新增 `workTodoRowsOf` / `workPersistRowsOf`（白名单、放下的与收起的都不进）、`projectBoard`（归列：给了 `column` 就认它，否则按状态落默认列；持久化只进 persistent 列；没处落的算 `unplaced`）、`layoutOf`（保存只发列）；卡片加/改/移/删打 `/todos`（持久化走 `/persists`，删除变 `close`），挪进语义列顺手改状态；持久化列加卡多一个必填「到点要它做什么」，持久化卡片不拖、没有移列；没有持久化分区时页脚报「N 条长期条目没处放」。
+  验证：`daily-board` **16/16**（新增「落盘前清 cards」）；`daily-board-tool` **22/22**（纯函数一段重写：卡片命令改测 `applyCardCommand` + 假待办服务；新增删分区守卫）；`daily-client` **110 / 106 / 4 / 0**（工作页 17 条重写/新增：归列规则、持久化不可拖、加卡要 instruction、卡片撞版本关编辑器、`/state` 缺 todos 按失败）；`vivy-module-standard` 10/10。
+  未验证：3082 真机（宿主仍是旧进程）、旧 schema 1 看板的迁移（`daily/boards/` 现为空，无真实数据）、窄栏观感。
+  下一步: 阶段四（持久化闭环：`scheduleId` 绑定、`run-result` 回写分档、宽口径补偿）；工作页排版/窄栏观感见 live 文档「未验证」。
+  日志：docs/logs/2026-12-assistant-life-unify/v0.0.3-work-board-layout/
+
+- [ ] **DV-UI-042 `daily_board` 补 `goal_create`：主会话直接建目标（原话 + 成功条件），不再依赖 GUI** `sev-P1`
+  状态: **waiting-user（实现 + 24/24 + 回归完成 2026-12-11 18:4x；等外部终端重启）** ｜ owner: session-b55d3044 ｜ 开始: 2026-12-11 18:36 ｜ 完成: 待重启 ｜ Scope: `plugins/dsh-daily/board-tool.js`、`tests/daily-board-tool.test.mjs`、`docs/daily-work-board.md`、`plugins/dsh-daily/README.md`、`docs/logs/2026-12-daily-board-goal-create/`
+  需求（主人 18:36 选）：TODOLIST 全量迁移到「日常 → 工作」看板前，先补 agent 建目标能力，避免依赖在 GUI 点「＋新目标」。
+  形状：`BOARD_ACTIONS` 9 → 10（`goal_create`）；`createGoal(work, args)` 校验原话（≤2000、必填）与成功条件（1–20 条、每条 ≤500、trim 后非空），经 `assistantWork.upsert` 建目标回 `goalId`，不写 `goals.json`、不改目标状态；服务缺失回 `dependency_missing`；`execute` 在 goalId 校验前分派。
+  验证：`node --check` 2 文件 0；`tests/daily-board-tool.test.mjs` 实现前 **2 红**、实现后 **24/24**；`tests/daily-board.test.mjs` 15/15；`tests/daily-client.test.mjs` 98/94/4/0；全量 `npm test` 受本机沙箱 spawn 限制未跑。
+  未验证：3082 真机（旧进程没有 `goal_create`，重启后才载入）。
+  下一步：主人在外部终端 `npm run restart` → 回「好了」；我用 `goal_create` 建「DIVA 一期开发」目标，再批量迁移 TODOLIST 148 条。
+  日志：docs/logs/2026-12-daily-board-goal-create/
+
+- [ ] **DV-OPS-030 TODOLIST 全量迁入「日常 → 工作」看板（DIVA 一期治理；148 条 + 9 张指标卡）** `sev-P1`
+  状态: **doing（盘点与迁移计划完成 2026-12-11 18:5x；等宿主重启后写卡）** ｜ owner: session-b55d3044 ｜ 开始: 2026-12-11 18:20 ｜ Scope: `TODOLIST.md`（双写，暂不裁剪）、`$DSH_HOME/daily/boards/`、`docs/logs/2026-12-work-board-migration/`
+  需求（主人 18:20）：把 TODOLIST 内所有内容全部迁移到日常工作看板；核心目标=完成 DIVA 一期开发（个人助手 / PENS+MSP / 长短期记忆 / 进阶压缩+统一上下文 / 心流 / surfchannel / VRM / 实时视觉，8 个硬指标 + 不留占位）；TODOLIST 原文先保留双写。
+  盘点：TODOLIST 148 条（NOW 60 / 活跃 33 / L0 启动器 31 / 决策闸门 21 / 债务 1 / 归档 2），89 条 waiting-user，7 组 ID 撞号（UI-033、EVO-007、MEM-011、VOICE-003、DOC-001、FLOW-003、EV-019）。
+  计划：目标「完成 DIVA 一期开发」+ 9 条成功条件；列：一期硬指标(9) / 待办 17 / 进行中 13 / 待验收 41 / 待拍板 25 / 历史待验收 27 / 持久化 10 / 已完成 15；每卡带来源行号/状态/下一步/日志。计划文件 `.artifacts/board-migration/plan.json`（重建：`node .artifacts/board-migration/parse-todolist.mjs && node .artifacts/board-migration/build-plan.mjs`）。
+  下一步：等 DV-UI-042 重启 → `daily_board goal_create` 建目标 → 加 4 个自定义列 → 写 9 张指标卡 + 148 张迁移卡 → `read` 核对 157 张 → 交主人刷新工作页验收。
+  日志：docs/logs/2026-12-work-board-migration/（待建）
+
+- [ ] **DV-UI-041 左栏两组都改白名单：心核 `HEART` + 工具 `TOOL`，未认领的行一律野生（不带头不折叠不搬动）** `sev-P2`
+  状态: **waiting-user（实现 + 三门禁全绿 + 反向验证 2026-12-11 19:1x；待主人外部终端重启 + Ctrl+F5）** ｜ owner: lead ｜ 开始: 2026-12-11 17:57 ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-vivy-studio/{sidebar-core.js,theme.css,verify-skin.mjs,README.md}`、`tests/{vivy-sidebar-core,vivy-module-standard,vivy-skin-css}.test.mjs`、`skills/vivy-module-dev/SKILL.md`、`docs/logs/2026-12-im-sidebar-group/`
+  需求迭代：① 17:56「你帮我移动到VIVY工具分组吧」；② 18:38 新行不许野在外面的说法；③ **19:0x 纠正**「不收纳进入vivy工具或者是心核，现有逻辑不应该是自动归档到vivy心核。心核也需要重新组织。现有的心核，全部加筛选器，标签进 HEART 或图标带 `data-vivy-group="heart"`。让所有的新行全部野生。」
+  根因：旧判据第 4 层是「位置边界」（从第一个工具成员往下全算工具），既会把 order 落在心核区间的工具行整块吞掉（IM，order 10），也让心核变成「不是工具就是心核」的兜底——没人认领的面板被悄悄吸进组里再跟着收起。
+  形状：**两个组都是白名单**。归属 = 图标声明 `data-vivy-group="heart|tools"` → `HEART` / `TOOL` 标签表 → 都不命中 = **野生**（`baseGroupOf` 返回 null：不进桶、不进排序序列、不加 `.diva-core-row`、不写 `data-diva-group`）。位置不参与判据：有组的行由「成员列表的规范顺序」搬进各自块，`order` 与组不符时移动而不是改判。组标识按主人的词从 `core` 改为 `heart`（`data-diva-heart`），但**本地存储键沿用 `dsh.vivy.sidebar.core.v1`**——改键会让已收起的心核重启后自己展开。`HEART` 8 条：SurfCore / Superagent / 记忆卡片 / surfchannel / 记忆宫殿 / 人格 / 进化 / 我看到了。未动 `third-party/dsh-im` 与 `pins.json`。
+  验证：`node --check` 4 文件 0；`vivy-sidebar-core` **29/29**（新增「未知行保持野生：无头无折叠无标记」「注册在 `更多` 下面也保持野生」；改写声明/不存在组名两条语义）、`vivy-module-standard` **10/10**（新增对 `HEART` 的三方对账，`declaredIn` 只认 `heart|tools`）、`vivy-skin-css` **11/11**（收组选择器改 `data-diva-heart`/`group="heart"`）；夹具补 `surfchannel`。反向验证：`baseGroupOf` 回落到 `heart`（v0.0.2 的兜底）→ **3 红**且理由正确，恢复后 29/29。`node --test` 在本机沙箱 EPERM，用 `node tests/…` 直跑。
+  未验证：3082 真机（`index.js` 启动时把脚本读进内存，Ctrl+F5 不够，必须重启）、现有 8 个心核成员重启后是否都在（按白名单推断全部命中）、窄栏卡片、英/俄界面真机标签、野生行的观感（按 shell `order` 停在原位，可能夹在两组之间）、`verify-skin.mjs` 浏览器段（要真机 + playwright）。
+  下一步：主人**在外部终端** `npm run restart` → Ctrl+F5 → 按 `docs/logs/2026-12-im-sidebar-group/v0.0.3-heart-allowlist/acceptance.md` A1–A6 验收；过了改 done。
+  日志：docs/logs/2026-12-im-sidebar-group/（v0.0.1 re-home、v0.0.2 placement 均已被同日 v0.0.3 取代，三者都没上过真机）
+
+- [ ] **DV-MEM-013 记忆四层闭环：每轮摘要卡 + 宫殿写穿条目 + 编号指针 + 房间目录（拆掉自动召回）** `sev-P1`
+  状态: **waiting-user（真机已跑 13 张卡全链路通；输出预算/条数/分隔线三处已修，待再重启一次）** ｜ owner: lead ｜ 开始: 2026-12-11 08:5x ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-actmem-recap/`、`plugins/memory/`、`plugins/dsh-mempalace/`、`tests/`、`docs/architecture.md`、`docs/logs/2026-12-memory-four-layers/`
+  需求（主人 2026-12-11）：「记忆卡只需要存精简摘要，然后重要信息存 mempalace，原始的信息才是翻文件翻对话log」；「一轮 recap 出来」两层；要能搜得准；6 位编号进卡；材料类型修宫殿图；加确定性动作；先宫殿后卡的失败策略；**保存用户的所有原始问答**。已拍板：旧数据不理、用会话主模型、不做敏感处理、一次做完、旧链路全拆。
+  形状：`dsh-actmem-recap` 每轮 `turn/end` 写三样——原始问答（`$DSH_HOME/actmem-recap/raw/YYYY-MM.jsonl`，全文、不调模型）、宫殿条目（六栏 ≤4000 字，先落归档账本）、摘要卡（`[房间 · 时间] #6位 摘要` ≤120 字，窗口 5 张、30 天/300 张滚动、不衰减）。编号 `sha256(session|turn)`→6 位 base32，归档标识 `arch_card_<id>_r<rev>`，`memory_browse action:"entry"` 按主键取回。MemPalace 删召回注入与 `mempalace:recall`，归档 `project`=房间名（不再压成 qq/other）、`topic`=材料类型（CJK 友好），新增 `mempalace:index`（order 132）房间目录与 `memory_search action:"recall"` 的 `since`。还删了 recap 门槛/facts/临时卡、召回调参面板与 `recallBlock`。
+  验证：`tests/actmem-recap.test.mjs` 24/24；`tests/memory-card-cards.test.mjs` 9/9；`memory-card-prompt` 11/11；`memory-plugin` 235/235；`memory-card-tools`、`memory-archive-outbox`、`memory-retired-archive`、`mempalace-archive`、`mempalace-archive-store`、`mempalace-retrieval`(新增 5/5)、`mempalace-retire` 全绿；`mempalace` 与 `mempalace-spaces` 的失败与基线同集合（Windows 删目录 EPERM，非本轮引入，已用 `git stash` 对照）。全量 `npm test` 一次跑完在本机挂住（跑到 `component-ipc` 之后），分段跑：目标 370/370 全绿，其余失败均在未改动区域且带基线对照，详见日志 `verification.md`。
+  未验证：重启后真机（卡块、目录注入、编号取回、面板无召回残留）；归档 outbox 真实投递到宫殿（本轮只到账本，需真机或等维护）；旧 139 条 recap + 85 条 facts 不再进上下文（预期后果）。
+  下一步：主人在外部终端 `npm run restart` → 新会话说一句话 → 按 `docs/logs/2026-12-memory-four-layers/v0.0.1-card-entry-index/acceptance.md` A1–A6 验收；过了改 done。
+  日志：docs/logs/2026-12-memory-four-layers/
+
+- [ ] **DV-SA-001 恢复 Superagent 主会话派工：router preset 加 delegation overlay + 主会话掩码放行（新 DSH 删了 spawn_teammate、团队工具默认关）** `sev-P1`
+  状态: **waiting-user（v0.0.1 overlay 2026-12-10 20:5x；v0.0.2 主会话掩码修复 + 构建 2026-12-11 18:5x；**待主人外部终端重启一次**验收）** ｜ owner: lead ｜ 开始: 2026-12-10 20:35 ｜ 完成: 待验收 ｜ Scope: `patches/superagent-router-delegation.patch.yml`、`patches/superagent-master-delegation.patch`、`patches/superagent-patches.json`、`scripts/lib/source.mjs`、`scripts/vivy-dsh.mjs`、`tests/superagent-router-overlay.test.mjs`、`docs/superagent-router-delegation.md`、`AGENTS.md`、`docs/logs/2026-12-superagent-delegation/`
+  现象（主人 2026-12-10 10:39）：「派不了 worker」；12-11 18:15 重启后复测「还是不行」，工具表 32 个，`team_task_create` / `send_message` / `list_agents` 一个都没有。
+  根因（两层）：① 12-03 前后运行时对齐换了 DSH 0.2.2-rc.5，Agent Teams 改成按 Session 开关、默认关、`spawn_teammate` 删除；该会话没有 `team/mode` 记录 → 团队工具不注册；`dsh-superagent-router` preset 本就不含 subagent 工具，而聊天没有「建 ticket」入口。② v0.0.1 把 delegation 组塞进 preset 之后仍然没有——`dsh-superagent` 的 `Sessions.decorate()` 给主会话套了白名单 `tools.restrict({allow:[skill/shell/read/job/UI]})`，preset 的 delegation 工具是继承来的全局工具，被整张掩掉。
+  证据（v0.0.2 实测）：活的 `agentPresets/read` 里 router preset **含** delegation 组、`list` 无 `broken`；同宿主新建 router 会话（`session-a1060da2…`）39 个工具、六个 delegation 工具齐全；主会话 `orchestrator-4d1802…` 18:15 那轮仍 32 个；`superagent/lib/index.js` 的 master 掩码就是那张 9 名字白名单。
+  形状：① overlay `patches/superagent-router-delegation.patch.yml`，`dsh --patch` 叠在 profile 层之后，把 router preset 换成「上游原样插件表 + delegation 组」。② 新增 git patch `patches/superagent-master-delegation.patch`（清单第 16 条，叠在 `superagent-genui.patch` 之后）：`MAIN_TOOLS` = 原白名单 + 六个 delegation 工具，掩码改 `MAIN_TOOLS.filter(name => agent.ctx.tools.get(name, parent))`——`tools.restrict()` 对看不见的名字会抛错，没加 overlay 的 profile 必须能照常起来。preset 走 overlay、掩码逻辑走 patch。
+  决策（不做）：不新增「聊天消息 → ticket」链路（绕开上游 admission/policy，安全性另议）；团队任务板 `team_task_*` 不默认开。
+  验证：v0.0.1 见下一条日志。v0.0.2：16 个 patch 按清单顺序全部 `git apply` 成功（须先做 `patchText` 等价的行尾归一化——`superagent/src` 与 patch 文件都混着 CRLF/LF，直接 apply 会在 `context.ts:6` / `prompts.ts:114` 失败）；`node scripts/build-bundle.mjs` 构建成功（tsdown 1.7s/1.8s），新 `lib/index.js` 有 `MAIN_TOOLS`（行 10090）与过滤式掩码（行 10367）；`node tests/superagent-router-overlay.test.mjs` **7/7**（+1 例守清单登记、六个名字、必须过滤）；`superagent/` 工作树构建后干净。
+  未验证：3082 重启后的真机工具表（预期 32 → 38）与一次真实派工、`send_message` 续跑、去掉 `--patch` 后主会话仍能起来（只验了带 overlay 的一侧）、桌面 shell 路径。已验到的：隔离宿主（3099，同一份 profile + 新 `lib`）里主会话一轮后 **37 个工具、六个 delegation 全在**。
+  下一步：主人在**外部终端** `npm run restart`（改了 `superagent/lib`，Ctrl+F5 不够）→ Ctrl+F5 → 日常里说一句派活的话 → 按 `docs/logs/2026-12-superagent-delegation/v0.0.2-master-mask/acceptance.md` A1–A3 / B1–B3 验收；过了改 done。
+  日志：docs/logs/2026-12-superagent-delegation/（v0.0.1 router-overlay；v0.0.2 master-mask）
 
 - [ ] **DV-UI-039 日常左栏聊天简约化：撤掉键帽与快捷键小字行、气泡 14px/1.7 + 说话人各留一个角、页头只留字标/状态/两枚动作** `sev-P2`
   状态: **waiting-user（实现 + 源级回归 + 3 个变异测试 + 静态渲染完成 2026-12-10 11:1x；待主人 Ctrl+F5 验收）** ｜ owner: lead ｜ 开始: 2026-12-10 10:47 ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-daily/client.js`、`tests/daily-client.test.mjs`、`docs/design/diva-daily-ui/{full-check,skin-preview,shell-check}.html`、`docs/logs/2026-12-daily-chat-tidy/`
@@ -751,13 +858,19 @@
   下一步：主人选 A / B。
   日志：无（发现的当下就记在这里，没有独立交付）
 
-- [ ] **DV-UI-040 「汐频道」面板是老版式，被模块规范门禁豁免在 LEGACY 里，待按规范重写** `sev-P2`
-  状态: found（2026-12-11 01:3x，合并时 `tests/vivy-module-standard.test.mjs` 变红后定位）｜ owner: — ｜ Scope: `plugins/dsh-surfchannel/client.js`（343 行）
-  事实：该面板 2026-12-08 建仓时就没照 `skills/vivy-module-dev` 的骨架写——没有页面头（kicker + h1 + sub）、没有 `role="tablist"`、没有 `section.<prefix>-card`、内容列没有 `max-width:1060px`，样式是 `const S = {…}` 对象常量（SKILL 第 1 节第 1 条反例：皮肤盖不上、主题抓不到）。它比门禁早，所以本轮按既有七个 pre-gate 面板同样的口径：`REGISTRY` 补登记（order 12、心核）+ 进 `LEGACY` 豁免，重写不再拖。
-  做的时候注意：`REGISTRY` 里 order 12 与「记忆卡片」同号，重写时若挪 order 要同步改 `tests/vivy-module-standard.test.mjs`；另外它自己的 `label: () => 'surfchannel'` 是小写产品名，别顺手改成「汐频道」而不改 TOOL/KEEP 白名单。
-  未做：本轮只登记 + 豁免，没重写面板。
-  下一步：按 `skills/vivy-module-dev` 第 1–2 节重写，然后从 `LEGACY` 删掉它自己那一行。
-  日志：无（同上）
+- [ ] **DV-PLUGIN-003 surfchannel 的 web-search MCP 副本是坏的：缺两个被 import 的模块、且 profile 没挂 MCP server** `sev-P2`
+  状态: **found（2026-12-12 01:0x，做设置分区时核实）** ｜ owner: — ｜ Scope: `plugins/dsh-surfchannel/{src/qq/mcp-web-search.mjs,src/qq/mcp-qq.mjs,src/qq/mcp-host.mjs}`、profile 的 MCP 行、`docs/logs/2026-12-surfchannel/v0.5.0-panel-settings-world/`
+  事实：① `mcp-web-search.mjs` import `./safe-fetch.js` / `./web-search.js`，这两个文件只在 `plugins/surfcore/src/` 里，surfchannel 内不存在；② 它的 `projectRoot()` 取的是包目录，读不到 `$DSH_HOME` 的 `config.json`；③ 当前 profile 的 `cordis.patch.yml` / `package.json` 没有任何 MCP 行，所以 `mcp__snowluma__*` / `mcp__web-search-safe__*` 在任何会话都不可见；④ `mcp-qq.mjs` 的 41 处 `agentApi()` 仍指向已退役桥接的 3100 控制台——即使挂上也发不出去。
+  影响：面板「设置 → 联网搜索」只能如实标「未接线」；「发消息工具」里 MCP 行恒为 0/N 可见。这是如实显示，不是漏做。
+  下一步：主人拍板「补模块 + 给 MCP 重新接线」还是「删掉这份死副本、只保留 Source 出站」；在此之前不动 mcp-qq / mcp-web-search。
+  日志：docs/logs/2026-12-surfchannel/v0.5.0-panel-settings-world/summary.md（「发现」一节）
+
+- [ ] **DV-FLOW-007 白名单是否也管「收」：接收端目前不按 allow/deny 过滤，只做发送门禁（待拍板）** `sev-P2`
+  状态: **waiting-user（2026-12-12 01:0x 记录；本轮刻意只做出站门禁）** ｜ owner: — ｜ Scope: `plugins/dsh-surfchannel/{src/channel/qq-core.mjs,src/egress/egress.mjs,index.js,README.md}`
+  现状：出站 `channel.allowed` 已按 `qq/config.json` 的 allow/deny 拒绝（被拒回执结为 `channelIgnored`）；接收端 `createReceiver` 仍把网关转来的**所有**消息落盘，白名单不影响「收」。
+  两条路：A（现状）观察全收、只限制「发去哪」——好处是心流能看到全部上下文，代价是非白名单群也会进世界池、烧 token；B 接收也按白名单筛——更安全、更省，但会改变「一条不漏」的现有语义，并可能让「先看到再决定回不回」失效。
+  下一步：主人选 A / B；选 B 时补接收端过滤 + 测试 + 面板文案（标题从「发送白名单」改成「白名单」）。
+  日志：docs/logs/2026-12-surfchannel/v0.5.0-panel-settings-world/summary.md
 
 
 - [ ] **DV-MEM-012 召回块每轮「进→出」两次，导致每轮整份重发 runtime-context 快照（含记忆卡/临时卡）** `sev-P2`
@@ -1514,6 +1627,17 @@
 
 ## L0 决策闸门（先拍板、后实施）
 
+- [ ] **DV-IDENT-001 人格按会话激活（hero「和她一起」按钮 + 顶部「她正在做」提示 + 首轮后锁定）** `sev-P1`
+  目标：主人 2026-12-12 03:5x「以后不是所有的会话都默认注入人格数据，mempalace 不用拔掉。在《寻找真心之旅》右侧加一个小按钮叫『和她一起』，这样的会话激活后才会加载人格数据。同时在进入正式聊天的顶部出现一个提示（她正在做）。已经开始的会话不允许再修改。」04:3x「做。计划做。」→ 拍板按推荐 D1–D8。
+  状态：**waiting-user（实现 + 构建 + 18 文件 333/333 + 反向验证 4 红；待主人外部终端重启 + Ctrl+F5 验收 2026-12-12 04:2x）** ｜ owner: lead ｜ 开始: 2026-12-12 03:55 ｜ 实施: 04:12–04:31 ｜ 完成: 待验收 ｜ Scope: `plugins/dsh-laputa/{src/engagement.ts(新),src/adapter.ts,src/http.ts,src/index.ts,src/client.js,README.md,tests/}`、`docs/architecture.md`、`docs/design/persona-engage/`、`docs/logs/2026-12-persona-engage/`、`TODOLIST.md`
+  结论：①**能做且不用改 DSH/ profile / 新插件包**——人格是每 Agent 一份、每轮重算的 provider（`dsh-laputa/src/adapter.ts:29-39,78-82`），关掉就是返回空文本，DSH 会丢弃空 section（`core/system-prompt/src/index.ts:343`）。②**锁有现成判据**：`blank` = 没跑过任何一轮（`api/session-controller/tests/session-list-blank.host.spec.ts:2,77-88`），客户端 `useSession` 可直接读。③**标题右侧无原生插槽**（标题是 CSS `::after` 画的，`dsh-vivy-studio/theme.css:478-492`），只有 DOM 注入（`brand.js` 有先例）或退到原生空位 `conversation.hero.options`；顶部提示原生可做（`conversation.session.header.actions`，探针确认零占用）。④**记忆不受影响**：mempalace 目录与 ActMem 记忆卡是另外两个宿主级 provider（`mempalace/src/index.mjs:100-119`、`memory/src/card-prompt.mjs:179-187`）。⑤**不推荐新建 preset**：preset 是替换组合不是打标签（`agent-preset-registry/src/composition-inventory.ts:43`），要复制 137 行 `standard` 组合，多一份升级漂移面。⑥**迁移是硬要求**：不加老会话规则，本会话下一轮会中途掉人格。
+  卡点：K1 标题右侧无插槽｜K2 冷启动 hero 可能没有 sessionId｜K3 宿主需自己判「已开始」｜K4 开关晚于首轮=中途换前缀｜K5 `laputa_init` 挂载时机｜K6 两处 UI 与宿主真值不得乐观更新。
+  形状（已实现）：`engagement.json`（`$DSH_HOME/laputa/.state/<personaId>/`，`0600` + `writeJsonAtomic`，只记开/关 + 首次启动冻结的 `cutover`）；闸门在 `adapter.ts` 的 section `text()`（未激活返回 `''`，DSH 丢弃空 section），`laputa_init` 只挂已激活会话，切换走 `PersonaInjection.refresh`；`GET/POST /dsh-laputa/api/engagement`（409 已开始、404 无活会话、500 落盘失败，复用既有本机/同源/`requestRejection` 三道闸）；hero 按钮 DOM 挂在 `[class*="headline"] > [class*="titleGroup"]` 内、会话 id 取 `closest('[data-conversation-session]')`；顶部 chip 注册 `conversation.session.header.actions`（order -10）；两处 UI 只认服务端返回，另用 `dsh-laputa/engagement` 事件即时同步。
+  下一步：主人**在外部终端** `npm run restart` → Ctrl+F5 → 按 `docs/logs/2026-12-persona-engage/v0.1.1-engage-mode/acceptance.md` A–F 验收（重点 A 提示词无人格段、B 点后才有、C 直接打接口得 409、D 本会话仍有人格、E 重启不丢）；过了改 done，并把 DV-IDENT-001 的 v0.1.0 调研一并结算。要撤销行为：profile 的 `- id: laputa` 加 `engagement: false` 后重启。
+  验收：插件 `npm test` 全量 **333 passed / 7 skipped**（engagement 20/20、adapter 31/31、http 47/47、config 12/12）；`tsc --noEmit` 与 `tsc -p tsconfig.build.json` 干净（`lib/types/engagement.js` 已产出，`lib/` 不入库）；反向验证「闸门恒真 + 锁恒假」→ 4 条红、恢复绿；根仓受影响面 `laputa-panel` 17/17、`laputa-setup`+`vivy-tone-client` 18/1 skipped、模块标准全绿（`ownership-boundaries` 1 条预存红在 `plugins/memory`，非本轮）；静态预览 4 态截图无控制台错误。详见 v0.1.1 的 `verification.md` / `acceptance.md`。
+  未验证：真实页面里 `[class*="headline"] > [class*="titleGroup"]` 与 `[data-conversation-session]` 是否同时存在；`conversation.session.header.actions` 真槽位能否拿到 `sessionId`；真实空会话能否被 `ctx.agents.get` 命中；首轮提示词确实无人格段（要用「请求提示词」节点看）；深色皮肤与窄栏观感；双标签页不轮询（已知限制）。
+  日志：docs/logs/2026-12-persona-engage/v0.1.0-survey/、docs/logs/2026-12-persona-engage/v0.1.1-engage-mode/
+
 - [ ] **DV-DOC-024 来源模块化 × PENS/MSP：报告已出，待拍 D1–D8** `sev-P1`
   目标：主人 2026-12-05「探索一下能不能将 SUPERAGENT→来源本身做一个模块化。下一批可能做 PENS 插件，以 msp 形式接入，diva 本身不再持有插件，转用外置来源」。
   状态：waiting-user（报告已交付，**零代码/配置/profile 改动**）｜ owner: lead ｜ 开始: 2026-12-05 00:37 ｜ 完成: 2026-12-05 00:58 ｜ Scope: `docs/research/source-modularization-and-pens-msp.md`（新建）、`docs/logs/2026-12-source-modularity/v0.1.0-survey/`、TODOLIST.md
@@ -1524,6 +1648,26 @@
   验收：报告 §0 七条可独立读懂；§5 每条卡点有 `路径:行号`；§6/§7 可直接执行与拍板；未验证单列不混进结论。
   未验证：PENS 侧 MSP 服务端工作量、`msp_call_wait` 真机长任务、外部 kind 重装/revision 表现、`.gitmodules` 25 vs AGENTS 26 差额、工具面 token 实测、租约/错误语义未在真节点复现。
   日志：docs/logs/2026-12-source-modularity/v0.1.0-survey/
+
+- [ ] **DV-PENS-011 PENS 单口方案：PENS v1 × MSP × MCP 综合设计，待拍 D1–D14** `sev-P1`
+  目标：主人 2026-12-12「PENS-design 第一版本和 msp 那条线是有区别的……msp 未来也要支持桌宠、asr-tts、mcp……mcp 可能已经支持 skill 同步……出一个综合方案，甚至可能只有 pens 作为对外接口」；追加「MSP 协议我们在维护，所以想要什么我们可以加」。
+  状态：waiting-user（报告 + v0.1.1 修订已交付，**零代码/配置/profile 改动**）｜ owner: lead ｜ 开始: 2026-12-12 00:2x ｜ 完成: 2026-12-12 01:2x ｜ Scope: `docs/research/pens-unified-interface.md`（新建）、`docs/logs/2026-12-pens-unified/{v0.1.0-survey,v0.1.1-msp-extensible}/`、`TODOLIST.md`
+  结论：①两条线不同层（PENS v1 = agent 看到什么；MSP = 本机进程怎么被看见/推送），冲突来自把传输当成能力模型。②桌宠/ASR-TTS/skills 需要 Surface/Service/Bundle 三类，两线都没有——这是「都不够用」的真因。③MCP 2026-07 已有官方 Skills（Beta，SEP-2640 Final）/Tasks（Beta）/Apps（Stable）扩展，但宿主覆盖极差（DSH 只 tools+resources；官方 Skills 名单无 Codex/Claude Code/DSH），不能押单一交付。④`dsh-msp@0.5.0` 是纯客户端（无 server/无声明/无入站），MSP 无音频/UI/技能、零认证。⑤推荐 **PENS 单口**：一份描述、四类能力（Ability/Service/Bundle/Surface）、三传输（DSH 原生/MSP 本机/MCP 跨宿主）；技能三档交付、账本归 PENS。⑥**v0.1.1 修订**：既然 MSP 由我们维护，协议可分批扩，但只加传输级原语——**E1 安全（认证/授权/actionClass）→ E2 任务正式化 →（E3 流式 / E4 资源技能按需）**；UI/安装/人格/中心 broker 不加；桌宠/ASR-TTS/skills 的语义仍在 PENS。
+  卡点：K1 dsh-msp 无 server｜K2 MSP 零认证（E1 可关闭）｜K3 MCP 扩展宿主覆盖差｜K4 DSH 无 present*｜K5 桌宠窗缺透明/穿透/热键｜K6 技能四根分散｜K7 TTS 只给路径、ASR 只收整段｜K8 音频无跨协议流式｜K9 dsh-live2d 工具桥已删｜K10 PENS 无运行时｜K11 pens stage-app 旧快照。
+  下一步：主人拍 D1（PENS 单口/双产品/只 MCP）、D2（MSP 降为本机传输）、D3（四类能力）、D4（能力归属）、D5（桌宠归属）、D6（ASR/TTS 归属）、D7（技能三档）、D8（MCP 扩展节奏）、D9（**MSP 分批扩**）、D10（TS core）、D11（首个 Ability=stage/桌宠）、D12（扩展批次 E1→E2→按需）、D13（改上游 spec vs fork）、D14（流式音频先本地 WS）——可只回「按推荐来」。推荐 D1① D2① D3① D4① D5① D6① D7① D8① D9② D10① D11① D12① D13① D14①。拍板前不写 PENS core / MSP server / MSP 扩展实现 / `dsh-pens` / 安装器 / 桌宠窗口改造。
+  验收：报告 §0 八条可独立读懂；§2/§3 每条差异与旧结论有证据；§9 决策可一句话拍板；§12 扩展清单给出「加什么/不加什么/兼容与版本」；§11 未验证单列。详见 `docs/logs/2026-12-pens-unified/v0.1.0-survey/acceptance.md` 与 `v0.1.1-msp-extensible/acceptance.md`。
+  未验证：MCP Skills 在 Codex/Claude Code 的实际可用性、DSH 消费 PENS skill provider、MSP server 工作量、E1/E2 工作量与兼容性、桌宠语音闭环、MCP Apps 在 DSH、MSP 多节点真机、技能四根去重。
+  日志：docs/logs/2026-12-pens-unified/v0.1.0-survey/、docs/logs/2026-12-pens-unified/v0.1.1-msp-extensible/
+
+- [ ] **DV-PENS-012 显示面走 MSP STAGE、音频终端归 DIVA（实时口型）** `sev-P1`
+  目标：主人 2026-12-12「把 asr tts 数据流设计进 pen 系统……diva 已有 asr tts 服务器，舞台纯显示……我想走 msp」；追加「发声音还是 diva，录音也是。显示效果完全走 MSP STAGE。一定要实时。」
+  状态：waiting-user（实现 + 总线 10/10 + 显示桥 11/11 + `tsc` 0 + 真机接线与四张截图；待主人验收 2026-12-12 04:4x）｜ owner: lead ｜ 开始: 2026-12-12 04:2x ｜ 完成: 待验收 ｜ Scope: 同上
+  实现（2026-12-12 04:4x）：**display=1 时：面板 → IPC → DivaVidol 窗口带 hash → StageLink SSE → `Model.setMouthProvider`**；总线是本地 HTTP/SSE（`node:http`，无新依赖），事件 schema 与 v0.2.0 `msp/stage` 一致；舞台隐藏心形菜单/聊天/输入/操作，口型/表情/字幕由发送器驱动；新增 `tools/stage-send.mjs`（hold/demo/stop/…）与 `tools/dev-bus.mjs`。改动清单见日志 release.md。
+  卡点：A1 DIVA 音频宿主未写｜A2 MSP stage 节点未写（本轮是本地 SSE，schema 已对齐）｜A3 实时指标全未测｜A4 outputLatency/AEC/蓝牙未验证｜A5 房间/资产默认网格地面｜A6 只关面板、应用窗还开着时 Electron 不退（既有 `window-all-closed` 语义）
+  下一步：主人按 `docs/logs/2026-12-pens-unified/v0.3.0-stage-link/acceptance.md` A1–A8 验收 → 过了改 done；下一轮：DIVA 音频宿主（D22①）+ MSP stage 节点（signal → publish 翻译）+ 音画同步测量（D25/D27）
+  验收：自动化——总线 10/10、显示桥 11/11、`tsc --noEmit` 0、Next dev 200、CDP 真机接线返回带 hash URL、停止/错令牌/关窗清理符合预期；人工——A1–A8 见 acceptance.md
+  未验证：真实 DIVA/MSP 发送、DIVA 音频宿主、音画同步数值、长时运行、模型/房间切换、`next build` 全量构建
+  日志：docs/logs/2026-12-pens-unified/v0.3.0-stage-link/（设计稿 v0.1.3；旧方案 v0.1.2 已被取代）
 
 - [ ] **DV-EVAL-001 闭环验证实验：记忆/进化可测性调研已出，待拍 D1–D7** `sev-P1`
   目标：主人 2026-12-03 17:2x「探索一下能不能建立一个实验来不断验证 diva 产品闭环问题……记忆对照原版 mempalace / mem0 / memU，进化对照 hermes 和 prime-agent……探查现状，查明根本原因，写报告」。
@@ -1790,6 +1934,10 @@
 - `plugins/surfcore` → [docs/HANDOFF.md](plugins/surfcore/docs/HANDOFF.md)
 
 ## Archive Index
+
+- **DV-UI-040 「汐频道」面板按模块规范重写（done，2026-12-12 01:0x）** → [日志](docs/logs/2026-12-surfchannel/v0.5.0-panel-settings-world/summary.md)。owner: lead；面板从 `const S = {}` 老版式改成页头 / tablist / 卡片 / 1060px / `--dsw-*` token 的标准骨架，并新增「设置」「世界区块」两页；已从 `tests/vivy-module-standard.test.mjs` 的 LEGACY 豁免移除，骨架门禁开始真正管它。随 DV-FLOW-006 一起交付，指向该条日志。
+
+- **DV-OPS-029 Windows 同步 `origin/main` 并更新重启 Diva（done，2026-12-11）** → [日志](docs/logs/2026-12-windows-upstream-sync/summary.md)。owner: Codex；范围为本机 `main`、锁定子模块与 `superagent-local` profile。构建和运行检查通过。后续待项为 Gmail 重新授权及各功能的真机验收。
 
 - **DV-OPS-027 把 2026-12-10 检查点并回 main 并整体推送（done，2026-12-11 01:3x）** → [日志](docs/logs/2026-12-checkpoint-merge/v0.1.0-wip-into-main/summary.md)。owner: lead；两条线在 `3ff6932` 后分叉四天（检查点 6 / main 21），合成一条 `main` 后整体推送。四个子仓先合并先推（三个 ff、`dsh-skin-manager` 真分叉但仓内无冲突），根仓最后合。启动器保住 `--patch` overlay 接线、删掉 main 已退役的 `ensureSurfcoreAdapter` 导入；组件注册两边都留。验证：`npm test` 2239/2187/45/7，45 条失败与合并前基线逐条同名（SurfCore 退役线既有债）；`vivy-module-standard` 补登记后 10/10；两线 180 个条目 id 一个不丢。**未验证**：真机四页签 / A厨 / 派工（要主人重启）；`npm run setup` 未重跑。下一步：主人外部终端 `npm run stop && npm start` 后按各 `acceptance.md` 验收。
 
